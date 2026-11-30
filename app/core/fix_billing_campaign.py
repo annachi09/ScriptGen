@@ -613,3 +613,220 @@ def shape_row(r: dict) -> dict:
     else:
         r["link_state"] = "Request only"
     return r
+
+
+# ---------------------------------------------------------------------------
+# Tab "Cancellation" (RJ 2026-11-29): "in the fix billing campaign, create a new tab, cancellation:
+# here i will input several hundreds of accounts. then we need to cancel by script the fix billing for
+# them, so to do it we need to update select * from EWA_GCCOM_FIXED_BILLING;, ind_active = 0,
+# withdrwal = today, to_ID_BILLING_PERIOD = SAME AS FROM ID_BILLING_PERIOD. THEN WE ALSO NEED TO UPDAT
+# THE select * from EWA_GCCOM_SUBSIDY_WALLET; CHANGE THE wallet behaviour cod_behaviour to RCCSCRDU03".
+#   accounts -> GCCOM_PAYMENT_FORM.REFERENCE -> ID_PAYMENT_FORM
+#   1) OUC_ADMIN.EWA_GCCOM_FIXED_BILLING (active rows only, guard IND_ACTIVE = 1):
+#        IND_ACTIVE = 0, WITHDRAWAL_DATE = today (CAST(GETDATE() AS date)),
+#        TO_ID_BILLING_PERIOD = FROM_ID_BILLING_PERIOD (the row's own FROM period)
+#   2) OUC_COMMON_ADMIN.EWA_GCCOM_SUBSIDY_WALLET of the same payment forms:
+#        COD_BEHAVIOUR -> RCCSCRDU03 ("Oustanding + Monthly Release", master RCCSCRDUSG)
+#   Plain statements only (RJ preference: no DECLARE / BEGIN / GO / @vars), explicit ids, guarded.
+#   Audit columns (UPDATE_DATE / UPDATE_USER / UPDATE_PROGRAM) are stamped only when the scan saw them
+#   on that table - the scan reads fb.* / w.* (written while the tunnel was down, columns not
+#   re-checked live this round).
+#   Rollback: fixed billing back to IND_ACTIVE 1 + its scanned WITHDRAWAL_DATE / TO_ID_BILLING_PERIOD,
+#   wallet back to its scanned COD_BEHAVIOUR.
+# ---------------------------------------------------------------------------
+CANCEL_BEHAVIOUR = "RCCSCRDU03"
+CANCEL_DEFAULT_PROGRAM = "FB_CANCEL"
+CANCEL_DEFAULT_USER = "RMA"
+CANCEL_CHUNK = 1000
+CANCEL_MAX_ACCOUNTS = 20000
+AUDIT_COLS = ("UPDATE_DATE", "UPDATE_USER", "UPDATE_PROGRAM")
+
+
+def clean_cancel_accounts(raw) -> list[str]:
+    """Pasted accounts (one per line / comma / space) -> unique list, input order kept."""
+    if isinstance(raw, str):
+        raw = re.split(r"[\s,;]+", raw)
+    out, seen = [], set()
+    for v in raw or []:
+        v = str(v or "").strip().strip("'\"")
+        if not v or not re.fullmatch(r"[A-Za-z0-9_\-]{1,40}", v) or v in seen:
+            continue
+        seen.add(v)
+        out.append(v)
+    return out
+
+
+def _in_refs(accounts: list[str]) -> str:
+    # varchar literals (no N'') so the GCCOM_PAYMENT_FORM.REFERENCE index stays a seek
+    return ", ".join("'" + a.replace("'", "''") + "'" for a in accounts)
+
+
+def build_cancel_fb_query(accounts: list[str]) -> str:
+    """Every EWA_GCCOM_FIXED_BILLING row (active or not) of the accounts + FROM / TO period names."""
+    return f"""
+SELECT pf.REFERENCE AS ACCOUNT, fb.*,
+       COALESCE(dfp.TEXT, fp.DESCRIPTION) AS FROM_PERIOD_NAME,
+       COALESCE(dtp.TEXT, tp.DESCRIPTION) AS TO_PERIOD_NAME
+FROM GCCOM_PAYMENT_FORM pf WITH (NOLOCK)
+JOIN {FIXED_BILLING_TABLE} fb WITH (NOLOCK) ON fb.ID_PAYMENT_FORM = pf.ID_PAYMENT_FORM
+LEFT JOIN GCCOM_BILLING_PERIOD fp ON fp.ID_BILLING_PERIOD = fb.FROM_ID_BILLING_PERIOD
+LEFT JOIN GCTS_DICTIONARY dfp ON dfp.ID = fp.PERIOD_NAME_XI18N AND dfp.LOCALE = 'EN'
+LEFT JOIN GCCOM_BILLING_PERIOD tp ON tp.ID_BILLING_PERIOD = fb.TO_ID_BILLING_PERIOD
+LEFT JOIN GCTS_DICTIONARY dtp ON dtp.ID = tp.PERIOD_NAME_XI18N AND dtp.LOCALE = 'EN'
+WHERE pf.REFERENCE IN ({_in_refs(accounts)})
+ORDER BY pf.REFERENCE, fb.ID_FIXED_BILLING
+"""
+
+
+def build_cancel_wallet_query(accounts: list[str]) -> str:
+    """Payment form of every account (found / not found) + its subsidy wallet and behaviour text."""
+    return f"""
+SELECT pf.REFERENCE AS ACCOUNT, pf.ID_PAYMENT_FORM AS PF_ID, w.*, bv.TXT AS BEHAVIOUR_DESC
+FROM GCCOM_PAYMENT_FORM pf WITH (NOLOCK)
+LEFT JOIN {WALLET_TABLE} w WITH (NOLOCK) ON w.ID_PAYMENT_FORM = pf.ID_PAYMENT_FORM
+LEFT JOIN (SELECT v.COD_DEVELOP, COALESCE(d.TEXT, v.NAME_TYPE) AS TXT
+           FROM OUC_COMMON_ADMIN.GCGT_ATTRIBUTE_VALUES v
+           LEFT JOIN GCTS_DICTIONARY d ON d.ID = v.NAME_TYPE_XI18N AND d.LOCALE = 'EN'
+           WHERE v.COD_MASTER_ATTRIBUTE = '{BEHAVIOUR_MASTER}') bv ON bv.COD_DEVELOP = w.COD_BEHAVIOUR
+WHERE pf.REFERENCE IN ({_in_refs(accounts)})
+ORDER BY pf.REFERENCE
+"""
+
+
+def _int_id(v):
+    s = str(v if v is not None else "").strip().replace(",", "")
+    if s.endswith(".0"):
+        s = s[:-2]
+    return int(s) if s.isdigit() else None
+
+
+def _is_one(v) -> bool:
+    return str(v if v is not None else "").strip().lower() in ("1", "1.0", "true")
+
+
+def _val_literal(v) -> str:
+    """Scanned value -> literal for the rollback: NULL, a number, or a date / datetime string
+    (fraction cut to 3 digits so it also fits a datetime column)."""
+    s = str(v if v is not None else "").strip()
+    if s == "" or s.lower() in ("none", "null"):
+        return "NULL"
+    if re.fullmatch(r"-?\d+(\.0+)?", s):
+        return s.split(".")[0]
+    m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}:\d{2})(\.\d+)?)?", s)
+    if m:
+        return "'" + m.group(1) + (" " + m.group(2) + (m.group(3) or "")[:4] if m.group(2) else "") + "'"
+    return "'" + s.replace("'", "''") + "'"
+
+
+def _date_literal(v) -> str:
+    """RJ 2026-11-29: "use only date no time" - scanned date / datetime -> 'YYYY-MM-DD' (or NULL)."""
+    lit = _val_literal(v)
+    m = re.fullmatch(r"'(\d{4}-\d{2}-\d{2})[^']*'", lit)
+    return f"'{m.group(1)}'" if m else lit
+
+
+def _eq_date(col: str, lit: str) -> str:
+    """Date-only WHERE guard: `COL IS NULL` or `CAST(COL AS date) = 'YYYY-MM-DD'`."""
+    return f"{col} IS NULL" if lit == "NULL" else f"CAST({col} AS date) = {lit}"
+
+
+def _eq(col: str, lit: str) -> str:
+    """WHERE guard on a scanned value: `COL IS NULL` or `COL = <literal>`."""
+    return f"{col} IS NULL" if lit == "NULL" else f"{col} = {lit}"
+
+
+def _chunks(ids: list[int]):
+    for i in range(0, len(ids), CANCEL_CHUNK):
+        yield ids[i:i + CANCEL_CHUNK]
+
+
+def _stamp(cols: set[str], user: str, program: str) -> str:
+    from .sql_format import format_sql_literal
+    parts = []
+    if "UPDATE_DATE" in cols:
+        parts.append("UPDATE_DATE = GETDATE()")
+    if "UPDATE_USER" in cols:
+        parts.append(f"UPDATE_USER = {format_sql_literal(user)}")
+    if "UPDATE_PROGRAM" in cols:
+        parts.append(f"UPDATE_PROGRAM = {format_sql_literal(program)}")
+    return (", " + ", ".join(parts)) if parts else ""
+
+
+def cancel_targets(fb_rows: list[dict], w_rows: list[dict], accounts: set[str]):
+    """(active fixed billing rows, wallets needing the behaviour change) of the selected accounts."""
+    fb = [r for r in fb_rows if str(r.get("account")) in accounts and _is_one(r.get("ind_active"))
+          and _int_id(r.get("id_fixed_billing")) is not None]
+    ws = [r for r in w_rows if str(r.get("account")) in accounts and _int_id(r.get("id_wallet")) is not None
+          and str(r.get("cod_behaviour") or "").strip() != CANCEL_BEHAVIOUR]
+    return fb, ws
+
+
+def build_cancel_script(fb_rows: list[dict], w_rows: list[dict], accounts: list[str], *,
+                        fb_cols: set[str], w_cols: set[str], program: str = CANCEL_DEFAULT_PROGRAM,
+                        user: str = CANCEL_DEFAULT_USER, clean: bool = False) -> tuple[str, str, dict]:
+    """rows = scan rows (lower-case keys); accounts = the selected accounts.
+    fb_cols / w_cols = upper-case column names the scan returned (audit columns stamped only if present)."""
+    from .sql_format import format_sql_literal
+    sel = {str(a) for a in accounts}
+    fb, ws = cancel_targets(fb_rows, w_rows, sel)
+    if not fb and not ws:
+        raise ValueError("Nothing to cancel: the selected accounts have no ACTIVE fixed billing row and "
+                         f"no wallet outside {CANCEL_BEHAVIOUR}.")
+    fb_cols = {c.upper() for c in fb_cols}
+    w_cols = {c.upper() for c in w_cols}
+    fb_ids = sorted({_int_id(r.get("id_fixed_billing")) for r in fb})
+    w_ids = sorted({_int_id(r.get("id_wallet")) for r in ws})
+    fb_stamp, w_stamp = _stamp(fb_cols, user, program), _stamp(w_cols, user, program)
+    # RJ 2026-11-29: "put on the where clause the original value" - rows grouped by their scanned
+    # (WITHDRAWAL_DATE, FROM, TO) / COD_BEHAVIOUR; each UPDATE only matches rows still holding those values.
+    fb_groups: dict[tuple, list[int]] = {}
+    for r in fb:
+        k = (_date_literal(r.get("withdrawal_date")), _val_literal(r.get("from_id_billing_period")),
+             _val_literal(r.get("to_id_billing_period")))
+        fb_groups.setdefault(k, []).append(_int_id(r.get("id_fixed_billing")))
+    w_groups: dict[str, list[int]] = {}
+    for r in ws:
+        w_groups.setdefault(_val_literal(r.get("cod_behaviour")), []).append(_int_id(r.get("id_wallet")))
+    parts = []
+    if not clean:
+        parts.append(f"-- FIX BILLING CANCELLATION ({program}): {len(sel)} account(s) selected, "
+                     f"{len(fb_ids)} active fixed billing row(s), {len(w_ids)} wallet(s) -> {CANCEL_BEHAVIOUR}")
+        parts.append("")
+    if fb_ids:
+        if not clean:
+            parts.append("-- 1) fixed billing: IND_ACTIVE 0, WITHDRAWAL_DATE today, TO period = FROM period")
+        for (wd, fp, tp), ids in fb_groups.items():
+            for ch in _chunks(sorted(set(ids))):
+                parts.append(f"UPDATE {FIXED_BILLING_TABLE}\nSET IND_ACTIVE = 0, WITHDRAWAL_DATE = CAST(GETDATE() AS date), "
+                             f"TO_ID_BILLING_PERIOD = FROM_ID_BILLING_PERIOD{fb_stamp}\n"
+                             f"WHERE IND_ACTIVE = 1 AND {_eq_date('WITHDRAWAL_DATE', wd)} AND {_eq('FROM_ID_BILLING_PERIOD', fp)} "
+                             f"AND {_eq('TO_ID_BILLING_PERIOD', tp)}\n  AND ID_FIXED_BILLING IN ({', '.join(map(str, ch))});\n")
+    if w_ids:
+        if not clean:
+            parts.append(f"-- 2) subsidy wallet behaviour -> {CANCEL_BEHAVIOUR} (Oustanding + Monthly Release)")
+        for beh, ids in w_groups.items():
+            for ch in _chunks(sorted(set(ids))):
+                parts.append(f"UPDATE {WALLET_TABLE}\nSET COD_BEHAVIOUR = '{CANCEL_BEHAVIOUR}'{w_stamp}\n"
+                             f"WHERE {_eq('COD_BEHAVIOUR', beh)} AND ID_WALLET IN ({', '.join(map(str, ch))});\n")
+    sql = "\n".join(parts)
+    if clean:
+        sql = "\n".join(l for l in sql.splitlines() if not l.lstrip().startswith("--"))
+
+    # rollback: back to the scanned values (grouped so it stays a few plain statements)
+    rprog = program + " REVERT"
+    fb_rstamp, w_rstamp = _stamp(fb_cols, user, rprog), _stamp(w_cols, user, rprog)
+    prog_guard = f" AND UPDATE_PROGRAM = {format_sql_literal(program)}"
+    rb = [f"-- ROLLBACK of FIX BILLING CANCELLATION ({program}) - back to the values at scan time\n"]
+    for (wd, fp, tp), ids in fb_groups.items():
+        for ch in _chunks(sorted(set(ids))):
+            rb.append(f"UPDATE {FIXED_BILLING_TABLE}\nSET IND_ACTIVE = 1, WITHDRAWAL_DATE = {wd}, TO_ID_BILLING_PERIOD = {tp}{fb_rstamp}\n"
+                      f"WHERE IND_ACTIVE = 0 AND TO_ID_BILLING_PERIOD = FROM_ID_BILLING_PERIOD"
+                      f"{prog_guard if 'UPDATE_PROGRAM' in fb_cols else ''}\n  AND ID_FIXED_BILLING IN ({', '.join(map(str, ch))});\n")
+    for beh, ids in w_groups.items():
+        for ch in _chunks(sorted(set(ids))):
+            rb.append(f"UPDATE {WALLET_TABLE}\nSET COD_BEHAVIOUR = {beh}{w_rstamp}\n"
+                      f"WHERE COD_BEHAVIOUR = '{CANCEL_BEHAVIOUR}'{prog_guard if 'UPDATE_PROGRAM' in w_cols else ''} "
+                      f"AND ID_WALLET IN ({', '.join(map(str, ch))});\n")
+    counts = {"accounts": len(sel), "fb_rows": len(fb_ids), "wallets": len(w_ids),
+              "fb_audit": [c for c in AUDIT_COLS if c in fb_cols], "wallet_audit": [c for c in AUDIT_COLS if c in w_cols]}
+    return sql, "\n".join(rb), counts

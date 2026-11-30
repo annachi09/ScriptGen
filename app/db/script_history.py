@@ -70,6 +70,8 @@ KIND_REBILLING_OFFLINE_ERROR = "rebilling_offline_task_error"
 KIND_REBILLING_LACKS_DATA = "rebilling_lacks_data_bill_date"
 # RJ 2026-11-23: Reprocess EFTS - one entry per Reprocess click (results + the curl of each message)
 KIND_EFTS_REPROCESS = "efts_reprocess"
+# RJ 2026-11-29: FIX BILLING CAMPAIGN tab "Cancellation" (fixed billing off + wallet behaviour RCCSCRDU03)
+KIND_FB_CANCEL = "fix_billing_cancellation"
 
 
 @dataclass

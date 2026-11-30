@@ -2059,7 +2059,77 @@
           <!-- RJ 2026-11-01: Bahraini First Account categories + bill generated (Invoicing) tick -->
           <button type="button" class="da-subnav-btn" data-fbc-sub="bfacat">Bahraini First Account categories</button>          <button type="button" class="da-subnav-btn" data-fbc-sub="planned">Subsidized - planned billing</button>
           <button type="button" class="da-subnav-btn" data-fbc-sub="subsidy">Subsidized, bill not generated</button>
+          <!-- RJ 2026-11-29: Cancellation - pasted accounts -> fixed billing off + wallet behaviour RCCSCRDU03 (fbc_cancel.js) -->
+          <button type="button" class="da-subnav-btn" data-fbc-sub="cancel">Cancellation</button>
         </nav>
+
+        <!-- RJ 2026-11-29: "create a new tab, cancellation: here i will input several hundreds of accounts. then we
+             need to cancel by script the fix billing for them" - fbc_cancel.js, /api/fix-billing-campaign/cancel/* -->
+        <div class="da-subpage" data-fbc-sub="cancel">
+          <details class="biss-info-banner" style="margin-bottom:12px;">
+            <summary style="cursor:pointer;font-weight:600;">ℹ️ What this does</summary>
+            <div style="margin-top:8px;">
+              Paste the accounts (<strong>GCCOM_PAYMENT_FORM.REFERENCE</strong>) to take out of fixed billing; the payment form
+              (ID_PAYMENT_FORM) links them to both tables. The scan shows each account's
+              <strong>EWA_GCCOM_FIXED_BILLING</strong> rows and its <strong>EWA_GCCOM_SUBSIDY_WALLET</strong>. The script (shown only, never executed):
+              <br>1) every <strong>active</strong> fixed billing row (IND_ACTIVE = 1) → <strong>IND_ACTIVE = 0</strong>, <strong>WITHDRAWAL_DATE = today</strong>,
+              <strong>TO_ID_BILLING_PERIOD = FROM_ID_BILLING_PERIOD</strong> (the row's own FROM period);
+              <br>2) the account's wallet → <strong>COD_BEHAVIOUR = RCCSCRDU03</strong> (Oustanding + Monthly Release), when it is not already that.
+              <br>UPDATE_DATE / UPDATE_USER / UPDATE_PROGRAM are stamped where the table has them. The rollback puts back the values seen at scan time.
+              Generate re-scans the ticked accounts live first.
+            </div>
+          </details>
+          <div class="card">
+            <div class="card-header"><h2>Accounts to cancel</h2>
+              <div class="card-header-actions">
+                <button type="button" class="btn btn-pill" id="fbx-detect-btn">🔍 Scan</button>
+                <button type="button" class="btn btn-pill" id="fbx-copy-btn" disabled title="Copy the visible accounts (one per line)">📋 Copy accounts</button>
+                <button type="button" class="btn btn-pill" id="fbx-export-btn" disabled>⬇ Export CSV</button>
+              </div>
+            </div>
+            <label class="field" style="display:block;"><span class="hint-text">Account = <b>GCCOM_PAYMENT_FORM.REFERENCE</b> - one per line, or comma / space separated (hundreds OK)</span>
+              <textarea id="fbx-inputs" class="text-input" rows="5" placeholder="e.g.&#10;1071736746&#10;1058800143"></textarea></label>
+            <div class="hint-text" id="fbx-summary" style="margin-top:10px;">Paste accounts and press Scan (Ctrl+Enter).</div>
+            <div class="kpi-row" id="fbx-kpi-row" style="margin:14px 0 4px;"></div>
+            <div class="key-panel-row" id="fbx-filter-row" hidden style="margin-top:8px;">
+              <label class="field-label">Filter</label>
+              <textarea id="fbx-filter-search" class="text-input text-input-sm" rows="2" placeholder="Account / payment form / wallet… or paste many" style="width:240px;resize:vertical;"></textarea>
+              <span class="hint-text" id="fbx-filter-search-count"></span>
+              <span class="hint-text" id="fbx-active-filters" style="margin-left:auto;"></span>
+              <button type="button" class="btn btn-pill btn-sm" id="fbx-clear-btn">Clear filters</button>
+            </div>
+            <div class="hint-text" id="fbx-filtered-count"></div>
+            <div class="grid-wrap" style="margin-top:10px;">
+              <table class="data-grid" id="fbx-table">
+                <thead><tr><th><input type="checkbox" id="fbx-check-all" title="Select all shown" /></th><th>Account (REFERENCE)</th><th>Status</th><th>ID_PAYMENT_FORM</th>
+                  <th>Fixed billing (EWA_GCCOM_FIXED_BILLING)</th><th>Wallet (EWA_GCCOM_SUBSIDY_WALLET)</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h2>Cancellation script</h2>
+              <div class="card-header-actions"><button type="button" class="btn btn-pill" id="fbx-gen-btn" disabled>🛠 Generate script</button></div>
+            </div>
+            <div class="key-panel-row" style="gap:12px;flex-wrap:wrap;align-items:flex-end;">
+              <label class="field"><span class="hint-text">JIRA / UPDATE_PROGRAM</span><input type="text" id="fbx-program" class="text-input text-input-sm" value="FB_CANCEL" style="width:180px;" /></label>
+              <label class="field"><span class="hint-text">UPDATE_USER</span><input type="text" id="fbx-user" class="text-input text-input-sm" value="RMA" style="width:110px;" /></label>
+              <label class="hint-text"><input type="checkbox" id="fbx-clean" /> Clean script (no comments)</label>
+            </div>
+            <div id="fbx-out-wrap" hidden style="margin-top:10px;">
+              <div class="hint-text" id="fbx-out-info"></div>
+              <div class="key-panel-row" style="gap:8px;margin:8px 0;">
+                <button type="button" class="btn btn-pill-sm" id="fbx-copy-sql-btn">📋 Copy</button>
+                <button type="button" class="btn btn-pill-sm" id="fbx-download-btn">⬇ Download .sql</button>
+                <button type="button" class="btn btn-pill-sm" id="fbx-rb-copy-btn">📋 Copy rollback</button>
+                <button type="button" class="btn btn-pill-sm" id="fbx-rb-download-btn">⬇ Download rollback</button>
+              </div>
+              <pre class="script-output" id="fbx-out"></pre>
+              <div class="hint-text" style="margin-top:8px;"><b>Rollback</b> (back to the values at scan time)</div>
+              <pre class="script-output" id="fbx-rb-out"></pre>
+            </div>
+          </div>
+        </div>
 
         <!-- RJ 2026-10-23: moved here from Temp Dashboard ("merge here as new tab the tmp dashboard for
              unbilled subsidized"). Same ids / route (/api/temp-dashboard/subsidy-missing-bill). -->
@@ -4468,6 +4538,7 @@
   <script src="/biss_pcal.js"></script><!-- RJ 2026-11-08 Bill Issuance Case 5 - Temp Stop PCAL -->
   <script src="/srquickfix.js"></script><!-- RJ 2026-11-09 SR Quick FIX -->
   <script src="/mptools.js"></script><!-- RJ 2026-11-18 MP Tools -->
+  <script src="/fbc_cancel.js"></script><!-- RJ 2026-11-29 FIX BILLING CAMPAIGN - Cancellation tab -->
   <script src="/settings.js"></script><!-- RJ 2026-11-19 Settings: sections + built-in SSH tunnel -->
   <script src="/sg-std.js"></script><!-- RJ 2026-11-19 page standard kit (docs/UI_STANDARD.md) -->
   <script src="/tnbdashboard.js"></script><!-- RJ 2026-11-25 TNB Dashboard -->

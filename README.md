@@ -5675,3 +5675,20 @@ Rebilling Monitor tabs 3 / 4 (rules now in docs/UI_STANDARD.md).
   destination account, actual account, RCCS, bill. Live: 3 values -> 3 of 14 (Lacks Data), 3 of 97 (tab 3).
 - Live SQL check: tab 4 search (bill 7174654 + RCALL240612691) -> 2 bills; tab 3 (RCALL250309218 + SR0020651442) -> 2;
   TNB (RCALL251106980) -> #tc 2,467 -> 4 RCCS of that account.
+
+### FIX BILLING CAMPAIGN 2026: new tab "Cancellation" (2026-11-29)
+
+RJ: "create a new tab, cancellation: here i will input several hundreds of accounts. then we need to cancel by script
+the fix billing for them ... EWA_GCCOM_FIXED_BILLING, ind_active = 0, withdrwal = today, to_ID_BILLING_PERIOD = SAME AS
+FROM ID_BILLING_PERIOD. THEN ... EWA_GCCOM_SUBSIDY_WALLET CHANGE THE wallet behaviour cod_behaviour to RCCSCRDU03".
+
+- Files: `app/core/fix_billing_campaign.py` (`clean_cancel_accounts`, `build_cancel_fb_query`,
+  `build_cancel_wallet_query`, `build_cancel_script`), routes `POST /api/fix-billing-campaign/cancel/scan` (live, no
+  cache, 1000 accounts per query) and `/cancel/generate` (editor, re-scans the ticked accounts), history kind
+  `fix_billing_cancellation`, `web/static/fbc_cancel.js`, subnav button `data-fbc-sub="cancel"`.
+- Script: fixed billing `IND_ACTIVE = 0, WITHDRAWAL_DATE = CAST(GETDATE() AS date), TO_ID_BILLING_PERIOD =
+  FROM_ID_BILLING_PERIOD WHERE IND_ACTIVE = 1 AND ID_FIXED_BILLING IN (...)`; wallet `COD_BEHAVIOUR = 'RCCSCRDU03'`
+  where not already. Plain statements, explicit ids. Audit columns stamped only when the scan returned them. Rollback =
+  scanned values.
+- Built while the DB tunnel was down: compile / node check / builder run on sample rows only - live check pending.
+- Python change - restart needed, then Ctrl+F5.

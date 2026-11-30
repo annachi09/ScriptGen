@@ -5808,6 +5808,121 @@ def fix_billing_campaign_request(id_seq: int, user: str = Depends(require_login)
     return {c.lower(): diff_engine.cell_display(v) for c, v in zip(res.columns, res.rows[0])}
 
 
+# RJ 2026-11-29: tab "Cancellation" - pasted accounts -> their EWA_GCCOM_FIXED_BILLING rows + subsidy
+# wallet; script = fixed billing IND_ACTIVE 0 / WITHDRAWAL_DATE today / TO = FROM period + wallet
+# COD_BEHAVIOUR RCCSCRDU03 (fix_billing_campaign.build_cancel_script). No cache - always live.
+def _fb_cancel_scan(conn, accounts: list[str]):
+    fb_rows, w_rows, fb_cols, w_cols, ms = [], [], set(), set(), 0.0
+    for s in range(0, len(accounts), fix_billing_campaign.CANCEL_CHUNK):
+        ch = accounts[s:s + fix_billing_campaign.CANCEL_CHUNK]
+        fres = mssql.run_query(conn, fix_billing_campaign.build_cancel_fb_query(ch), timeout_seconds=300)
+        fb_rows += _row_dicts(fres)
+        fb_cols |= {c.upper() for c in fres.columns}
+        wres = mssql.run_query(conn, fix_billing_campaign.build_cancel_wallet_query(ch), timeout_seconds=300)
+        w_rows += _row_dicts(wres)
+        w_cols |= {c.upper() for c in wres.columns}
+        ms += (fres.elapsed_ms or 0) + (wres.elapsed_ms or 0)
+    return fb_rows, w_rows, fb_cols, w_cols, ms
+
+
+class FbCancelScanRequest(BaseModel):
+    accounts: str = ""
+
+
+@app.post("/api/fix-billing-campaign/cancel/scan")
+def fix_billing_cancel_scan(body: FbCancelScanRequest, user: str = Depends(require_login)):
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    accounts = fix_billing_campaign.clean_cancel_accounts(body.accounts)
+    if not accounts:
+        raise HTTPException(status_code=400, detail="Paste at least one account.")
+    if len(accounts) > fix_billing_campaign.CANCEL_MAX_ACCOUNTS:
+        raise HTTPException(status_code=400, detail=f"Max {fix_billing_campaign.CANCEL_MAX_ACCOUNTS:,} accounts per scan.")
+    try:
+        fb_rows, w_rows, fb_cols, w_cols, ms = _fb_cancel_scan(conn, accounts)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    beh = fix_billing_campaign.CANCEL_BEHAVIOUR
+    # one entry per pasted account (input order): its fixed billing rows + wallet(s)
+    by_fb: dict[str, list] = {}
+    for r in fb_rows:
+        r["active"] = fix_billing_campaign._is_one(r.get("ind_active"))
+        by_fb.setdefault(str(r.get("account")), []).append(r)
+    by_w: dict[str, list] = {}
+    found = set()
+    for r in w_rows:
+        found.add(str(r.get("account")))
+        if str(r.get("id_wallet") or "").strip():
+            by_w.setdefault(str(r.get("account")), []).append(r)
+    pf_of = {str(r.get("account")): r.get("pf_id") for r in w_rows}
+    items = []
+    for a in accounts:
+        fbs, ws = by_fb.get(a, []), by_w.get(a, [])
+        act = [f for f in fbs if f["active"]]
+        w_change = [w for w in ws if str(w.get("cod_behaviour") or "").strip() != beh]
+        if a not in found:
+            state = "not_found"
+        elif act:
+            state = "to_cancel"
+        elif fbs:
+            state = "already_inactive"
+        else:
+            state = "no_fixed_billing"
+        items.append({"account": a, "id_payment_form": pf_of.get(a), "state": state, "fixed_billing": fbs,
+                      "wallets": ws, "active_fb": len(act), "wallet_change": len(w_change),
+                      "actionable": bool(act or w_change)})
+    return {
+        "items": items, "count": len(items), "elapsed_ms": ms,
+        "to_cancel": sum(1 for i in items if i["state"] == "to_cancel"),
+        "already_inactive": sum(1 for i in items if i["state"] == "already_inactive"),
+        "no_fixed_billing": sum(1 for i in items if i["state"] == "no_fixed_billing"),
+        "not_found": sum(1 for i in items if i["state"] == "not_found"),
+        "wallet_change": sum(i["wallet_change"] for i in items),
+        "wallet_already": sum(1 for i in items for w in i["wallets"] if str(w.get("cod_behaviour") or "").strip() == beh),
+        "no_wallet": sum(1 for i in items if i["state"] != "not_found" and not i["wallets"]),
+        "target_behaviour": beh,
+        "fb_audit": [c for c in fix_billing_campaign.AUDIT_COLS if c in fb_cols],
+        "wallet_audit": [c for c in fix_billing_campaign.AUDIT_COLS if c in w_cols],
+    }
+
+
+class FbCancelGenerateRequest(BaseModel):
+    accounts: list[str] = []      # the ticked accounts (re-scanned live here)
+    program: str = fix_billing_campaign.CANCEL_DEFAULT_PROGRAM
+    audit_user: str = fix_billing_campaign.CANCEL_DEFAULT_USER
+    clean: bool = False
+
+
+@app.post("/api/fix-billing-campaign/cancel/generate")
+def fix_billing_cancel_generate(body: FbCancelGenerateRequest, user: str = Depends(require_editor)):
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    accounts = fix_billing_campaign.clean_cancel_accounts(body.accounts)
+    if not accounts:
+        raise HTTPException(status_code=400, detail="Select at least one account.")
+    try:
+        fb_rows, w_rows, fb_cols, w_cols, _ms = _fb_cancel_scan(conn, accounts)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    program = body.program.strip() or fix_billing_campaign.CANCEL_DEFAULT_PROGRAM
+    audit_user = body.audit_user.strip() or fix_billing_campaign.CANCEL_DEFAULT_USER
+    try:
+        sql_text, rollback, counts = fix_billing_campaign.build_cancel_script(
+            fb_rows, w_rows, accounts, fb_cols=fb_cols, w_cols=w_cols, program=program,
+            user=audit_user, clean=body.clean)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _record_script(user, script_history.KIND_FB_CANCEL,
+                   f"FIX BILLING CANCELLATION - {counts['fb_rows']} fixed billing row(s), {counts['wallets']} wallet(s), "
+                   f"{len(accounts)} account(s): {', '.join(accounts[:10])}{' ...' if len(accounts) > 10 else ''}",
+                   program, sql_text, statements=sql_text.count("UPDATE "))
+    _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of FIX BILLING CANCELLATION",
+                   program, rollback, statements=rollback.count("UPDATE "))
+    return {"sql": sql_text, "rollback_sql": rollback, **counts}
+
+
 # ---------------------------------------------------------------------
 # Pending Service Request (RJ 2026-10-09) - app/core/pending_service_request.py
 # ---------------------------------------------------------------------
