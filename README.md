@@ -5486,6 +5486,15 @@ disconnected but the tariff is sanitary billing not subsidized or zero tarif". N
 - Overview card `sanitarystatus_disccharged` = the page's own detect (also in the daily digest); scan on the page
   updates the card (`SG_SCAN_COUNTERS`). Auto-scans on open.
 
+### Hierarchy Analysis - tab 2 "Distribution on Main coupled" (RJ 2026-12-01)
+
+Distribution readings (TIPTL00017) created while the MP was Main coupled (TIPEQM0005) under a main on calculation module
+**1130** "Hierarchy - Difference billed to the main supply" (RJ: the main should only have that module). Type / main / module
+are read as of the reading's CREATE_DATE from GCGT_RE_MEASUREMENT_POINT_HIST (row = state before MODIF_DATE). Groups: case
+(main 1130), main on another module, reading-date only. `app/core/coupled_distribution.py`,
+`POST /api/hierarchy-analysis/coupled-distribution/detect`, `web/static/hiercoupled.js`, Overview card `hierarchy_coupleddist`.
+Read-only, ~40 s full scan. Log: logs/2026-12-01_hierarchy-coupled-distribution-tab.md.
+
 ### TNB Dashboard - Case 1 "Billed, debt not transferred" (RJ 2026-11-25)
 
 RJ: "create a new menu for TNB Dashboard, 1st tab is TNB billed but transferred transaction is not done. for EXAMPLE

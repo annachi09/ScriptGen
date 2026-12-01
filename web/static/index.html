@@ -785,6 +785,12 @@
           <h1>Hierarchy Analysis</h1>
           <p class="page-subtitle">Primary meter hierarchies with a reading that still isn't billed — earliest pending period per primary.</p>
         </header>
+        <!-- RJ 2026-12-01: tab 2 "Distribution on Main coupled" (hiercoupled.js) -->
+        <nav class="da-subnav" aria-label="Hierarchy Analysis tabs">
+          <button type="button" class="da-subnav-btn is-active" data-hier-sub="pending">Pending primaries</button>
+          <button type="button" class="da-subnav-btn" data-hier-sub="coupleddist">Distribution on Main coupled</button>
+        </nav>
+        <div class="da-subpage is-active" data-hier-sub="pending">
 
         <!-- RJ 2026-09-27: "by default the information about the
              functionality should be collapsed, it is eating space". -->
@@ -905,6 +911,80 @@
              fixed` box to nothing even while its own `hidden` attribute
              is correctly cleared. See the modal's new location, just
              before </main>, for the actual markup. -->
+        </div>
+        <div class="da-subpage" data-hier-sub="coupleddist">
+          <details class="hx-info">
+            <summary>ℹ️ About this tab</summary>
+            <div class="hx-info-body">
+              <p><strong>What it finds.</strong> <strong>Distribution</strong> readings (TIPTL00017) on a measuring point that was
+                <strong>Main coupled</strong> (TIPEQM0005) when the reading was <strong>created</strong>, hanging from a main whose
+                <strong>ID_CALCULATION_MODULE = 1130</strong> "Hierarchy - Difference billed to the main supply" - with that module the
+                difference between the main and its secondaries is billed to the main, so a coupled MP should not get its own distribution.</p>
+              <p><strong>MP history.</strong> GCGT_RE_MEASUREMENT_POINT_HIST rows hold the state <em>before</em> the change at MODIF_DATE, so the type /
+                main / module on a date = the first history row changed after that date, else the current row. Both the MP and its main are read that way.</p>
+              <p><strong>Other groups.</strong> <em>Main on another module</em> - coupled when created but the main was on e.g. 1150 (percentage).
+                <em>Reading date only</em> - coupled on the reading date but already changed when the billing created the reading.
+                InCMS readings only (created from 2023-02-05); migrated readings have no MP history before migration and are only counted.</p>
+              <p class="hint-text">Read-only check - no fix script.</p>
+            </div>
+          </details>
+          <div class="card">
+            <div class="card-header"><h2>Distribution readings on a Main coupled MP</h2>
+              <div class="card-header-actions"><button type="button" class="btn btn-pill-sm" id="hcd-export-btn" disabled>⬇ Export CSV</button></div>
+            </div>
+            <div class="sg-find" data-sg-find="hcd">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search">🔎 Search</button>
+                <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search" hidden>
+                <textarea id="hcd-find" class="text-input sg-find-input" rows="2" placeholder="NISS (10124549-301 or 10124549), MP id, or the main's NISS / MP id - one per line or comma separated"></textarea>
+                <div class="sg-find-side">
+                  <button type="button" class="btn btn-pill sg-find-go" id="hcd-find-btn">🔎 Search</button>
+                  <span class="sg-find-count">Enter = search</span>
+                </div>
+              </div>
+              <div class="sg-find-pane" data-pane="all">
+                <p class="sg-find-desc">Every MP that is or was Main coupled (current + MP history) and its InCMS Distribution readings (~40 s).</p>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="hcd-detect-btn">⚡ Detect all</button></div>
+              </div>
+            </div>
+            <div class="hint-text" id="hcd-meta">Open the tab or click Detect all to load.</div>
+            <div id="hcd-kpis"></div>
+            <div class="rld-toolbar" id="hcd-toolbar" hidden>
+              <div class="rld-seg" id="hcd-seg" role="tablist" aria-label="Group">
+                <button type="button" data-g="created" class="is-active">Coupled when created · main 1130 <em id="hcd-seg-created"></em></button>
+                <button type="button" data-g="other_module">Main on another module <em id="hcd-seg-other"></em></button>
+                <button type="button" data-g="reading_only">Reading date only <em id="hcd-seg-reading"></em></button>
+                <button type="button" data-g="">All <em id="hcd-seg-all"></em></button>
+              </div>
+              <textarea id="hcd-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: NISS / MP / account / reading / main … or paste many" style="width:300px;"></textarea>
+              <span class="hint-text" id="hcd-search-count"></span>
+              <button type="button" class="btn btn-pill-sm" id="hcd-clear">✕ Clear filters</button>
+              <span class="hint-text" id="hcd-shown"></span>
+            </div>
+            <div class="hint-text" id="hcd-migrated" style="margin-top:6px;"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h2>By supply</h2><span class="hint-text" id="hcd-supply-count"></span></div>
+            <div class="grid-wrap" style="max-height:320px;">
+              <table class="data-grid rld-table" id="hcd-supply">
+                <thead><tr><th>Supply</th><th>Readings</th><th style="text-align:right;">Total usage</th><th>Reading dates</th><th>Main · module</th><th>MP now</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h2>Readings</h2></div>
+            <div class="grid-wrap">
+              <table class="data-grid rld-table" id="hcd-table">
+                <thead><tr><th>Supply</th><th>Reading · prev → date</th><th style="text-align:right;">Usage</th><th>MP type · created / read date / now</th>
+                  <th>Main (when created) · module</th><th>Item to bill · bill</th><th>Created</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- ===== Reading Validation/Modif page ===== -->
@@ -4543,7 +4623,8 @@
   <script src="/sg-std.js"></script><!-- RJ 2026-11-19 page standard kit (docs/UI_STANDARD.md) -->
   <script src="/tnbdashboard.js"></script><!-- RJ 2026-11-25 TNB Dashboard -->
   <script src="/rbmoffline.js"></script><!-- RJ 2026-11-26 Rebilling Monitor tab 3 - offline task error -->
-  <script src="/rbmlacksdata.js"></script><!-- RJ 2026-11-26 Rebilling Monitor tab 4 - LACKS DATA bill date -->
+  <script src="/rbmlacksdata.js"></script>
+  <script src="/hiercoupled.js"></script><!-- RJ 2026-12-01 Hierarchy Analysis tab 2 - Distribution on Main coupled --><!-- RJ 2026-11-26 Rebilling Monitor tab 4 - LACKS DATA bill date -->
   <script src="/sanitarystatus.js"></script><!-- RJ 2026-11-24 Sanitary Status dashboard -->
   <script src="/efts.js"></script><!-- RJ 2026-11-23 Reprocess EFTS (admin only) -->
   <script src="/navx.js"></script><!-- RJ 2026-11-18 new sidebar (search + favorite tiles + spaces) and tab cards -->

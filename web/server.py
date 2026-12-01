@@ -64,6 +64,7 @@ from app.core import sanitary_status  # RJ 2026-11-24 Sanitary Status dashboard
 from app.core import tnb_dashboard    # RJ 2026-11-25 TNB Dashboard
 from app.core import rebilling_offline_error  # RJ 2026-11-26 Rebilling Monitor tab 3
 from app.core import rebilling_lacks_data     # RJ 2026-11-26 Rebilling Monitor tab 4
+from app.core import coupled_distribution     # RJ 2026-12-01 Hierarchy Analysis tab 2
 from app.core import search_inputs            # RJ 2026-11-26 Search screen on today's pages
 from app.core.sql_format import format_sql_literal
 from app.core import stats as stats_mod
@@ -1545,6 +1546,7 @@ _OVERVIEW_COUNTERS = {
     "tnbdashboard_wrongdest": lambda conn, user: tnb_dashboard_wrong_destination_detect(user=user)["count"],
     "rebillingmonitor_offlineerr": lambda conn, user: rebilling_offline_error_detect(user=user)["complete"],   # RJ 2026-11-26
     "rebillingmonitor_lacksdata": lambda conn, user: rebilling_lacks_data_detect(user=user)["count"],   # RJ 2026-11-26
+    "hierarchy_coupleddist": lambda conn, user: hierarchy_coupled_distribution_detect(user=user)["count"],   # RJ 2026-12-01
     # RJ 2026-11-04: Billing Statistics headline = distinct accounts with an INVOICED (ESTFAC0005,
     # page default status) Service bill in the current billing period. Not an anomaly - kept out
     # of the daily digest.
@@ -1579,6 +1581,7 @@ _DIGEST_LABELS = {
     "tnbdashboard_wrongdest": "TNB debt transferred to the wrong account",   # RJ 2026-11-26
     "rebillingmonitor_offlineerr": "Rebilling complete - End Massive Rebilling action still pending",   # RJ 2026-11-26
     "rebillingmonitor_lacksdata": "Disputed bills - rebilling anomaly Lacks Data (bill date)",   # RJ 2026-11-26
+    "hierarchy_coupleddist": "Distribution readings on a Main coupled MP (main on 1130)",   # RJ 2026-12-01
     "srquickfix_incbp": "SR Incorrect Billing Period - readings lower than previous",  # RJ 2026-11-09
 }
 alerts.register_digest_counters({k: (_DIGEST_LABELS.get(k, k), fn) for k, fn in _OVERVIEW_COUNTERS.items()
@@ -6088,6 +6091,22 @@ def rebilling_lacks_data_generate(body: RebillingLacksDataFixRequest, user: str 
     _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of Rebilling LACKS DATA bill date fix",
                    program, rollback, statements=rollback.count("UPDATE "))
     return {"sql": sql_text, "rollback_sql": rollback, **counts}
+
+
+# RJ 2026-12-01: Hierarchy Analysis tab 2 "Distribution on Main coupled" - Distribution readings (TIPTL00017) created
+# while the MP was Main coupled (TIPEQM0005, from MP history) under a main on module 1130. app/core/coupled_distribution.py
+@app.post("/api/hierarchy-analysis/coupled-distribution/detect")
+def hierarchy_coupled_distribution_detect(body: Optional[FindRequest] = None, user: str = Depends(require_login)):
+    inputs = _find_inputs(body)
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    try:
+        res = mssql.run_query(conn, coupled_distribution.build_detect_query(inputs), timeout_seconds=240)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = coupled_distribution.shape_rows(_row_dicts(res))
+    return {"rows": rows, "searched": inputs, **coupled_distribution.summary(rows), "elapsed_ms": res.elapsed_ms}
 
 
 class UnusualSanitaryRebillRequest(BaseModel):

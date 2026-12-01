@@ -127,7 +127,8 @@ const SG_ENDPOINT_OWNER = [
   ["/api/date-anomaly/batch", "dateanomaly", "batch"],
   ["/api/date-anomaly/history", "dateanomaly", "history"],
   ["/api/date-anomaly/", "dateanomaly", "single"],
-  ["/api/hierarchy-analysis/", "hierarchy", ""],
+  ["/api/hierarchy-analysis/coupled-distribution/", "hierarchy", "coupleddist"],   // RJ 2026-12-01
+  ["/api/hierarchy-analysis/", "hierarchy", "pending"],
   ["/api/bill-issuance/case2/", "billissuance", "case2"],
   ["/api/bill-issuance/case3/", "billissuance", "case3"],
   ["/api/bill-issuance/case4/", "billissuance", "case4"],
@@ -306,6 +307,7 @@ const SG_SCAN_COUNTERS = [
   ["/api/tnb-dashboard/wrong-destination/detect", "tnbdashboard_wrongdest", (d) => d.count],   // RJ 2026-11-26
   ["/api/rebilling-monitor/offline-error/detect", "rebillingmonitor_offlineerr", (d) => d.complete],   // RJ 2026-11-26
   ["/api/rebilling-monitor/lacks-data/detect", "rebillingmonitor_lacksdata", (d) => d.count],   // RJ 2026-11-26
+  ["/api/hierarchy-analysis/coupled-distribution/detect", "hierarchy_coupleddist", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-01
 ];
 function sgSyncOverviewCount(path, data) {
   try {
@@ -674,7 +676,14 @@ const OVERVIEW_CARDS = [
   {
     key: "hierarchy", icon: "🗂️", label: "Hierarchy Analysis", color: "#8b5cf6",
     desc: "Pending primary measuring points awaiting review.",
-    page: "hierarchy",
+    page: "hierarchy", subAttr: "data-hier-sub", subValue: "pending",
+    group: "Hierarchy Analysis",
+  },
+  {
+    // RJ 2026-12-01: Hierarchy Analysis tab 2 - headline = distribution readings created on a Main coupled MP (main on 1130)
+    key: "hierarchy_coupleddist", icon: "🔗", label: "Distribution on Main coupled", color: "#8b5cf6",
+    desc: "Distribution readings created while the MP was Main coupled, under a main on 1130 (difference billed to main).",
+    page: "hierarchy", subAttr: "data-hier-sub", subValue: "coupleddist",
     group: "Hierarchy Analysis",
   },
   {
@@ -10581,7 +10590,7 @@ const HX_REFRESH = {
     if (sub === "history") return { fn: daHistoryRefresh };
     return { fn: daBatchRefreshRecentRuns };
   },
-  hierarchy: () => ({ btn: "#hier-detect-btn" }),
+  hierarchy: () => ({ btn: hxActiveSub("data-hier-sub") === "coupleddist" ? "#hcd-detect-btn" : "#hier-detect-btn" }),
   readingvalidation: () => (rvActiveSupply
     ? { fn: () => rvLoadSupply(rvActiveSupply) }
     : { btn: "#rv-supply-search-btn" }),
@@ -10673,7 +10682,7 @@ const hxAutoLoaded = new Set();
 let hxAutoTimer = null;
 
 function hxAutoKey(page) {
-  const sub = { dateanomaly: "data-da-sub", wrongstuckhierarchy: "data-wsh-sub", billissuance: "data-biss-sub", rebillingmonitor: "data-rbm-sub", tnbdashboard: "data-tnbd-sub" }[page];
+  const sub = { dateanomaly: "data-da-sub", wrongstuckhierarchy: "data-wsh-sub", billissuance: "data-biss-sub", rebillingmonitor: "data-rbm-sub", tnbdashboard: "data-tnbd-sub", hierarchy: "data-hier-sub" }[page];
   return sub ? `${page}:${hxActiveSub(sub) || ""}` : page;
 }
 
