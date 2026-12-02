@@ -89,6 +89,43 @@ REB_DESCRIPTION = "AUTO REBILLING DOUBLE ITB"
 REB_ACTIVITY_FINAL_STATUSES = ("ESTREF0003", "ESTREF0004")  # Rejected, Rebilled
 FIX_PROGRAM_DEFAULT = "DOUBLE_ITB"
 
+# RJ 2026-12-02: "for both tabs of double ITB, do not create rebilling if the consumption billed is already
+# same as the reading consumption". Billed consumption = SUM(GCCOM_BILLING_CONCEPT_DETAIL.CALCULATION_BASE)
+# of the billed bill's consumption lines (CONSUM_TYPE not null - the tiers / blocks add up: electricity bill
+# 1071143703 CC210 560 + CC220 0 = reading 560; sanitary bill 1071143770 SANITARY 15 = reading 15).
+# GCCOM_USAGES_ITEMSTOBILL was checked first - empty for these items. Reading consumption = the duplicate's
+# summed READY_USAGE. Equal (within CONSUMPTION_TOLERANCE) -> no rebilling for that bill.
+# Live 2026-12-02 over all 46 current pairs (both tabs): 39 equal, 7 differ (6 Water / Sanitary billed 0 vs
+# 14.4..83.5, 1 Electricity billed 8414 vs 6750). Each bill is its own item to bill (0 bills with 2+ ITBs).
+CONSUMPTION_TOLERANCE = 0.001
+
+
+def bill_consumption_sql(bill_expr: str) -> str:
+    """Scalar subquery: consumption billed on a bill (NULL when the bill has no consumption line)."""
+    return ("(SELECT SUM(bcd.CALCULATION_BASE) FROM OUC_ADMIN.GCCOM_BILLING_CONCEPT bcc WITH (NOLOCK) "
+            "JOIN OUC_ADMIN.GCCOM_BILLING_CONCEPT_DETAIL bcd WITH (NOLOCK) ON bcd.ID_BILLING_CONCEPT = bcc.ID_BILLING_CONCEPT "
+            f"WHERE bcc.ID_BILL = {bill_expr} AND bcd.CONSUM_TYPE IS NOT NULL)")
+
+
+def needs_rebilling_sql(usage_expr: str, cons_expr: str) -> str:
+    """1 = ready usage <> 0 AND billed consumption differs from it (or is unknown)."""
+    return (f"CASE WHEN ISNULL({usage_expr}, 0) <> 0 AND ({cons_expr} IS NULL "
+            f"OR ABS({cons_expr} - ISNULL({usage_expr}, 0)) > {CONSUMPTION_TOLERANCE}) THEN 1 ELSE 0 END")
+
+
+def consumption_differs(usage, billed_cons) -> bool:
+    """Python twin of needs_rebilling_sql for one bill (billed_cons None = unknown -> rebill)."""
+    try:
+        u = float(usage or 0)
+    except (TypeError, ValueError):
+        u = 0.0
+    if billed_cons in (None, ""):
+        return True
+    try:
+        return abs(float(str(billed_cons).replace(",", "")) - u) > CONSUMPTION_TOLERANCE
+    except ValueError:
+        return True
+
 
 def rebilling_insert_lines(var: str, customer: int, bills: list[int], *, u: str, p: str, dn: str,
                            creation_user: int, description: str) -> list[str]:
@@ -225,6 +262,9 @@ SELECT a.ID_ITEM_TO_BILL AS ANOM_ID, cs.ID_OFFERED_SERVICE AS ID_OFFERED_SERVICE
        b.ID_ITEM_TO_BILL AS BILLED_ID, b.ID_BILL AS BILLED_ID_BILL,
        bill.BILLING_STATUS AS BILL_STATUS, pf.REFERENCE AS ACCOUNT, pf.ID_CUSTOMER AS ID_CUSTOMER, ss.NISS AS NISS,
        ru.READY_USAGE AS READY_USAGE,
+       -- RJ 2026-12-02: consumption already billed on the Water / Electricity / Sanitary bill and on the Sanitary bill
+       {bill_consumption_sql('b.ID_BILL')} AS BILL_CONSUMPTION,
+       {bill_consumption_sql('san.SAN_ID_BILL')} AS SAN_BILL_CONSUMPTION,
        (SELECT STRING_AGG(CAST(rit.ID_READING AS varchar(20)), ',') FROM {rit_t} rit
          WHERE rit.ID_ITEM_TO_BILL = a.ID_ITEM_TO_BILL AND rit.ID_READING IS NOT NULL) AS READING_IDS,
        (SELECT STRING_AGG(CAST(x.ID_ITEM_TO_BILL AS varchar(20)), ',') FROM (SELECT DISTINCT s.ID_ITEM_TO_BILL {san_join}) x) AS SAN_ANOM_IDS,
@@ -294,7 +334,7 @@ def build_fix_script(rows: list[dict], *, user: str = FIX_USER_DEFAULT, program:
     warnings: list[str] = []
     blocks: list[str] = []
     rb_blocks: list[str] = []   # RJ 2026-10-09: matching rollback, same order
-    n_read = n_reb = n_itb = n_info = n_kept = n_anom_items = 0
+    n_read = n_reb = n_itb = n_info = n_kept = n_anom_items = n_same = 0
     st = format_sql_literal
     for i, r in enumerate(rows, start=1):
         anom = r.get("anom_id")
@@ -396,7 +436,15 @@ def build_fix_script(rows: list[dict], *, user: str = FIX_USER_DEFAULT, program:
             usage = float(r.get("ready_usage") or 0)
         except (TypeError, ValueError):
             usage = 0.0
-        if usage > 0:
+        # RJ 2026-12-02: no rebilling when the bill already carries the reading consumption
+        bill_same = usage > 0 and r.get("billed_id_bill") and not consumption_differs(usage, r.get("bill_consumption"))
+        san_same = bool(r.get("san_id_bill")) and not consumption_differs(usage, r.get("san_bill_consumption"))
+        if usage > 0 and bill_same and (not is_water or not r.get("san_id_bill") or san_same):
+            lines.append(f"-- ready usage {usage:g} = consumption already billed on bill {r.get('billed_id_bill')}"
+                         + (f" and Sanitary bill {r.get('san_id_bill')}" if is_water and r.get("san_id_bill") else "")
+                         + " -> no rebilling")
+            n_same += 1
+        elif usage > 0:
             bill = r.get("billed_id_bill")
             cust = r.get("id_customer")
             if not bill or not cust:
@@ -408,9 +456,13 @@ def build_fix_script(rows: list[dict], *, user: str = FIX_USER_DEFAULT, program:
                     lines.append(f"-- WARNING: bill {bill} is {r.get('bill_status')}, not Invoiced (ESTFAC0005) - check before running the rebilling")
                 # RJ 2026-10-06: Water -> one activity with 2 bills (Water +
                 # Sanitary); Electricity -> 1 bill.
-                bills = [int(bill)]
+                bills = [] if bill_same else [int(bill)]
+                if bill_same:
+                    lines.append(f"-- bill {bill}: consumption billed {r.get('bill_consumption')} = ready usage {usage:g} -> left out of the rebilling")
                 if is_water:
-                    if r.get("san_id_bill"):
+                    if r.get("san_id_bill") and san_same:
+                        lines.append(f"-- Sanitary bill {r.get('san_id_bill')}: consumption billed {r.get('san_bill_consumption')} = ready usage {usage:g} -> left out of the rebilling")
+                    elif r.get("san_id_bill"):
                         bills.append(int(r.get("san_id_bill")))
                         sst = r.get("san_bill_status")
                         if sst and sst != "ESTFAC0005":
@@ -423,7 +475,8 @@ def build_fix_script(rows: list[dict], *, user: str = FIX_USER_DEFAULT, program:
                 n_info += len(bills)
                 var = f"@ID_REB_{i}"
                 lines += [
-                    f"-- ready usage {usage:g} > 0 -> rebilling of bill(s) {', '.join(str(b) for b in bills)}" + (" (processed by batch)" if batch else ""),
+                    f"-- ready usage {usage:g} > 0, billed consumption {r.get('bill_consumption') or 'none'}"
+                    f" -> rebilling of bill(s) {', '.join(str(b) for b in bills)}" + (" (processed by batch)" if batch else ""),
                     # RJ 2026-10-06: activity + info rows, then bills -> Disputed
                     *rebilling_insert_lines(var, int(cust), bills, u=u, p=p, dn=dn,
                                             creation_user=creation_user, description=REB_DESCRIPTION),
@@ -431,6 +484,7 @@ def build_fix_script(rows: list[dict], *, user: str = FIX_USER_DEFAULT, program:
                 prior = {int(bill): r.get("bill_status")}
                 if r.get("san_id_bill"):
                     prior[int(r.get("san_id_bill"))] = r.get("san_bill_status")
+                prior = {k: v for k, v in prior.items() if k in bills}
                 rb += rebilling_rollback_lines(int(cust), bills, description=REB_DESCRIPTION,
                                                prior_bill_status=prior, u=u, p=p)
         else:
@@ -445,6 +499,7 @@ def build_fix_script(rows: list[dict], *, user: str = FIX_USER_DEFAULT, program:
         f"-- Sanitary items whose open GCCOM_ANOMALOUS (ESTAN00009/00001) -> {ANOMALOUS_STATUS_CANCELLED}: {n_anom_items}",
         f"-- Rebilling bill rows (GCCOM_REB_ACTIVITY_INFORMATION; Water = Water + Sanitary bill): {n_info}",
         f"-- Readings set to Billed ({READ_STATUS_BILLED}): {n_read}",
+        f"-- No rebilling - consumption already billed = ready usage: {n_same}",
         f"-- Rebilling activities (ready usage > 0): {n_reb} - activity {REB_ACTIVITY_STATUS_PENDING} (In process) / {REB_ACTIVITY_TYPE} (Massive substitutive), bill notes in {dn}"
         + (" (batch recalculation)" if batch else "") + f", bill -> {BILL_STATUS_DISPUTED} (Disputed)",
         f"-- User / program: {user} / {program}",
@@ -458,7 +513,8 @@ def build_fix_script(rows: list[dict], *, user: str = FIX_USER_DEFAULT, program:
         text += followup_block(REB_DESCRIPTION)
     rollback = rollback_header("DOUBLE ITB fix", user, program) + "\n\n".join(rb_blocks) + "\n" if rb_blocks else ""
     return {"sql_text": text, "rollback_sql": rollback, "itb_count": n_itb, "reading_count": n_read, "rebilling_count": n_reb,
-            "rebilling_bill_count": n_info, "sanitary_kept_count": n_kept, "warnings": warnings}
+            "rebilling_bill_count": n_info, "sanitary_kept_count": n_kept, "same_consumption_count": n_same,
+            "warnings": warnings}
 
 
 def rollback_header(what: str, user: str, program: str) -> str:
@@ -505,7 +561,9 @@ SELECT
     b.ID_BILLING_PERIOD AS BILLED_ID_BILLING_PERIOD,
     ru.READY_USAGE AS ANOM_READY_USAGE,
     ru.READING_COUNT AS ANOM_READING_COUNT,
-    CASE WHEN ISNULL(ru.READY_USAGE, 0) <> 0 THEN 1 ELSE 0 END AS NEEDS_REBILLING,
+    bcons.CONS AS BILLED_CONSUMPTION,
+    -- RJ 2026-12-02: no rebilling when the billed bill already carries the reading consumption
+    {needs_rebilling_sql('ru.READY_USAGE', 'bcons.CONS')} AS NEEDS_REBILLING,
     rtp.READING_TYPES AS READING_TYPES,
     wss.NISS AS WATER_NISS,
     wi.WATER_ITBS AS WATER_ITBS,
@@ -537,6 +595,7 @@ OUTER APPLY (
       LEFT JOIN GCTS_DICTIONARY drt ON drt.ID = rt.DESCRIPTION_XI18N AND drt.LOCALE = 'EN'
       WHERE rit2.ID_ITEM_TO_BILL = a.ID_ITEM_TO_BILL) y
 ) rtp
+OUTER APPLY (SELECT {bill_consumption_sql('b.ID_BILL')} AS CONS) bcons
 -- the Water service of the same account and the same supply
 OUTER APPLY (
     SELECT TOP 1 wcs.ID_CONTRACTED_SERVICE, wcs.ID_SECTOR_SUPPLY
@@ -590,7 +649,9 @@ SELECT
     b.ID_BILLING_PERIOD AS BILLED_ID_BILLING_PERIOD,
     ru.READY_USAGE AS ANOM_READY_USAGE,
     ru.READING_COUNT AS ANOM_READING_COUNT,
-    CASE WHEN ISNULL(ru.READY_USAGE, 0) <> 0 THEN 1 ELSE 0 END AS NEEDS_REBILLING,
+    bcons.CONS AS BILLED_CONSUMPTION,
+    -- RJ 2026-12-02: no rebilling when the billed bill already carries the reading consumption
+    {needs_rebilling_sql('ru.READY_USAGE', 'bcons.CONS')} AS NEEDS_REBILLING,
     san.SAN_ANOM_IDS AS SAN_ANOM_ID_ITEM_TO_BILL,
     rtp.READING_TYPES AS READING_TYPES
 FROM GCCOM_ITEMS_TO_BILL a
@@ -633,6 +694,7 @@ OUTER APPLY (
       LEFT JOIN GCTS_DICTIONARY drt ON drt.ID = rt.DESCRIPTION_XI18N AND drt.LOCALE = 'EN'
       WHERE rit2.ID_ITEM_TO_BILL = a.ID_ITEM_TO_BILL) y
 ) rtp
+OUTER APPLY (SELECT {bill_consumption_sql('b.ID_BILL')} AS CONS) bcons
 WHERE a.STATUS = {anomalous}
   -- RJ 2026-10-06: "the main query should only pick water and electricity"
   AND cs.ID_OFFERED_SERVICE IN ({OFFERED_ELECTRICITY}, {OFFERED_WATER})

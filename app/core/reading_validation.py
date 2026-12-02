@@ -502,7 +502,8 @@ def build_sent_to_bill_links_query(reading_ids: list) -> str:
         "  RIT.ID_READING_ITEM2BILL, RIT.ID_ITEM_TO_BILL, RIT.VALUE AS RIT_VALUE, RIT.PREV_VALUE AS RIT_PREV_VALUE,\n"
         "  RIT.READY_USAGE AS RIT_READY_USAGE, RIT.READING_DATE AS RIT_READING_DATE,\n"
         "  ITB.STATUS AS ITB_STATUS, ITB.ID_XML, CS.ID_OFFERED_SERVICE, X.XML_TO_BILL,\n"
-        "  ITB.INI_DATE AS ITB_INI_DATE, ITB.END_DATE AS ITB_END_DATE, ITB.BILLING_DATE AS ITB_BILLING_DATE\n"
+        "  ITB.INI_DATE AS ITB_INI_DATE, ITB.END_DATE AS ITB_END_DATE, ITB.BILLING_DATE AS ITB_BILLING_DATE,\n"
+        "  0 AS IS_PARTNER\n"
         "FROM OUC_COMMON_ADMIN.GCGT_RE_READING RR\n"
         f"JOIN {RIT_TABLE} RIT ON RIT.ID_READING = RR.ID_READING\n"
         f"JOIN {ITB_TABLE} ITB ON ITB.ID_ITEM_TO_BILL = RIT.ID_ITEM_TO_BILL\n"
@@ -510,7 +511,41 @@ def build_sent_to_bill_links_query(reading_ids: list) -> str:
         "LEFT JOIN GCCOM_CONTRACTED_SERVICE CS ON CS.ID_CONTRACTED_SERVICE = BS.ID_CONTRACTED_SERVICE\n"
         f"LEFT JOIN {ITB_XML_TABLE} X ON X.ID_XML = ITB.ID_XML\n"
         f"WHERE RR.ID_READING IN ({ids})\n"
-        "ORDER BY RR.ID_READING, RIT.ID_ITEM_TO_BILL;"
+        # RJ 2026-12-02: "when i update a reading in sent to bill water, it should also update the ritb if
+        # sanitary and xml of sanitary" - live: 129 of the last 2,000 Sent-to-bill Water readings have NO
+        # Sanitary RIT row on the same ID_READING (distribution / loss readings TIPTL00017 added to the Water
+        # ITB by the hierarchy batches). The Sanitary ITB (same account, same supply, same INI/END dates, not
+        # Cancelled) is found through the Water ITB; its mirror RIT row = its own reading (not on the Water ITB)
+        # with the same reading date and the same READY_USAGE (124 of 129 have exactly 1; 4 have none -> XML
+        # only; e.g. Water reading 1050460552 -> Sanitary ITB 1043386136 / reading 1050464649, both 35.562).
+        "UNION ALL\n"
+        "SELECT RR.ID_READING, RR.READ_STATUS, RR.USAGE_TYPE, RR.READY_USAGE AS RR_READY_USAGE,\n"
+        "  M.ID_READING_ITEM2BILL, S.ID_ITEM_TO_BILL, M.VALUE, M.PREV_VALUE, M.READY_USAGE, M.READING_DATE,\n"
+        "  S.STATUS, S.ID_XML, SCS.ID_OFFERED_SERVICE, X.XML_TO_BILL, S.INI_DATE, S.END_DATE, S.BILLING_DATE,\n"
+        "  1 AS IS_PARTNER\n"
+        "FROM OUC_COMMON_ADMIN.GCGT_RE_READING RR\n"
+        f"JOIN {RIT_TABLE} WR ON WR.ID_READING = RR.ID_READING\n"
+        f"JOIN {ITB_TABLE} W ON W.ID_ITEM_TO_BILL = WR.ID_ITEM_TO_BILL\n"
+        "JOIN GCCOM_BILLING_SERVICE WBS ON WBS.ID_BILLING_SERVICE = W.ID_BILLING_SERVICE\n"
+        "JOIN GCCOM_CONTRACTED_SERVICE WCS ON WCS.ID_CONTRACTED_SERVICE = WBS.ID_CONTRACTED_SERVICE AND WCS.ID_OFFERED_SERVICE = 19\n"
+        "JOIN GCCOM_SECTOR_SUPPLY WSS ON WSS.ID_SECTOR_SUPPLY = WCS.ID_SECTOR_SUPPLY\n"
+        "JOIN GCCOM_CONTRACTED_SERVICE SCS ON SCS.ID_PAYMENT_FORM = WCS.ID_PAYMENT_FORM AND SCS.ID_OFFERED_SERVICE = 190\n"
+        "JOIN GCCOM_SECTOR_SUPPLY SSS ON SSS.ID_SECTOR_SUPPLY = SCS.ID_SECTOR_SUPPLY AND SSS.ID_SUPPLY = WSS.ID_SUPPLY\n"
+        "JOIN GCCOM_BILLING_SERVICE SBS ON SBS.ID_CONTRACTED_SERVICE = SCS.ID_CONTRACTED_SERVICE\n"
+        f"JOIN {ITB_TABLE} S ON S.ID_BILLING_SERVICE = SBS.ID_BILLING_SERVICE AND S.INI_DATE = W.INI_DATE\n"
+        "  AND S.END_DATE = W.END_DATE AND S.STATUS <> 'STTOBILL04'\n"
+        f"LEFT JOIN {ITB_XML_TABLE} X ON X.ID_XML = S.ID_XML\n"
+        f"OUTER APPLY (SELECT TOP 1 m.* FROM {RIT_TABLE} m WHERE m.ID_ITEM_TO_BILL = S.ID_ITEM_TO_BILL\n"
+        f"  AND NOT EXISTS (SELECT 1 FROM {RIT_TABLE} w2 WHERE w2.ID_ITEM_TO_BILL = W.ID_ITEM_TO_BILL AND w2.ID_READING = m.ID_READING)\n"
+        "  AND CAST(m.READING_DATE AS date) = CAST(RR.READING_DATE AS date)\n"
+        "  AND ABS(ISNULL(m.READY_USAGE, 0) - ISNULL(RR.READY_USAGE, 0)) < 0.001\n"
+        "  ORDER BY m.ID_READING_ITEM2BILL DESC) M\n"
+        f"WHERE RR.ID_READING IN ({ids})\n"
+        f"  AND NOT EXISTS (SELECT 1 FROM {RIT_TABLE} r3 JOIN {ITB_TABLE} i3 ON i3.ID_ITEM_TO_BILL = r3.ID_ITEM_TO_BILL\n"
+        "    JOIN GCCOM_BILLING_SERVICE b3 ON b3.ID_BILLING_SERVICE = i3.ID_BILLING_SERVICE\n"
+        "    JOIN GCCOM_CONTRACTED_SERVICE c3 ON c3.ID_CONTRACTED_SERVICE = b3.ID_CONTRACTED_SERVICE AND c3.ID_OFFERED_SERVICE = 190\n"
+        "    WHERE r3.ID_READING = RR.ID_READING)\n"
+        "ORDER BY 1, 6;"
     )
 
 
@@ -521,15 +556,28 @@ def _fmt_consumption(d: decimal.Decimal) -> str:
     return s
 
 
-def patch_xml_consumption(xml_text: str, usage_type: str, delta: decimal.Decimal) -> tuple[str, str | None, str | None]:
+def patch_xml_consumption(xml_text: str, usage_type: str, delta: decimal.Decimal,
+                          prefer: decimal.Decimal | None = None) -> tuple[str, str | None, str | None]:
     """Adds `delta` to <consumption> of the <consumptionType> whose <codConsumptionType> = usage_type.
     Text-level patch (keeps the XML byte-for-byte except that one number). Returns
-    (new_xml, old_value, new_value); old/new are None when the block wasn't found."""
+    (new_xml, old_value, new_value); old/new are None when the block wasn't found.
+    RJ 2026-12-02: an XML can hold 2 blocks of the same type (live ITB 1043386135: base 0.0 + the loss
+    reading's 35.562 with <ind_usage_loss>) - `prefer` = the edited reading's old consumption picks the
+    block that carries it; otherwise the first block (as before)."""
     import re
     pat = re.compile(
         r"(<consumptionType>(?:(?!</consumptionType>).)*?<codConsumptionType>\s*" + re.escape(usage_type) +
         r"\s*</codConsumptionType>(?:(?!</consumptionType>).)*?<consumption>)([^<]*)(</consumption>)", re.S)
-    m = pat.search(xml_text or "")
+    ms = list(pat.finditer(xml_text or ""))
+    m = ms[0] if ms else None
+    if prefer is not None and len(ms) > 1:
+        for mm in ms:
+            try:
+                if abs(decimal.Decimal(mm.group(2).strip()) - prefer) < decimal.Decimal("0.001"):
+                    m = mm
+                    break
+            except decimal.InvalidOperation:
+                pass
     if not m:
         return xml_text, None, None
     try:
@@ -564,19 +612,35 @@ def build_sent_to_bill_sync(edited_rows: list[dict], links: list[dict], *, progr
             continue
         status_txt = "Sent to bill" if str(ls[0].get("read_status")) == READ_STATUS_SENT_TO_BILL else "Billed"
         changes = {c: v for c, v in row["changes"].items() if c in RIT_SYNC_COLUMNS}
+        own = [l for l in ls if str(l.get("is_partner") or "0") != "1"]
+        partners = [l for l in ls if str(l.get("is_partner") or "0") == "1"]   # RJ 2026-12-02 Sanitary of the Water ITB
         if changes:
             if rollback:
                 for l in ls:   # back to the live RIT values, row by row
+                    if not str(l.get("id_reading_item2bill") or "").strip():
+                        continue
                     sets = ", ".join(f"{c} = {_sql_val(l.get('rit_' + c.lower()))}" for c in changes)
                     parts.append(f"UPDATE {RIT_TABLE}\nSET {sets},\n    {stamp}\n"
                                  f"WHERE ID_READING_ITEM2BILL = {l.get('id_reading_item2bill')};\n")
                     n += 1
             else:
                 sets = ", ".join(f"{c} = {_sql_val(new)}" for c, (_old, new) in changes.items())
-                itbs = ", ".join(f"{l.get('id_item_to_bill')} ({_svc_name(l.get('id_offered_service'))})" for l in ls)
-                parts.append(f"-- reading {rid} is {status_txt}: its reading-item-to-bill rows (ITB {itbs})\n"
-                             f"UPDATE {RIT_TABLE}\nSET {sets},\n    {stamp}\nWHERE ID_READING = {rid};\n")
-                n += 1
+                if own:
+                    itbs = ", ".join(f"{l.get('id_item_to_bill')} ({_svc_name(l.get('id_offered_service'))})" for l in own)
+                    parts.append(f"-- reading {rid} is {status_txt}: its reading-item-to-bill rows (ITB {itbs})\n"
+                                 f"UPDATE {RIT_TABLE}\nSET {sets},\n    {stamp}\nWHERE ID_READING = {rid};\n")
+                    n += 1
+                for l in partners:
+                    rit_id = str(l.get("id_reading_item2bill") or "").strip()
+                    if not rit_id:
+                        notes.append(f"reading {rid}: Sanitary ITB {l.get('id_item_to_bill')} has no reading-item-to-bill row "
+                                     f"mirroring this Water reading - its RIT is not changed")
+                        continue
+                    parts.append(f"-- Sanitary ITB {l.get('id_item_to_bill')} of the same Water ITB: its own reading-item-to-bill "
+                                 f"row (same reading date and consumption as Water reading {rid})\n"
+                                 f"UPDATE {RIT_TABLE}\nSET {sets},\n    {stamp}\nWHERE ID_READING_ITEM2BILL = {rit_id}"
+                                 f" AND READY_USAGE = {_sql_val(l.get('rit_ready_usage'))};\n")
+                    n += 1
         # RJ 2026-11-18: date changes go into every linked XML (water + sanitary ITB)
         dchg = {c: row["changes"][c] for c in XML_DATE_COLUMNS if c in row["changes"]}
         if dchg:
@@ -621,9 +685,19 @@ def build_sent_to_bill_sync(edited_rows: list[dict], links: list[dict], *, progr
                 if not xid:
                     notes.append(f"reading {rid}: ITB {l.get('id_item_to_bill')} has no XML")
                     continue
+                if str(l.get("is_partner") or "0") == "1" and not str(l.get("id_reading_item2bill") or "").strip():
+                    # RJ 2026-12-02: Sanitary ITB without a row for this Water reading (live: 4 of 129) - its XML
+                    # doesn't carry this consumption, so adding the difference would invent a value; flagged instead
+                    notes.append(f"reading {rid}: Sanitary ITB {l.get('id_item_to_bill')} does not carry this Water reading "
+                                 f"(no reading-item-to-bill row, its XML has no matching consumption) - check it manually")
+                    continue
                 e = xml_deltas.setdefault(xid, {"xml": l.get("xml_to_bill") or "", "itb": l.get("id_item_to_bill"),
                                                 "svc": l.get("id_offered_service"), "deltas": {}})
                 e["deltas"][ut] = e["deltas"].get(ut, decimal.Decimal(0)) + delta
+                try:   # the edited reading's old consumption -> which block of that type to patch
+                    e.setdefault("olds", {}).setdefault(ut, []).append(decimal.Decimal(str(old if old is not None else 0)))
+                except decimal.InvalidOperation:
+                    pass
     for xid, e in xml_deltas.items():
         if all(d == 0 for d in e["deltas"].values()) and not e.get("dates"):
             continue
@@ -631,7 +705,8 @@ def build_sent_to_bill_sync(edited_rows: list[dict], links: list[dict], *, progr
         for ut, d in e["deltas"].items():
             if d == 0:
                 continue
-            new_xml, o, nv = patch_xml_consumption(new_xml, ut, d)
+            olds = e.get("olds", {}).get(ut, [])
+            new_xml, o, nv = patch_xml_consumption(new_xml, ut, d, olds[0] if len(olds) == 1 else None)
             if o is None:
                 notes.append(f"ITB {e['itb']}: no <consumptionType> {ut} in its XML - not changed")
             else:

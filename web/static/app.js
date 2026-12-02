@@ -8157,9 +8157,12 @@ $("#usan-export-btn").addEventListener("click", () => {
 const DITB_COLUMNS = [
   { key: "niss", label: "NISS", render: (r) => `<span class="hx-niss">${escapeHtml(r.niss ?? "")}</span>` },
   { key: "billing_period", label: "Billing Period" },
+  // RJ 2026-12-02: no rebilling when the billed bill already carries the reading consumption
   { key: "needs_rebilling", label: "Rebilling", render: (r) => String(r.needs_rebilling) === "1"
-      ? `<span class="hx-pill hx-pill-billed">Needs rebilling</span>` : `<span class="hx-pill hx-pill-ghost">No</span>` },
+      ? `<span class="hx-pill hx-pill-billed">Needs rebilling</span>`
+      : (Number(r.anom_ready_usage || 0) !== 0 ? `<span class="hx-pill hx-pill-ghost" title="Billed consumption already equals the reading usage">No - already billed</span>` : `<span class="hx-pill hx-pill-ghost">No</span>`) },
   { key: "anom_ready_usage", label: "★ Ready Usage (anomalous)", num: true, render: (r) => `<strong>${escapeHtml(r.anom_ready_usage ?? "")}</strong>` },
+  { key: "billed_consumption", label: "Consumption billed", num: true },
   { key: "anom_reading_count", label: "Readings", num: true },
   { key: "reading_types", label: "Reading type", render: (r) => ditbReadingTypePills(r.reading_types) },
   { key: "anom_id_item_to_bill", label: "Anomalous ITB", mono: true },
@@ -13747,7 +13750,9 @@ const DSAN_COLS = [
   ["niss", "Sanitary NISS", "mono"], ["account", "Account", "mono"], ["billing_period", "Billing period"],
   ["ini_date", "INI_DATE", "date"], ["end_date", "END_DATE", "date"],
   ["anom_id_item_to_bill", "Anomalous ITB (duplicate)", "mono"], ["billed_id_item_to_bill", "Billed ITB", "mono"],
-  ["billed_id_bill", "Billed bill", "mono"], ["anom_ready_usage", "Ready usage", "num"], ["needs_rebilling", "Rebilling", "reb"],
+  ["billed_id_bill", "Billed bill", "mono"], ["anom_ready_usage", "Ready usage", "num"],
+  ["billed_consumption", "Consumption billed", "num"],   // RJ 2026-12-02
+  ["needs_rebilling", "Rebilling", "reb"],
   ["reading_types", "Reading type"], ["water_niss", "Water NISS", "mono"], ["water", "Water (same dates)", "water"], ["water_itbs", "Water ITB(s)"],
 ];
 function dsanRender() {
@@ -13755,8 +13760,8 @@ function dsanRender() {
   const acc = (rows) => new Set(rows.map((r) => r.account)).size;
   const cards = [
     [null, "total", "🚿", "Sanitary duplicates (water OK)", base.length, `${acc(base).toLocaleString()} account(s)`],
-    ["rebill", "missing", "💰", "Needs rebilling (usage ≠ 0)", base.filter(DSAN_KPI.rebill).length, "ready usage of the duplicate"],
-    ["zero", "complete", "0️⃣", "Zero usage", base.filter(DSAN_KPI.zero).length, "cancel only"],
+    ["rebill", "missing", "💰", "Needs rebilling", base.filter(DSAN_KPI.rebill).length, "usage ≠ 0 and ≠ consumption billed"],
+    ["zero", "complete", "0️⃣", "No rebilling", base.filter(DSAN_KPI.zero).length, "zero usage or already billed - cancel only"],
     ["wbilled", "services", "💧", "Water billed for these dates", base.filter(DSAN_KPI.wbilled).length, ""],
     ["wother", "case0", "❔", "Water not billed / no water", base.filter(DSAN_KPI.wother).length, "check the water side"],
   ];
@@ -13783,7 +13788,7 @@ function dsanRender() {
     DSAN_COLS.map(([k, , kind]) => {
       const raw = r[k];
       if (kind === "date") return `<td>${escapeHtml(String(raw ?? "").slice(0, 10))}</td>`;
-      if (kind === "reb") return `<td>${raw === "1" ? '<span class="rbo-pill" data-kpi="missing">Rebill</span>' : '<span class="rbo-pill" data-kpi="complete">Zero</span>'}</td>`;
+      if (kind === "reb") return `<td>${raw === "1" ? '<span class="rbo-pill" data-kpi="missing">Rebill</span>' : Number(r.anom_ready_usage || 0) !== 0 ? '<span class="rbo-pill" data-kpi="complete" title="Billed consumption already equals the reading usage">Already billed</span>' : '<span class="rbo-pill" data-kpi="complete">Zero</span>'}</td>`;
       if (kind === "water") { const w = dsanWater(r); return `<td><span class="rbo-pill" data-kpi="${w === "Water billed" ? "complete" : "case0"}">${escapeHtml(w)}</span></td>`; }
       return `<td${kind === "num" ? ' class="hx-num"' : kind === "mono" ? ' class="hx-mono"' : ""}>${escapeHtml(String(raw ?? ""))}</td>`;
     }).join("") + "</tr>").join("") || `<tr><td colspan="${DSAN_COLS.length + 1}" class="hint-text">${dsanRows.length ? "No rows match." : "No Sanitary-only double ITB found."}</td></tr>`;
@@ -13815,7 +13820,11 @@ $("#dsan-detect-btn").addEventListener("click", async () => {
     $("#dsan-summary").textContent = `${data.count.toLocaleString()} Sanitary duplicate item(s) where the Water is OK - ${data.account_count.toLocaleString()} account(s), ${data.needs_rebilling_count.toLocaleString()} need rebilling - ${(data.elapsed_ms / 1000).toFixed(1)}s.`;
     dsanRender();
   } catch (err) {
-    $("#dsan-summary").textContent = "";
+    // RJ 2026-12-02: "2nd tab does not bring anything" - a failed first load (logged out / tunnel down)
+    // left the tab marked loaded with an empty summary, so re-opening the tab never retried. Show the
+    // error and let the next tab click / Scan try again.
+    dsanLoaded = false;
+    $("#dsan-summary").textContent = `⚠ Could not load: ${err.message} - press Scan to retry.`;
     showToast(err.message, true);
   } finally {
     btn.disabled = false;
