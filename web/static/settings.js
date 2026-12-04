@@ -16,12 +16,13 @@
   const isAdmin = () => !el("admin-settings-section")?.hidden;
 
   function show(key) {
-    if (!isAdmin() && key !== "account") key = "account";
+    if (!isAdmin() && key !== "account" && key !== "updates") key = "account";   // Updates: everyone sees versions
     current = key;
     try { localStorage.setItem("scriptgen_settings_tab", key); } catch (_) { /* ignore */ }
     page.querySelectorAll(".set-nav-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.set === key));
     page.querySelectorAll(".set-panel").forEach((p) => p.classList.toggle("is-active", p.dataset.set === key));
     if (key === "ssh") loadSsh();
+    if (key === "updates") document.dispatchEvent(new CustomEvent("sg-updates-open"));   // updates.js
   }
 
   function applyAdmin() {

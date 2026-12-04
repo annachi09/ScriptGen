@@ -120,6 +120,7 @@ WHERE c.ID_ACCOUNT IN (SELECT c2.ID_ACCOUNT FROM GCCC_COMPLAINT c2 WITH (NOLOCK)
 -- TNB bills -> the latest TNB RCCS opened before them; kept when that RCCS is Solved with a destination
 SELECT x.* INTO #tb FROM (
   SELECT tc.*, b.ID_BILL, b.BILL_NUMBER, b.BILLING_DATE, b.CREATE_DATE AS BILL_CREATE_DATE, b.TOTAL_AMOUNT, b.PENDING_AMOUNT,
+         b.ID_CONTRACTED_SERVICE AS BILL_CS,
          ROW_NUMBER() OVER (PARTITION BY b.ID_BILL ORDER BY tc.RCCS_DATE DESC, tc.ID_COMPLAINT DESC) AS RN
   FROM #tc tc
   JOIN GCCOM_BILL b WITH (NOLOCK) ON b.ID_PAYMENT_FORM = tc.ID_ACCOUNT AND b.BILLING_TYPE = 'TIPFAC0013' AND b.CREATE_DATE >= tc.RCCS_DATE
@@ -168,12 +169,24 @@ SELECT tb.COD_REF_COMPLAINT, tb.RCCS_TYPE, tb.ID_COMPLAINT, tb.RCCS_DATE, tb.RCC
        CASE WHEN EXISTS (SELECT 1 FROM GCCOM_BILL d WITH (NOLOCK) WHERE d.ID_PAYMENT_FORM = dpf.ID_PAYMENT_FORM AND d.BILL_TYPE = 'TFGEN10027'
                          AND d.TOTAL_AMOUNT = tb.TOTAL_AMOUNT AND d.CREATE_DATE >= tb.BILL_CREATE_DATE
                          AND d.BILLING_STATUS NOT IN ('ESTFAC0007', 'ESTFAC0042')) THEN 1 ELSE 0 END AS DEST_SAME_AMOUNT,
-       CASE WHEN spf.REFERENCE = tb.DEST_REFERENCE THEN 1 ELSE 0 END AS SAME_ACCOUNT
+       CASE WHEN spf.REFERENCE = tb.DEST_REFERENCE THEN 1 ELSE 0 END AS SAME_ACCOUNT,
+       -- RJ 2026-12-03: "add account Status and the bill should be after the termination"
+       -- RJ 2026-12-03 (later): "i mean status of contract" - source = the TNB bill's contract, destination = its
+       -- contract of the same service (5164 Electricity -> 1, 5163 Water -> 19; the active one first)
+       tb.BILL_CS, bcs.STATUS AS BILL_CS_STATUS, bcs.DROP_DATE AS TERMINATION_DATE,
+       dc.ID_CONTRACTED_SERVICE AS DEST_CS, dc.STATUS AS DEST_CS_STATUS,
+       CASE WHEN bcs.DROP_DATE IS NOT NULL AND CAST(tb.BILLING_DATE AS date) >= CAST(bcs.DROP_DATE AS date)
+            THEN 1 ELSE 0 END AS AFTER_TERMINATION
 INTO #c1
 FROM #tb tb
 LEFT JOIN #dt dt ON dt.ID_COMPLAINT = tb.ID_COMPLAINT
+LEFT JOIN GCCOM_CONTRACTED_SERVICE bcs WITH (NOLOCK) ON bcs.ID_CONTRACTED_SERVICE = tb.BILL_CS
 LEFT JOIN OUC_COMMON_ADMIN.GCCOM_PAYMENT_FORM spf WITH (NOLOCK) ON spf.ID_PAYMENT_FORM = tb.ID_ACCOUNT
 LEFT JOIN OUC_COMMON_ADMIN.GCCOM_PAYMENT_FORM dpf WITH (NOLOCK) ON dpf.REFERENCE = tb.DEST_REFERENCE
+OUTER APPLY (SELECT TOP 1 dcs.ID_CONTRACTED_SERVICE, dcs.STATUS FROM GCCOM_CONTRACTED_SERVICE dcs WITH (NOLOCK)
+             WHERE dcs.ID_PAYMENT_FORM = dpf.ID_PAYMENT_FORM
+               AND dcs.ID_OFFERED_SERVICE = CASE tb.RCCS_TYPE WHEN '5164COMTYP' THEN 1 ELSE 19 END
+             ORDER BY CASE dcs.STATUS WHEN 'ESTSC00002' THEN 0 ELSE 1 END, dcs.ID_CONTRACTED_SERVICE DESC) dc
 OUTER APPLY (SELECT MAX(CASE WHEN c.COD_PAYMENT_MODE_TYPE = 'TIMOPA0006' THEN 1 ELSE 0 END) AS TRANSFERRED,
                     STRING_AGG(c.COD_PAYMENT_MODE_TYPE, ',') AS PAYMENT_MODES, MAX(c.PAYMENT_DATE) AS LAST_PAYMENT_DATE
              FROM #ca c WHERE c.ID_BILL = tb.ID_BILL) x
@@ -182,9 +195,11 @@ OUTER APPLY (SELECT COUNT(*) AS N FROM #px p WHERE p.ID_ACCOUNT = tb.ID_ACCOUNT 
 
 SELECT COD_REF_COMPLAINT, RCCS_TYPE, ID_COMPLAINT, RCCS_DATE, RCCS_UPDATE_DATE, SRC_ID_PAYMENT_FORM, SRC_REFERENCE,
        DEST_REFERENCE, DEST_ID_PAYMENT_FORM, ID_BILL, BILL_NUMBER, BILLING_DATE, BILL_CREATE_DATE, TOTAL_AMOUNT, PENDING_AMOUNT,
-       PAYMENT_MODES, LAST_PAYMENT_DATE, DT_ACTION_STATUS, DT_ACTION_DATE, DEST_SAME_AMOUNT AS DEST_OFFCYCLE_SAME_AMOUNT
+       PAYMENT_MODES, LAST_PAYMENT_DATE, DT_ACTION_STATUS, DT_ACTION_DATE, DEST_SAME_AMOUNT AS DEST_OFFCYCLE_SAME_AMOUNT,
+       BILL_CS, BILL_CS_STATUS, TERMINATION_DATE, DEST_CS, DEST_CS_STATUS
 FROM #c1
 WHERE SAME_ACCOUNT = 0 AND BILL_CREDIT_ALLOCATED = 0 AND RCCS_TRANSFER_PAIRS = 0 AND DEST_SAME_AMOUNT = 0
+  AND AFTER_TERMINATION = 1   -- RJ 2026-12-03: the TNB bill must be on/after the termination of its contract
 ORDER BY RCCS_UPDATE_DATE DESC, ID_BILL;
 """
 
@@ -250,8 +265,17 @@ def shape_wrong_destination_rows(rows: list[dict]) -> list[dict]:
     return rows
 
 
+# RJ 2026-12-03 ("the TNB not transferred, add account Status and the bill should be after the termination" ->
+# "i mean status of contract"): contract status of the source (the TNB bill's contract) and of the destination
+# (its contract of the same service, active first) - not the account PF_STATUS; termination = DROP_DATE of the contract the TNB bill was issued on (GCCOM_BILL.ID_CONTRACTED_SERVICE);
+# a bill is listed only when its BILLING_DATE is on/after that termination (CREATE_DATE gives the same result live).
+# Live 2026-12-03: 38 -> 17 bills (1,276.52). Dropped 21: 18 issued on a contract that is still ACTIVE (ESTSC00002,
+# no termination - e.g. RCALL260900701, RCALL251106067 1,427.61) and 3 billed before the termination date
+# (RCALL251106502 bill 2023-06-24 / term 2026-08-09, RCALL251105941, RCALL251106773).
 def shape_rows(rows: list[dict]) -> list[dict]:
     for r in rows:
+        r["bill_cs_status_en"] = CS_STATUS_NAMES.get(r.get("bill_cs_status"), r.get("bill_cs_status") or "")
+        r["dest_cs_status_en"] = CS_STATUS_NAMES.get(r.get("dest_cs_status"), r.get("dest_cs_status") or "")
         modes = [m for m in str(r.get("payment_modes") or "").split(",") if m]
         uniq = list(dict.fromkeys(modes))
         r["payment_modes_en"] = ", ".join(PAYMENT_MODES.get(m, m) for m in uniq)

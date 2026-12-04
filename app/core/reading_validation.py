@@ -431,7 +431,10 @@ READ_STATUS_SENT_TO_BILL = "6000STSRED"
 # billed one, the consumption is just for reading item to bill and xml" - GCGT_RE_READING gets every
 # edited column (readings + dates) for both; the consumption sync (RIT + XML) runs for Sent to bill
 # AND Billed (7000STSRED).
-SYNC_READ_STATUSES = ("6000STSRED", "7000STSRED")
+# RJ 2026-12-03: "we will only update the xml and reading itb when it is Sent to bill, my cases are billed but still
+# updates the xml" - Billed (7000STSRED) taken out: only the GCGT_RE_READING update for a Billed reading; the RIT /
+# ITB dates / XML sync runs for Sent to bill (6000STSRED) only.
+SYNC_READ_STATUSES = ("6000STSRED",)
 # RJ 2026-11-17 (later): "dont update if uau is affected give a warning" - a reading in 7001STSRED
 # (UAU - Billed) is left out of the whole script (no GCGT_RE_READING / RIT / XML update) with a warning.
 READ_STATUS_UAU_BILLED = "7001STSRED"
@@ -469,14 +472,26 @@ def _ymd(v) -> str | None:
     return str(v)[:10]
 
 
-def patch_xml_dates(xml_text: str, usage_type: str, from_old, from_new, to_old, to_new) -> tuple[str, list[str]]:
+def patch_xml_dates(xml_text: str, usage_type: str, from_old, from_new, to_old, to_new,
+                    prefer: decimal.Decimal | None = None) -> tuple[str, list[str]]:
     """Reading date change -> XML: <readingFromDate>/<readingToDate> of the usage type's <consumptionType>,
-    and the header <initDate>/<endDate>/<billingDate> only where they still equal the old date."""
+    and the header <initDate>/<endDate>/<billingDate> only where they still equal the old date.
+    RJ 2026-12-03: with several blocks of the type, `prefer` (the edited reading's consumption) picks its block."""
     import re
     out, log = xml_text or "", []
     blk = re.compile(r"<consumptionType>(?:(?!</consumptionType>).)*?<codConsumptionType>\s*" + re.escape(usage_type) +
                      r"\s*</codConsumptionType>(?:(?!</consumptionType>).)*?</consumptionType>", re.S)
-    m = blk.search(out)
+    ms = list(blk.finditer(out))
+    m = ms[0] if ms else None
+    if prefer is not None and len(ms) > 1:
+        for mm in ms:
+            cm = re.search(r"<consumption>([^<]*)</consumption>", mm.group(0))
+            try:
+                if cm and abs(decimal.Decimal(cm.group(1).strip()) - prefer) < decimal.Decimal("0.001"):
+                    m = mm
+                    break
+            except decimal.InvalidOperation:
+                pass
     if m:
         b = m.group(0)
         for tag, new in (("readingFromDate", from_new), ("readingToDate", to_new)):
@@ -592,6 +607,48 @@ def _sql_val(v) -> str:
     return "NULL" if v is None or v == "" else format_sql_literal(v)
 
 
+def _xml_pieces(before: str, after: str) -> list[tuple[str, str]] | None:
+    """RJ 2026-12-03 ("both RITB and xml" - original values on the WHERE): the (original, new) pieces that change -
+    every <consumptionType> block that changes and every header <initDate>/<endDate>/<billingDate> that changes.
+    None when a piece is not unique in the XML (then the whole-XML form is used)."""
+    import re
+    pairs = []
+    blk = re.compile(r"<consumptionType>.*?</consumptionType>", re.S)
+    b1, b2 = blk.findall(before or ""), blk.findall(after or "")
+    if len(b1) != len(b2):
+        return None
+    for ob, nb in zip(b1, b2):
+        if ob != nb:
+            pairs.append((ob, nb))
+    for tag in ("initDate", "endDate", "billingDate"):
+        m1 = re.search(rf"<{tag}>[^<]*</{tag}>", before or "")
+        m2 = re.search(rf"<{tag}>[^<]*</{tag}>", after or "")
+        if m1 and m2 and m1.group(0) != m2.group(0):
+            pairs.append((m1.group(0), m2.group(0)))
+    if not pairs or any((before or "").count(o) != 1 for o, _ in pairs):
+        return None
+    # the pieces must rebuild exactly the target XML
+    rebuilt = before
+    for o, nw in pairs:
+        rebuilt = rebuilt.replace(o, nw, 1)
+    return pairs if rebuilt == after else None
+
+
+def _rit_guard(col: str, v) -> str:
+    """RJ 2026-12-03: "why the original values is not on the where clause" - WHERE guard on a RIT row's value as it
+    is now (live): NULL -> IS NULL; dates compared on the date only (RJ: "use only date no time"); numbers unquoted."""
+    if v is None or str(v).strip() == "":
+        return f"{col} IS NULL"
+    s = str(v).strip()
+    if col.endswith("_DATE"):
+        return f"CAST({col} AS date) = '{s[:10]}'"
+    try:
+        decimal.Decimal(s.replace(",", ""))
+        return f"{col} = {s.replace(',', '')}"
+    except decimal.InvalidOperation:
+        return f"{col} = {format_sql_literal(s)}"
+
+
 def build_sent_to_bill_sync(edited_rows: list[dict], links: list[dict], *, program: str, user: str,
                             rollback: bool = False) -> tuple[str, int, list[str]]:
     """edited_rows: [{"id_reading": int, "changes": {DB_COL: (old, new)}}] (GCGT_RE_READING columns).
@@ -609,6 +666,9 @@ def build_sent_to_bill_sync(edited_rows: list[dict], links: list[dict], *, progr
         rid = str(row["id_reading"])
         ls = by_reading.get(rid, [])
         if not ls or str(ls[0].get("read_status")) not in SYNC_READ_STATUSES:
+            if ls and str(ls[0].get("read_status")) == "7000STSRED" and not rollback:
+                notes.append(f"reading {rid} is Billed (7000STSRED) - only GCGT_RE_READING is updated, "
+                             "no reading-item-to-bill / item-to-bill / XML change")
             continue
         status_txt = "Sent to bill" if str(ls[0].get("read_status")) == READ_STATUS_SENT_TO_BILL else "Billed"
         changes = {c: v for c, v in row["changes"].items() if c in RIT_SYNC_COLUMNS}
@@ -620,15 +680,20 @@ def build_sent_to_bill_sync(edited_rows: list[dict], links: list[dict], *, progr
                     if not str(l.get("id_reading_item2bill") or "").strip():
                         continue
                     sets = ", ".join(f"{c} = {_sql_val(l.get('rit_' + c.lower()))}" for c in changes)
+                    # guard: only rows still holding the values the fix set
+                    guards = " AND ".join(_rit_guard(c, new) for c, (_o, new) in changes.items())
                     parts.append(f"UPDATE {RIT_TABLE}\nSET {sets},\n    {stamp}\n"
-                                 f"WHERE ID_READING_ITEM2BILL = {l.get('id_reading_item2bill')};\n")
+                                 f"WHERE ID_READING_ITEM2BILL = {l.get('id_reading_item2bill')} AND {guards};\n")
                     n += 1
             else:
                 sets = ", ".join(f"{c} = {_sql_val(new)}" for c, (_old, new) in changes.items())
-                if own:
-                    itbs = ", ".join(f"{l.get('id_item_to_bill')} ({_svc_name(l.get('id_offered_service'))})" for l in own)
-                    parts.append(f"-- reading {rid} is {status_txt}: its reading-item-to-bill rows (ITB {itbs})\n"
-                                 f"UPDATE {RIT_TABLE}\nSET {sets},\n    {stamp}\nWHERE ID_READING = {rid};\n")
+                # RJ 2026-12-03: one statement per RIT row, guarded on its original (live) values
+                for l in own:
+                    guards = " AND ".join(_rit_guard(c, l.get("rit_" + c.lower())) for c in changes)
+                    parts.append(f"-- reading {rid} is {status_txt}: reading-item-to-bill row of ITB {l.get('id_item_to_bill')} "
+                                 f"({_svc_name(l.get('id_offered_service'))})\n"
+                                 f"UPDATE {RIT_TABLE}\nSET {sets},\n    {stamp}\n"
+                                 f"WHERE ID_READING_ITEM2BILL = {l.get('id_reading_item2bill')} AND ID_READING = {rid} AND {guards};\n")
                     n += 1
                 for l in partners:
                     rit_id = str(l.get("id_reading_item2bill") or "").strip()
@@ -638,8 +703,8 @@ def build_sent_to_bill_sync(edited_rows: list[dict], links: list[dict], *, progr
                         continue
                     parts.append(f"-- Sanitary ITB {l.get('id_item_to_bill')} of the same Water ITB: its own reading-item-to-bill "
                                  f"row (same reading date and consumption as Water reading {rid})\n"
-                                 f"UPDATE {RIT_TABLE}\nSET {sets},\n    {stamp}\nWHERE ID_READING_ITEM2BILL = {rit_id}"
-                                 f" AND READY_USAGE = {_sql_val(l.get('rit_ready_usage'))};\n")
+                                 f"UPDATE {RIT_TABLE}\nSET {sets},\n    {stamp}\nWHERE ID_READING_ITEM2BILL = {rit_id} AND "
+                                 + " AND ".join(_rit_guard(c, l.get("rit_" + c.lower())) for c in changes) + ";\n")
                     n += 1
         # RJ 2026-11-18: date changes go into every linked XML (water + sanitary ITB)
         dchg = {c: row["changes"][c] for c in XML_DATE_COLUMNS if c in row["changes"]}
@@ -671,7 +736,11 @@ def build_sent_to_bill_sync(edited_rows: list[dict], links: list[dict], *, progr
                     continue
                 e = xml_deltas.setdefault(xid, {"xml": l.get("xml_to_bill") or "", "itb": l.get("id_item_to_bill"),
                                                 "svc": l.get("id_offered_service"), "deltas": {}})
-                e.setdefault("dates", []).append((ut, dchg))
+                try:   # RJ 2026-12-03: the reading's consumption as it is now -> its own block in the XML
+                    pv = decimal.Decimal(str(row["changes"].get("READY_USAGE", (ls[0].get("rr_ready_usage"), None))[0] or 0))
+                except decimal.InvalidOperation:
+                    pv = None
+                e.setdefault("dates", []).append((ut, dchg, pv))
         if "READY_USAGE" in row["changes"]:
             old, new = row["changes"]["READY_USAGE"]
             try:
@@ -711,10 +780,14 @@ def build_sent_to_bill_sync(edited_rows: list[dict], links: list[dict], *, progr
                 notes.append(f"ITB {e['itb']}: no <consumptionType> {ut} in its XML - not changed")
             else:
                 changes_txt.append(f"consumption {ut} {o} -> {nv}")
-        for ut, dchg in e.get("dates", []):
+        for ut, dchg, pv in e.get("dates", []):
             fo, fn = (_ymd(x) for x in dchg.get("READING_PREV_DATE", (None, None)))
             to, tn = (_ymd(x) for x in dchg.get("READING_DATE", (None, None)))
-            new_xml, dlog = patch_xml_dates(new_xml, ut, fo, fn, to, tn)
+            # the consumption was patched first, so its block now carries the NEW value
+            cur = None
+            if pv is not None and ut in e["deltas"]:
+                cur = pv + e["deltas"][ut] if len(e.get("olds", {}).get(ut, [])) == 1 else None
+            new_xml, dlog = patch_xml_dates(new_xml, ut, fo, fn, to, tn, cur if cur is not None else pv)
             if dlog:
                 changes_txt.extend(dlog)
             else:
@@ -726,9 +799,20 @@ def build_sent_to_bill_sync(edited_rows: list[dict], links: list[dict], *, progr
         # (running the update twice can't add the difference twice; rollback only undoes this patch)
         guard = new_xml if rollback else e["xml"]
         label = "ROLLBACK " if rollback else ""
+        # RJ 2026-12-03: original values on the WHERE - only the changed pieces are replaced (REPLACE) and each
+        # original piece is checked with CHARINDEX (not LIKE: '_' in <ind_usage_loss> is a wildcard); the rest of
+        # the XML is left as it is. Fallback (piece not unique): whole XML set, guarded on the whole original XML.
+        pieces = _xml_pieces(guard, target)
+        if pieces:
+            expr = "XML_TO_BILL"
+            for o, nw in pieces:
+                expr = f"REPLACE({expr},\n        {format_sql_literal(o)},\n        {format_sql_literal(nw)})"
+            where = "\n  AND ".join(f"CHARINDEX({format_sql_literal(o)}, XML_TO_BILL) > 0" for o, _ in pieces)
+        else:
+            expr, where = format_sql_literal(target), f"XML_TO_BILL = {format_sql_literal(guard)}"
         parts.append(f"-- {label}XML of ITB {e['itb']} ({_svc_name(e['svc'])}): {'; '.join(changes_txt)}\n"
-                     f"UPDATE {ITB_XML_TABLE}\nSET XML_TO_BILL = {format_sql_literal(target)},\n    {stamp}\n"
-                     f"WHERE ID_XML = {xid}\n  AND XML_TO_BILL = {format_sql_literal(guard)};\n")
+                     f"UPDATE {ITB_XML_TABLE}\nSET XML_TO_BILL = {expr},\n    {stamp}\n"
+                     f"WHERE ID_XML = {xid}\n  AND {where};\n")
         n += 1
     return "\n".join(parts), n, notes
 

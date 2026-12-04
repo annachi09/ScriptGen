@@ -3642,6 +3642,9 @@
             that was <strong>never transferred</strong>: no Credit Allocation (TIMOPA0006) on the bill, and the RCCS's Debt Transfer created no transfer pair
             (a done transfer creates a negative Off-cycle TFGEN10027 credit on the source and the same amount as TFGEN10027 on the receiving account).
             Left out as OK: source = destination, and transfers where the destination already holds the transferred amount.
+            <br>The TNB bill must be dated <strong>on/after the termination</strong> (DROP_DATE) of the contract it was issued on - bills on a still-active
+            contract or dated before the termination are left out (RJ 2026-12-03). Contract status shown for the source (the TNB bill's contract) and
+            the destination (its contract of the same service).
           </div>
           <div class="card">
             <div class="card-header"><h2>TNB billed, debt not transferred</h2>
@@ -4311,6 +4314,7 @@
         <nav class="set-nav" id="set-nav" aria-label="Settings sections">
           <div class="set-nav-group">Personal</div>
           <button type="button" class="set-nav-btn is-active" data-set="account"><span class="set-ico">👤</span><span><b>My account</b><small>Password, role</small></span></button>
+          <button type="button" class="set-nav-btn" data-set="updates"><span class="set-ico">⬆️</span><span><b>Updates</b><small>Version, update, roll back</small></span></button>
           <div class="set-nav-group" data-admin>Connectivity</div>
           <button type="button" class="set-nav-btn" data-set="connections" data-admin><span class="set-ico">🗄️</span><span><b>Database</b><small>SQL Server connections</small></span></button>
           <button type="button" class="set-nav-btn" data-set="ssh" data-admin><span class="set-ico">🔐</span><span><b>SSH tunnel</b><small>Built-in, no MobaXterm</small></span></button>
@@ -4336,6 +4340,50 @@
             <span class="hint-text" id="cp-result"></span>
           </div>
         </div>
+
+        <!-- RJ 2026-12-04 Settings > Updates (updates.js): versions for everyone; Update now / Roll back for admins and
+             the users an admin ticks; who + auto-update set by admins. -->
+        <div class="card set-panel" data-set="updates">
+          <div class="card-header"><h2>⬆️ Updates</h2>
+            <button type="button" class="btn btn-secondary" id="upd-check-btn">Check now</button></div>
+          <div class="upd-versions">
+            <div><span class="field-label">Installed</span><b id="upd-current">-</b></div>
+            <div><span class="field-label">Latest on GitHub</span><b id="upd-latest">-</b></div>
+            <div><span class="field-label">Status</span><span id="upd-state" class="sg-pill" data-tone="neutral">-</span></div>
+          </div>
+          <p class="hint-text" id="upd-reason" hidden></p>
+          <details id="upd-notes-box" hidden><summary class="hint-text">What's new in <span id="upd-notes-ver"></span></summary><pre class="upd-notes" id="upd-notes"></pre></details>
+          <div class="generate-row" id="upd-actions" hidden>
+            <button type="button" class="btn btn-primary" id="upd-apply-btn">Update now</button>
+            <button type="button" class="btn btn-secondary" id="upd-rollback-btn">Roll back</button>
+            <span class="hint-text" id="upd-result"></span>
+          </div>
+          <p class="hint-text" id="upd-noperm" hidden>Only admins, or users an admin allows here, can update ScriptGen. Ask your admin.</p>
+
+          <div class="set-fieldset" id="upd-admin" hidden><div class="set-legend">Who can update (admins always can)</div>
+            <div id="upd-users" class="upd-users"></div>
+            <div class="set-legend" style="margin-top:12px">Auto-update</div>
+            <div class="form-grid">
+              <div><label class="field-label">Mode</label>
+                <select id="upd-mode" class="text-input"><option value="off">Off - update by hand</option><option value="interval">Every N hours</option><option value="nightly">Nightly at a set time</option></select></div>
+              <div data-upd-mode="interval"><label class="field-label">Every (hours)</label><input id="upd-hours" class="text-input" type="number" min="1" max="168" value="6" /></div>
+              <div data-upd-mode="nightly"><label class="field-label">At (HH:MM)</label><input id="upd-at" class="text-input" type="time" value="02:00" /></div>
+            </div>
+            <p class="hint-text">Auto-update installs a new release only when no batch job is running, then restarts ScriptGen (open pages reload by themselves). It applies to copies started with ScriptGen.bat, not to a git developer folder.</p>
+            <div class="generate-row"><button type="button" class="btn btn-primary" id="upd-save-btn">Save</button><span class="hint-text" id="upd-save-result"></span></div>
+          </div>
+
+          <div class="set-legend" style="margin-top:14px">Update log</div>
+          <div class="table-wrap"><table class="data-table" id="upd-log"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>From</th><th>To</th><th>Result</th></tr></thead><tbody></tbody></table></div>
+        </div>
+        <style>
+          .upd-versions{display:flex;gap:28px;flex-wrap:wrap;margin:6px 0 10px}
+          .upd-versions>div{display:flex;flex-direction:column;gap:3px}
+          .upd-versions b{font-size:1.15em}
+          .upd-notes{white-space:pre-wrap;max-height:220px;overflow:auto;font-size:.85em;margin:6px 0}
+          .upd-users{display:flex;flex-wrap:wrap;gap:6px 18px}
+          .upd-users label{display:flex;align-items:center;gap:6px;cursor:pointer}
+        </style>
 
         <div id="admin-settings-section" hidden>
 
@@ -4620,6 +4668,8 @@
   <script src="/mptools.js"></script><!-- RJ 2026-11-18 MP Tools -->
   <script src="/fbc_cancel.js"></script><!-- RJ 2026-11-29 FIX BILLING CAMPAIGN - Cancellation tab -->
   <script src="/settings.js"></script><!-- RJ 2026-11-19 Settings: sections + built-in SSH tunnel -->
+  <script src="/updates.js"></script><!-- RJ 2026-12-04 Settings > Updates -->
+  <script src="/appwatch.js"></script><!-- RJ 2026-12-03 tunnel / DB down alert + new-version banner -->
   <script src="/sg-std.js"></script><!-- RJ 2026-11-19 page standard kit (docs/UI_STANDARD.md) -->
   <script src="/tnbdashboard.js"></script><!-- RJ 2026-11-25 TNB Dashboard -->
   <script src="/rbmoffline.js"></script><!-- RJ 2026-11-26 Rebilling Monitor tab 3 - offline task error -->

@@ -2,6 +2,8 @@
 __pycache__/
 *.pyc
 data/
+# RJ 2026-12-03 team launcher: portable Python + packages (ScriptGen.bat creates it on each PC)
+runtime/
 build/
 dist/
 *.spec

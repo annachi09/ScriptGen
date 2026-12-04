@@ -532,6 +532,124 @@ def connection_status(user: str = Depends(require_login)):
     return {"connected": ok, "message": message, "elapsed_ms": elapsed_ms}
 
 
+# RJ 2026-12-03: "i want also to have a notification if it is not connected to tunnel or db" - polled by
+# web/static/appwatch.js. Tells the TUNNEL apart from the DB: first a plain TCP connect to the connection's
+# server:port (localhost:1433 = the tunnel's local end - refused = tunnel down), then a real DB login + query.
+@app.get("/api/connection/health")
+def connection_health(user: str = Depends(require_login)):
+    import socket
+    config = load_config()
+    conn = config.get_active_connection()
+    ssh_enabled = bool(getattr(config.ssh, "enabled", False))
+    try:
+        ssh_state = ssh_tunnel.status() if ssh_enabled else None
+    except Exception:  # noqa: BLE001
+        ssh_state = None
+    base = {"ssh_enabled": ssh_enabled, "ssh": ssh_state}
+    if not conn:
+        return {**base, "ok": False, "stage": "config", "message": "No database connection configured (Settings)."}
+    where = f"{conn.server}:{conn.port}"
+    t0 = time.perf_counter()
+    try:
+        with socket.create_connection((conn.server, int(conn.port)), timeout=3):
+            pass
+    except OSError as exc:
+        local = str(conn.server).lower() in ("localhost", "127.0.0.1", "::1")
+        return {**base, "ok": False, "stage": "tunnel" if local or ssh_enabled else "network", "server": where,
+                "message": (f"Tunnel is not open - nothing is listening on {where}." if local or ssh_enabled
+                            else f"Cannot reach the database server {where}.") + f" ({exc})",
+                "elapsed_ms": (time.perf_counter() - t0) * 1000}
+    ok, message, elapsed_ms = mssql.test_connection(conn)
+    return {**base, "ok": ok, "stage": "ok" if ok else "db", "server": where,
+            "message": message if ok else f"Tunnel is open but the database login / query failed: {message}",
+            "elapsed_ms": elapsed_ms}
+
+
+# RJ 2026-12-03: in-app "new version available" (web/app_updates.py); the update itself is done by ScriptGen.bat
+@app.get("/api/app/version")
+def app_version(force: bool = False, user: str = Depends(require_login)):
+    from web import app_updates
+    return app_updates.check(force=force)
+
+
+# RJ 2026-12-04: Settings > Updates - "only admin can do it or specific users i set to auto deploy new changes and
+# update". Everyone logged in sees the versions; admins + ticked users can update / roll back; admins set who + auto.
+@app.on_event("startup")
+def _start_auto_update() -> None:
+    from web import app_updates
+    app_updates.start_scheduler()
+
+
+def _require_updater(request: Request) -> str:
+    from web import app_updates
+    user = _current_web_user(request)
+    if not app_updates.can_update(user.username, user.role == ROLE_ADMIN):
+        raise HTTPException(status_code=403, detail="Only admins or users an admin allowed (Settings > Updates) can update ScriptGen.")
+    return user.username
+
+
+@app.get("/api/updates/status")
+def updates_status(request: Request, force: bool = False):
+    from web import app_updates
+    user = _current_web_user(request)
+    is_admin = user.role == ROLE_ADMIN
+    ok, why = app_updates.can_self_update()
+    access = app_updates.load_access()
+    return {
+        **app_updates.check(force=force),
+        "can_update": app_updates.can_update(user.username, is_admin),
+        "is_admin": is_admin,
+        "self_update_ok": ok,
+        "self_update_reason": why,
+        "dev_copy": app_updates.is_dev_copy(),
+        "backups": app_updates.list_backups(),
+        "auto": access["auto"],
+        "allowed_users": access["users"] if is_admin else None,
+        "busy": app_updates.busy_reason(),
+        "log": app_updates.read_log(20),
+    }
+
+
+@app.post("/api/updates/apply")
+def updates_apply(user: str = Depends(_require_updater)):
+    from web import app_updates
+    try:
+        return app_updates.apply_update(user)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@app.post("/api/updates/rollback")
+def updates_rollback(user: str = Depends(_require_updater)):
+    from web import app_updates
+    try:
+        return app_updates.rollback(user)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+class UpdateAccessRequest(BaseModel):
+    users: Optional[list[str]] = None
+    mode: Optional[str] = None
+    hours: Optional[int] = None
+    at: Optional[str] = None
+
+
+@app.post("/api/updates/settings")
+def updates_settings(body: UpdateAccessRequest, admin: str = Depends(require_admin)):
+    from web import app_updates
+    auto = None
+    if body.mode is not None or body.hours is not None or body.at is not None:
+        if body.mode is not None and body.mode not in app_updates.AUTO_MODES:
+            raise HTTPException(status_code=400, detail=f"mode must be one of {app_updates.AUTO_MODES}")
+        auto = {k: v for k, v in (("mode", body.mode), ("hours", body.hours), ("at", body.at)) if v is not None}
+    users = None
+    if body.users is not None:
+        known = {u.username for u in WebUserStore.load().list_users()}
+        users = [u for u in body.users if u in known]
+    return app_updates.save_access(users=users, auto=auto)
+
+
 # ---------------------------------------------------------------------
 # Query
 # ---------------------------------------------------------------------
@@ -4451,8 +4569,8 @@ def reading_validation_generate_script(
                 sync_sql, sync_count, sync_notes = reading_validation.build_sent_to_bill_sync(
                     sync_rows, links, program=body.program, user=body.audit_user, rollback=body.kind == "rollback")
                 if sync_sql:
-                    sql_text = (sql_text.rstrip() + "\n\n-- ===== Sent to bill / Billed: consumption in reading items to bill "
-                                "+ item-to-bill XML (RJ 2026-11-17) =====\n" + sync_sql)
+                    sql_text = (sql_text.rstrip() + "\n\n-- ===== Sent to bill only: reading items to bill "
+                                "+ item-to-bill XML (RJ 2026-11-17 / 2026-12-03) =====\n" + sync_sql)
                     statements += sync_count
             except mssql.ConnectionError_ as exc:
                 sync_notes.append(f"Could not check Sent-to-bill links ({exc}) - only GCGT_RE_READING is in the script.")

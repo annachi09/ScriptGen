@@ -166,7 +166,9 @@ def main() -> None:
     while time.time() < deadline and not _port_is_open(CHECK_HOST, PORT):
         time.sleep(0.1)
 
-    webbrowser.open(url)
+    # RJ 2026-12-04: after an in-app update the launcher restarts us - the open tab reloads itself, no new tab.
+    if os.environ.get("SCRIPTGEN_NO_BROWSER") != "1":
+        webbrowser.open(url)
     print(f"ScriptGen is running at {url}")
     if lan_url:
         print(f"A teammate on the same network can also reach it at: {lan_url}")

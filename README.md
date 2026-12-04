@@ -5701,3 +5701,26 @@ FROM ID_BILLING_PERIOD. THEN ... EWA_GCCOM_SUBSIDY_WALLET CHANGE THE wallet beha
   scanned values.
 - Built while the DB tunnel was down: compile / node check / builder run on sample rows only - live check pending.
 - Python change - restart needed, then Ctrl+F5.
+
+### Settings → Updates: who can update, Update now / Roll back, auto-update (2026-12-04)
+
+RJ: "i want in the settings where only admin can do it or specific users i set to auto deploy new changes and update"
+(the server / Docker part is parked - see `claude/deployment-plan-shared-server.md` in the project).
+
+- `web/app_updates.py`: `data/update_access.json` (`users` allowed to update + `auto` = off / interval N h / nightly
+  HH:MM), `can_update` (admin or ticked user), `apply_update` (GitHub release zipball, zip-slip check, backup of the
+  current code to `data/update_backups/<version>` (keep 3), mirror over the app folder - never `data`, `exports`,
+  `runtime`, `.git`, `.venv`, `logs`, `ScriptGen.bat`; a copy error puts the backup back), `rollback`, restart =
+  process exits with **75** after the response, `data/update_log.json`, auto-update thread (every minute, skips while a
+  batch job is queued / running). Only when started by `ScriptGen.bat` (`SCRIPTGEN_LAUNCHER=1`) and not a git folder.
+- Routes: `GET /api/updates/status`, `POST /api/updates/apply` and `/rollback` (admin or allowed user, else 403),
+  `POST /api/updates/settings` (admin).
+- Launcher: loops while `run_web.py` exits with 75 - re-checks packages, restarts with `SCRIPTGEN_NO_BROWSER=1`
+  (`run_web.py` then skips opening a new tab).
+- UI: Settings → **Updates** (`web/static/updates.js`), visible to every user (versions, what's new, log); buttons for
+  allowed users; the user checklist + auto-update for admins. After Update / Roll back the page polls
+  `/api/server-info` until the pid changes and reloads. The blue "new version" bar has **Open Updates**.
+- Checked in a sandbox copy: version compare, access file sanitising, backup / mirror (data and runtime kept, removed
+  files deleted), rollback, log, zip-slip refused. Not yet run on Windows end-to-end (needs a published release and a
+  ScriptGen.bat install).
+- Python change - restart needed, then Ctrl+F5.

@@ -34,6 +34,12 @@
       && sgStd.matches(terms, [r.src_reference, r.dest_reference, r.cod_ref_complaint, r.bill_number, r.id_bill]));
   }
 
+  // RJ 2026-12-03: contract status (GCCOM_CONTRACTED_SERVICE.STATUS) of the source / destination contract
+  const CS_TONE = { ESTSC00002: "ok", ESTSC00004: "neutral", ESTSC00005: "bad", ESTSC00003: "warn", ESTSC00007: "warn", ESTSC00001: "info" };
+  function csPill(code, label, cs) {
+    if (!code) return `<span class="sg-pill" data-tone="neutral" title="No contract found">no contract</span>`;
+    return `<span class="sg-pill" data-tone="${CS_TONE[code] || "neutral"}" title="Contract ${esc(cs)} - ${esc(code)}">${esc(label || code)}</span>`;
+  }
   function settlementPill(r) {
     if (r.settlement === "pending") return `<span class="sg-pill" data-tone="warn">Still pending on source</span>`;
     if (r.settlement === "paid_source") return `<span class="sg-pill" data-tone="info">Paid on source - ${esc(r.payment_modes_en)}</span>`;
@@ -56,10 +62,10 @@
     el("tnb1-table").querySelector("tbody").innerHTML = rows.map((r) => `<tr>
       <td><input type="checkbox" data-tnb1-id="${esc(key(r))}" ${S.sel.has(key(r)) ? "checked" : ""} /></td>
       <td><b>${esc(r.cod_ref_complaint)}</b> <span class="sg-pill" data-tone="${r.rccs_type === "5163COMTYP" ? "info" : "warn"}" title="${esc(r.rccs_type)}">${esc(r.rccs_type_en)}</span><br><small class="hint-text">solved ${esc(day(r.rccs_update_date))} · opened ${esc(day(r.rccs_date))}</small></td>
-      <td>${esc(r.src_reference)}<br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.src_id_payment_form)}</small></td>
-      <td>${esc(r.dest_reference)}<br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.dest_id_payment_form) || "?"}</small></td>
+      <td>${esc(r.src_reference)} ${csPill(r.bill_cs_status, r.bill_cs_status_en, r.bill_cs)}<br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.src_id_payment_form)} · contract ${esc(r.bill_cs)} · terminated ${esc(day(r.termination_date)) || "-"}</small></td>
+      <td>${esc(r.dest_reference)} ${csPill(r.dest_cs_status, r.dest_cs_status_en, r.dest_cs)}<br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.dest_id_payment_form) || "?"}${r.dest_cs ? ` · contract ${esc(r.dest_cs)}` : ""}</small></td>
       <td>${r.proposed_dest ? `${esc(r.proposed_dest)}${r.proposed_dest !== r.dest_reference ? ` <span class="sg-pill" data-tone="warn" title="Differs from the selected destination">differs</span>` : ""}` : `<span class="hint-text" title="RJ 2026-11-26: the query for the system's proposed account comes later">pending query</span>`}</td>
-      <td>${esc(r.bill_number)}<br><small class="hint-text">ID_BILL ${esc(r.id_bill)} · billed ${esc(day(r.bill_create_date))}</small></td>
+      <td>${esc(r.bill_number)}<br><small class="hint-text" title="RJ 2026-12-03: the TNB bill must be on/after the termination of its contract">ID_BILL ${esc(r.id_bill)} · bill date ${esc(day(r.billing_date))} · created ${esc(day(r.bill_create_date))}</small></td>
       <td style="text-align:right;">${money(r.total_amount)}<br><small class="hint-text">pending ${money(r.pending_amount)}</small></td>
       <td>${settlementPill(r)}${r.last_payment_date ? `<br><small class="hint-text">paid ${esc(day(r.last_payment_date))}</small>` : ""}</td>
       <td><span class="sg-pill" data-tone="${r.dt_action_status === "ACTSTA0002" ? "warn" : "neutral"}" title="${esc(r.dt_action_status)}">${esc(r.dt_action_status_en || "-")}</span><br><small class="hint-text">${esc(day(r.dt_action_date))}</small></td>
@@ -86,7 +92,8 @@
     const list = S.sel.size ? S.rows.filter((r) => S.sel.has(key(r))) : visible();
     const cols = ["cod_ref_complaint", "rccs_type_en", "id_complaint", "rccs_date", "rccs_update_date", "src_reference", "src_id_payment_form",
       "dest_reference", "dest_id_payment_form", "proposed_dest", "id_bill", "bill_number", "billing_date", "bill_create_date", "total_amount",
-      "pending_amount", "settlement", "payment_modes_en", "last_payment_date", "proposed_dest", "dt_action_status_en", "dt_action_date"];
+      "pending_amount", "settlement", "payment_modes_en", "last_payment_date", "proposed_dest", "dt_action_status_en", "dt_action_date",
+      "bill_cs", "bill_cs_status_en", "termination_date", "dest_cs", "dest_cs_status_en"];   // RJ 2026-12-03 contract status
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const csv = [cols.map((c) => c.toUpperCase()).join(","), ...list.map((r) => cols.map((c) => q(r[c])).join(","))].join("\r\n");
     const a = document.createElement("a");
