@@ -1,5 +1,5 @@
 /* =====================================================================
-   ScriptGen - TNB Dashboard (RJ 2026-11-25). Tabs: Summary | Case 1 Debt not transferred | Case 2 TNB on
+   ScriptGen - TNB Dashboard (RJ 2026-11-25). Case 6 Continues TNB added RJ 2026-12-06. Tabs: Summary | Case 1 Debt not transferred | Case 2 TNB on
    cancelled contract | Case 3 Cycle vs Disconnection (was its own menu, logic in app.js tcd*) | Case 4 TNB
    disconnections (was its own menu, app.js dtnb*). Original notes:
    ScriptGen - TNB Dashboard (RJ 2026-11-25): "create a new menu for TNB Dashboard, 1st tab is TNB billed but
@@ -295,6 +295,100 @@
   cRender();
 
   // =====================================================================================================
+  // Case 6 "Continues TNB" (RJ 2026-12-06): "TNB RCCS that are not resolved/ cancelled and after the creation date,
+  // there are more TNB readings, add how many periods and how many ready usage each".
+  // POST /api/tnb-dashboard/continues/detect - one row per open TNB RCCS (app/core/tnb_dashboard.build_continues_query).
+  // =====================================================================================================
+  const N = { rows: [], sel: new Set(), filter: null, status: "" };
+  const nkey = (r) => String(r.id_complaint);
+  const usageFmt = (n) => Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+  const NPRED = {
+    long: (r) => r.new_periods_num >= 3, usage: (r) => r.new_ready_num > 0,
+    other: (r) => r.in_other, selected: (r) => N.sel.has(nkey(r)),
+  };
+  function nVisible() {
+    const terms = sgStd.terms(el("tnb6-search"));
+    return N.rows.filter((r) => (!N.filter || NPRED[N.filter](r)) && (!N.status || r.cod_status_complaint === N.status)
+      && sgStd.matches(terms, [r.cod_ref_complaint, r.reference, r.niss, r.id_payment_form, r.other_rccs]));
+  }
+  function nRender() {
+    const newRdg = (l) => l.reduce((s, r) => s + (Number(r.new_readings) || 0), 0);
+    sgStd.kpis(el("tnb6-kpis"), [
+      { key: null, label: "Open TNB RCCS with new TNB readings", value: N.rows.length, tone: N.rows.length ? "warn" : "ok",
+        sub: `${fmt(newRdg(N.rows))} new readings` },
+      { key: "long", label: "3+ new periods", value: N.rows.filter(NPRED.long).length, tone: "bad", sub: "kept running for months" },
+      { key: "usage", label: "New ready usage > 0", value: N.rows.filter(NPRED.usage).length, tone: "warn", sub: "consumption not in the RCCS" },
+      { key: "other", label: "Some already in a later RCCS", value: N.rows.filter(NPRED.other).length, tone: "info" },
+      { key: "selected", label: "Ticked", value: N.sel.size, tone: "neutral" },
+    ], { active: N.filter, onPick: (k) => { N.filter = N.filter === k ? null : k; nRender(); } });
+    const stSel = el("tnb6-status");
+    const counts = {}; N.rows.forEach((r) => { counts[r.cod_status_complaint] = counts[r.cod_status_complaint] || { n: 0, en: r.status_en }; counts[r.cod_status_complaint].n++; });
+    stSel.innerHTML = `<option value="">All RCCS statuses</option>` + Object.entries(counts).sort((a, b) => b[1].n - a[1].n)
+      .map(([k, v]) => `<option value="${esc(k)}" ${N.status === k ? "selected" : ""}>${esc(v.en)} (${fmt(v.n)})</option>`).join("");
+    const rows = nVisible();
+    el("tnb6-shown").textContent = `${fmt(rows.length)} of ${fmt(N.rows.length)} rows shown`;
+    el("tnb6-clear").hidden = !(N.filter || N.status || el("tnb6-search").value);
+    const shown = rows.slice(0, 2000);   // 8k+ rows on Detect all - keep the DOM light, filter / export cover the rest
+    el("tnb6-table").querySelector("tbody").innerHTML = shown.map((r) => `<tr>
+      <td><input type="checkbox" data-tnb6-id="${esc(nkey(r))}" ${N.sel.has(nkey(r)) ? "checked" : ""} /></td>
+      <td><b>${esc(r.cod_ref_complaint)}</b> <span class="sg-pill" data-tone="${r.rccs_type === "5163COMTYP" ? "info" : "warn"}" title="${esc(r.rccs_type)}">${esc(r.rccs_type_en)}</span><br><small class="hint-text">opened ${esc(day(r.rccs_date))}</small></td>
+      <td><span class="sg-pill" data-tone="warn" title="${esc(r.cod_status_complaint)}">${esc(r.status_en)}</span></td>
+      <td>${esc(r.reference)}<br><small class="hint-text">NISS ${esc(r.niss)} · ID_PAYMENT_FORM ${esc(r.id_payment_form)}</small></td>
+      <td>${fmt(r.rccs_readings)} readings · ${fmt(r.rccs_periods)} periods<br><small class="hint-text">${esc(day(r.rccs_from_date))} → ${esc(day(r.rccs_to_date))} · ready ${usageFmt(r.rccs_ready_num)}</small></td>
+      <td>${fmt(r.new_readings)} readings<br><small class="hint-text">${esc(day(r.new_first_date))} → ${esc(day(r.new_last_date))}${r.in_other ? ` · <span class="sg-pill" data-tone="info" title="${esc(r.new_in_other_rccs)} of them linked to another TNB RCCS">in ${esc(r.other_rccs)}</span>` : ""}</small></td>
+      <td style="text-align:right;"><b>${fmt(r.new_periods)}</b><br><small class="hint-text">${fmt(r.total_periods)} in total</small></td>
+      <td style="text-align:right;"><b>${usageFmt(r.new_ready_num)}</b></td>
+      <td><small class="hint-text">${r.period_list.map((p) => `${esc(p.date.slice(0, 7))}: ${usageFmt(p.ready)}`).join(" · ")}</small></td>
+    </tr>`).join("") + (rows.length > shown.length ? `<tr><td colspan="9" class="hint-text">Showing the first ${fmt(shown.length)} of ${fmt(rows.length)} - filter / search to narrow, Export CSV has them all.</td></tr>` : "")
+      || `<tr><td colspan="9" class="hint-text">${N.rows.length ? "No row matches the filter." : "No open TNB RCCS has newer TNB readings."}</td></tr>`;
+    el("tnb6-check-all").checked = rows.length > 0 && rows.every((r) => N.sel.has(nkey(r)));
+    el("tnb6-export-btn").disabled = !N.rows.length;
+    el("tnb6-export-btn").textContent = N.sel.size ? `⬇ Export CSV (${N.sel.size} ticked)` : "⬇ Export CSV";
+  }
+  async function nScan(inputs = "") {
+    const btn = el("tnb6-detect-btn"), sbtn = el("tnb6-find-btn"); if (btn.disabled) return;
+    btn.disabled = sbtn.disabled = true; el("tnb6-meta").textContent = inputs ? "Searching…" : "Scanning…";
+    try {
+      const d = await api("/api/tnb-dashboard/continues/detect", { method: "POST", body: { inputs } });
+      N.rows = d.rows || []; N.sel = new Set(); N.filter = null; N.status = ""; N.searched = d.searched || [];
+      sgStd.scanMeta(el("tnb6-meta"), { rows: d.count, elapsedMs: d.elapsed_ms, note: `${sgStd.scopeNote(N.searched)} · read only` });
+      nRender(); window.tnbDashboard?.renderSummary?.();
+    } catch (err) { el("tnb6-meta").textContent = `⚠ ${err.message}`; showToast(err.message, true); }
+    finally { btn.disabled = sbtn.disabled = false; }
+  }
+  function nExport() {
+    const list = N.sel.size ? N.rows.filter((r) => N.sel.has(nkey(r))) : nVisible();
+    const head = ["RCCS", "TYPE", "STATUS", "STATUS_CODE", "RCCS_DATE", "REFERENCE", "ID_PAYMENT_FORM", "NISS", "ID_SECTOR_SUPPLY",
+      "RCCS_READINGS", "RCCS_PERIODS", "RCCS_READY_USAGE", "RCCS_FROM_DATE", "RCCS_TO_DATE",
+      "NEW_READINGS", "NEW_PERIODS", "NEW_READY_USAGE", "NEW_FIRST_DATE", "NEW_LAST_DATE", "TOTAL_PERIODS", "NEW_IN_OTHER_RCCS", "OTHER_RCCS", "NEW_READY_BY_PERIOD"];
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [head.join(","), ...list.map((r) => [r.cod_ref_complaint, r.rccs_type_en, r.status_en, r.cod_status_complaint, r.rccs_date, r.reference,
+      r.id_payment_form, r.niss, r.id_sector_supply, r.rccs_readings, r.rccs_periods, r.rccs_ready_num, r.rccs_from_date, r.rccs_to_date,
+      r.new_readings, r.new_periods, r.new_ready_num, r.new_first_date, r.new_last_date, r.total_periods, r.new_in_other_rccs, r.other_rccs,
+      r.period_list.map((p) => `${p.date}=${p.ready}`).join(" ")].map(q).join(","))];
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/csv" }));
+    a.download = `tnb_continues_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  el("tnb6-detect-btn").addEventListener("click", () => nScan(""));
+  sgStd.find(document.querySelector('[data-sg-find="tnb6"]'), { onSearch: (t) => nScan(t) });
+  el("tnb6-export-btn").addEventListener("click", nExport);
+  sgStd.bindFilter(el("tnb6-search"), el("tnb6-search-count"), nRender);
+  el("tnb6-status").addEventListener("change", (e) => { N.status = e.target.value; nRender(); });
+  el("tnb6-clear").addEventListener("click", () => { N.filter = null; N.status = ""; el("tnb6-search").value = ""; el("tnb6-search-count").textContent = ""; nRender(); });
+  el("tnb6-table").addEventListener("change", (e) => {
+    const cb = e.target.closest("[data-tnb6-id]"); if (!cb) return;
+    if (cb.checked) N.sel.add(cb.dataset.tnb6Id); else N.sel.delete(cb.dataset.tnb6Id);
+    nRender();
+  });
+  el("tnb6-check-all").addEventListener("change", (e) => {
+    nVisible().forEach((r) => { if (e.target.checked) N.sel.add(nkey(r)); else N.sel.delete(nkey(r)); });
+    nRender();
+  });
+  nRender();
+
+  // =====================================================================================================
   // Summary (RJ 2026-11-25): "add all tnb related menu as a case in TNB dashboard menu, make it look more
   // better and advance, add a main summary page first on the top. make better KPIS and show the data more
   // clean and straight to the point without loosing the information" + "once added, remove the old menus".
@@ -310,6 +404,7 @@
     { id: "cancelled", n: 3, btn: "tnb2-detect-btn", title: "TNB on cancelled contract", sub: "Account's only contract for that service is cancelled" },
     { id: "cycledisc", n: 4, btn: "tcd-detect-btn", title: "Cycle vs Disconnection", sub: "Cycle + disconnection reading on the same date, one is TNB" },
     { id: "disctnb", n: 5, btn: "dtnb-detect-btn", title: "TNB disconnections", sub: "Disconnection reading in TNB with ready usage" },
+    { id: "continues", n: 6, btn: "tnb6-detect-btn", title: "Continues TNB", sub: "Open TNB RCCS still getting TNB readings after creation" },   // RJ 2026-12-06
   ];
   const num = (v) => Number(String(v ?? "").replace(/,/g, "")) || 0;
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -344,6 +439,7 @@
 
   function data() {
     const r1 = S.rows, r2 = C.rows, r3 = typeof tcdRows !== "undefined" ? tcdRows : [], r4 = typeof dtnbRows !== "undefined" ? dtnbRows : [];   // app.js top-level lets
+    const r6 = N.rows;   // RJ 2026-12-06 Continues TNB
     const r5 = W.rows, w5after = r5.filter((r) => !r.selected_after_transfer);
     const pend = r1.filter((r) => r.settlement === "pending"), paid = r1.filter((r) => r.settlement === "paid_source");
     const only = r2.filter((r) => r.only_cancelled), onlyOpen = only.filter((r) => r.status_group === "open");
@@ -351,7 +447,7 @@
     const outC = r3.filter((r) => String(r.in_contract) !== "1");
     const after = r4.filter((r) => r.days_from_end !== "" && r.days_from_end != null && Number(r.days_from_end) > 0);
     const noCs = r4.filter((r) => !r.id_contracted_service);
-    return { r1, r2, r3, r4, r5, w5after, pend, paid, only, onlyOpen, tnbC, tnbD, outC, after, noCs,
+    return { r1, r2, r3, r4, r5, r6, w5after, pend, paid, only, onlyOpen, tnbC, tnbD, outC, after, noCs,
       amt1: sum(r1), amt5: r5.reduce((s, r) => s + (Number(r.transferred_amount) || 0), 0), amtPend: sum(pend), amtPaid: sum(paid),
       rccs1: new Set(r1.map((r) => r.cod_ref_complaint)).size,
       ready4: r4.reduce((s, r) => s + num(r.ready_usage), 0), ready3: r3.reduce((s, r) => s + num(r.c_ready_usage) + num(r.d_ready_usage), 0),
@@ -368,8 +464,8 @@
 
   function caseCard(c, d) {
     const busy = loading(c.id);
-    const n = { nottransferred: d.r1.length, wrongdest: d.r5.length, cancelled: d.only.length, cycledisc: d.r3.length, disctnb: d.r4.length }[c.id];
-    const unit = { nottransferred: "bills", wrongdest: "bills", cancelled: "RCCS", cycledisc: "pairs", disctnb: "readings" }[c.id];
+    const n = { nottransferred: d.r1.length, wrongdest: d.r5.length, cancelled: d.only.length, cycledisc: d.r3.length, disctnb: d.r4.length, continues: d.r6.length }[c.id];
+    const unit = { nottransferred: "bills", wrongdest: "bills", cancelled: "RCCS", cycledisc: "pairs", disctnb: "readings", continues: "RCCS" }[c.id];
     let body = "";
     if (c.id === "nottransferred") body =
       stat("Amount not transferred", money(d.amt1), "warn") + stat("RCCS", fmt(d.rccs1)) + stat("Still pending on old account", `${fmt(d.pend.length)} · ${money(d.amtPend)}`, d.pend.length ? "warn" : "") +
@@ -393,6 +489,10 @@
       stat("Estimated readings", fmt(d.r4.filter((r) => String(r.ind_estimate) === "1").length)) +
       bar([{ v: d.after.length, tone: "bad", label: "After contract end" }, { v: d.noCs.length, tone: "neutral", label: "No contract" },
         { v: Math.max(0, d.r4.length - d.after.length - d.noCs.length), tone: "info", label: "Within contract" }]);
+    if (c.id === "continues") { const long = d.r6.filter((r) => r.new_periods_num >= 3).length, used = d.r6.filter((r) => r.new_ready_num > 0).length;
+      body = stat("New TNB readings", fmt(d.r6.reduce((s, r) => s + (Number(r.new_readings) || 0), 0))) + stat("3+ new periods", fmt(long), long ? "bad" : "") +
+        stat("New ready usage > 0", fmt(used), used ? "warn" : "") +
+        bar([{ v: long, tone: "bad", label: "3+ periods" }, { v: d.r6.length - long, tone: "warn", label: "1-2 periods" }]); }
     const tone = busy ? "neutral" : n ? "bad" : "ok";
     return `<article class="tnbx-case" data-tone="${tone}">
       <header><span class="tnbx-case-n">Case ${c.n}</span><span class="tnbx-chip" data-tone="${tone}">${busy ? "Scanning…" : n ? "Needs action" : "Clear"}</span></header>
@@ -448,7 +548,7 @@
   function openCase(id, filter, find) {
     const b = document.querySelector(`.da-subnav-btn[data-tnbd-sub="${id}"]`); if (b) b.click();
     if (id === "nottransferred" && filter) { S.filter = filter; render(); }
-    if (find) { const inp = el({ nottransferred: "tnb1-search", wrongdest: "tnb5-search", cancelled: "tnb2-search" }[id]); if (inp) { if (id === "cancelled") C.filter = null; inp.value = find; inp.dispatchEvent(new Event("input")); } }
+    if (find) { const inp = el({ nottransferred: "tnb1-search", wrongdest: "tnb5-search", cancelled: "tnb2-search", continues: "tnb6-search" }[id]); if (inp) { if (id === "cancelled") C.filter = null; inp.value = find; inp.dispatchEvent(new Event("input")); } }
     document.getElementById("page-tnbdashboard")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   el("tnbx-summary").addEventListener("click", (e) => {
@@ -463,5 +563,5 @@
   new MutationObserver(() => { if (page.classList.contains("is-active") && !X.done && !X.running) scanAll(); })
     .observe(page, { attributes: true, attributeFilter: ["class"] });
   renderSummary();
-  window.tnbDashboard = { scan, state: S, cScan, cState: C, wScan, wState: W, scanAll, renderSummary, summaryState: X };
+  window.tnbDashboard = { scan, state: S, cScan, cState: C, wScan, wState: W, nScan, nState: N, scanAll, renderSummary, summaryState: X };
 })();

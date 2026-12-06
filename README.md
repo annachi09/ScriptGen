@@ -5724,3 +5724,26 @@ RJ: "i want in the settings where only admin can do it or specific users i set t
   files deleted), rollback, log, zip-slip refused. Not yet run on Windows end-to-end (needs a published release and a
   ScriptGen.bat install).
 - Python change - restart needed, then Ctrl+F5.
+
+### Dunning - new menu (Monitor): 7-day graph, KPIs, details (RJ 2026-12-06)
+
+RJ: "create a new menu for Dunning, create a dashboard, a graph KPI for the last 7 days. and use this for details" + his
+report query (CSD disconnection work orders for non-payment, `$P!{Date_From}` / `$P!{Date_To}`).
+
+- `app/core/dunning.py`: `window()` (default last 7 days, max 92), `build_details_query()` = his query with the same
+  12 types (FOCSD... field Electricity / Water, ROCSD... remote) and columns, rewritten for speed: the latest contract of
+  the supply read once (OUTER APPLY) instead of 9 times, the RS code as one TOP 1 lookup ('18' row first), meter type /
+  balance as OUTER APPLY, the duplicate GCCD_RELATIONSHIP join removed. Checked live on 2026-11-06..12-06: 2,299 rows
+  both ways, 0 differences in RS code, balance, meter type (2.2 s). `shape_rows` (service, Field / Remote, status
+  group), `summarize` (totals, one point per day, by type / status; debt = negative balances, each account once).
+- Status groups: Resolved ACTSTA0014, Cancelled ACTSTA0003, Interrupted ACTSTA0023, everything else Open (Scheduled,
+  Sent, In APP, On Field, In External System).
+- Route `POST /api/dunning/detect` `{ inputs, date_from, date_to, days }` (Search = account / work order / meter).
+- Page `#page-dunning` + `web/static/dunning.js`: window presets 7 / 14 / 30 days or From-To; KPIs Still open
+  (headline) / Generated / Resolved + rate / Interrupted / Cancelled / Debt (click = filter); stacked bar graph per day
+  (SVG) split by Status / Service / Field-Remote, click a day = filter; By type / By status bars; details table with the
+  paste-many filter, service / channel / subsidy filters, Export CSV. Auto-loads on open.
+- Overview card `dunning_open` (= the page's "Still open" for the last 7 days), daily digest label, navx (Monitor),
+  menu access `dunning`.
+- Live 2026-11-30..12-06: 640 work orders - 226 resolved (92.6 %), 396 cancelled, 9 interrupted, 9 open; 618 remote.
+- Python change - restart needed, then Ctrl+F5.

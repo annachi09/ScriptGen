@@ -141,9 +141,9 @@ const SG_ENDPOINT_OWNER = [
   ["/api/wrong-stuck-hierarchy/generate", "wrongstuckhierarchy", null],
   ["/api/wrong-stuck-hierarchy/", "wrongstuckhierarchy", "primary"],
   ["/api/wrong-billed-consumption/", "wrongbilledconsumption", ""],
-  ["/api/unusual-sanitary/", "wrongbill", "case1"],
+  ["/api/unusual-sanitary/", "sanitarystatus", "highsan"],   // RJ 2026-12-06 moved to Sanitary
   ["/api/wrong-bill/perc-dist/", "wrongbill", "case2"],
-  ["/api/wrong-bill/sanitary-zero/", "wrongbill", "case3"],
+  ["/api/wrong-bill/sanitary-zero/", "sanitarystatus", "san0"],   // RJ 2026-12-06 moved to Sanitary
   ["/api/wrong-bill/first-regularized/", "wrongbill", "case4"],
   ["/api/temp-dashboard/detect", "tempdashboard", "accounts"],
   ["/api/temp-dashboard/sanitary-mismatch", "tempdashboard", "sanitary"],
@@ -163,6 +163,10 @@ const SG_ENDPOINT_OWNER = [
   ["/api/mp-tools/tmp-activate/", "mptools", "tmpact"],   // RJ 2026-11-18 MP Tools
   ["/api/efts/", "reprocessefts", ""],   // RJ 2026-11-23 Reprocess EFTS
   ["/api/sanitary-status/disc-charged/", "sanitarystatus", "disccharged"],   // RJ 2026-11-24 Sanitary Status
+  ["/api/sanitary-status/water-terminated/", "sanitarystatus", "waterterm"],   // RJ 2026-12-06 Sanitary Status tab 2
+  ["/api/sanitary-status/subsidy-mismatch/", "sanitarystatus", "subsidy"],   // RJ 2026-12-06 Sanitary tab 3 (critical)
+  ["/api/sanitary-status/subsidy-reverse/", "sanitarystatus", "subsidyrev"],   // RJ 2026-12-06 water not subsidized, sanitary subsidized (critical)
+  ["/api/dunning/", "dunning", ""],   // RJ 2026-12-06 Dunning
   ["/api/tnb-dashboard/not-transferred/", "tnbdashboard", "nottransferred"],   // RJ 2026-11-25 TNB Dashboard
   ["/api/tnb-dashboard/cancelled-contract/", "tnbdashboard", "cancelled"],   // RJ 2026-11-25 TNB Dashboard tab 2
   ["/api/tnb-dashboard/wrong-destination/", "tnbdashboard", "wrongdest"],   // RJ 2026-11-26 TNB Dashboard case 2
@@ -302,6 +306,11 @@ const SG_SCAN_COUNTERS = [
   ["/api/bill-issuance/case4/detect", "billissuance_case4", (d) => d.account_count],
   ["/api/bill-issuance/case5/detect", "billissuance_case5", (d) => d.account_count],
   ["/api/sanitary-status/disc-charged/detect", "sanitarystatus_disccharged", (d) => d.count],   // RJ 2026-11-24
+  ["/api/sanitary-status/water-terminated/detect", "sanitarystatus_waterterm", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-06
+  ["/api/sanitary-status/subsidy-mismatch/detect", "sanitarystatus_subsidy", (d) => (d.searched?.length || !d.default_period ? null : d.account_count)],   // RJ 2026-12-06 (current period only)
+  ["/api/sanitary-status/subsidy-reverse/detect", "sanitarystatus_subsidyrev", (d) => (d.searched?.length || !d.default_period ? null : d.account_count)],   // RJ 2026-12-06 (current period only)
+  // RJ 2026-12-06: only the default window (last 7 days, no search) is the Overview number
+  ["/api/dunning/detect", "dunning_open", (d) => (d.searched?.length || !d.default_window ? null : d.totals?.open)],
   ["/api/tnb-dashboard/not-transferred/detect", "tnbdashboard_nottransferred", (d) => d.count],   // RJ 2026-11-25
   ["/api/tnb-dashboard/cancelled-contract/detect", "tnbdashboard_cancelled", (d) => d.only_cancelled_count],   // RJ 2026-11-25
   ["/api/tnb-dashboard/wrong-destination/detect", "tnbdashboard_wrongdest", (d) => d.count],   // RJ 2026-11-26
@@ -638,9 +647,9 @@ $("#profile-password-btn").addEventListener("click", () => {
 const OVERVIEW_CARDS = [
   {
     // RJ 2026-09-30: critical - shown first, red, pulsing when > 0.
-    key: "unusualsanitary", icon: "🚨", label: "Wrong Bill · Case 1 - Unusual high Sanitary", color: "#ef4444",
+    key: "unusualsanitary", icon: "🚨", label: "Sanitary · Unusual high Sanitary", color: "#ef4444",
     desc: "CRITICAL: Sanitary bill > 14,158 and higher than the Water bill — rebill ASAP.",
-    page: "wrongbill", subAttr: "data-wb-sub", subValue: "case1", group: "Critical", critical: true,
+    page: "sanitarystatus", subAttr: "data-sst-sub", subValue: "highsan", group: "Critical", critical: true,   // RJ 2026-12-06 tab moved to Sanitary
   },
   {
     key: "wrongbill_case2", icon: "🚨", label: "Wrong Bill · Case 2 - % Distribution with metered secondary", color: "#ef4444",
@@ -648,14 +657,27 @@ const OVERVIEW_CARDS = [
     page: "wrongbill", subAttr: "data-wb-sub", subValue: "case2", group: "Critical", critical: true,
   },
   {
-    key: "wrongbill_case3", icon: "🚨", label: "Wrong Bill · Case 3 - Sanitary 0 with water consumption", color: "#ef4444",
+    key: "wrongbill_case3", icon: "🚨", label: "Sanitary · Sanitary 0 with water consumption", color: "#ef4444",
     desc: "CRITICAL: charging-tariff sanitary bill = 0 while water was consumed (current period).",
-    page: "wrongbill", subAttr: "data-wb-sub", subValue: "case3", group: "Critical", critical: true,
+    page: "sanitarystatus", subAttr: "data-sst-sub", subValue: "san0", group: "Critical", critical: true,   // RJ 2026-12-06 tab moved to Sanitary
   },
   {
     key: "wrongbill_case4", icon: "🚨", label: "Wrong Bill · Case 4 - First bill regularized", color: "#ef4444",
     desc: "CRITICAL: first bill of a contracted service carrying a regularization concept (current period).",
     page: "wrongbill", subAttr: "data-wb-sub", subValue: "case4", group: "Critical", critical: true,
+  },
+  {
+    // RJ 2026-12-06: "SUBSIDIZED Water but Sanitary is not subsidized ... it should be in critical dashboard but in Sanitary
+    // menu" - Critical Overview card, opens the Sanitary menu's tab. Headline = accounts.
+    key: "sanitarystatus_subsidy", icon: "🚨", label: "Sanitary · Subsidized water, sanitary not subsidized", color: "#ef4444",
+    desc: "CRITICAL: water subsidized (RSC / W-D2) while its sanitary is RSC 100 / W-SAN01 or was billed on W-SAN01 this period.",
+    page: "sanitarystatus", subAttr: "data-sst-sub", subValue: "subsidy", group: "Critical", critical: true,
+  },
+  {
+    // RJ 2026-12-06: "can you check the other way around, water is not subsidized but sanitary is" (W-SAN02 zero tariff ignored).
+    key: "sanitarystatus_subsidyrev", icon: "🚨", label: "Sanitary · Water not subsidized, sanitary subsidized", color: "#ef4444",
+    desc: "CRITICAL: water not subsidized while its sanitary is RSC 110 / W-SAN03 or was billed on W-SAN03 this period.",
+    page: "sanitarystatus", subAttr: "data-sst-sub", subValue: "subsidyrev", group: "Critical", critical: true,
   },
   {
     key: "anomstats_billing", icon: "📈", label: "Open billing anomalies", color: "#f59e0b",
@@ -711,9 +733,9 @@ const OVERVIEW_CARDS = [
     group: "Bill Issuance Validator",
   },
   {
-    // RJ 2026-11-08: Case 5 headline = accounts held by 5002NOTEMP
-    key: "billissuance_case5", icon: "🧾", label: "Case 5 - Temp Stop PCAL", color: "#f59e0b",
-    desc: "Accounts held by 5002NOTEMP on an Invoicing bill.",
+    // RJ 2026-11-08: Case 5 headline = held accounts; RJ 2026-12-06: + 5003 / 5004NOTEMP Temp Stop Dec26
+    key: "billissuance_case5", icon: "🧾", label: "Case 5 - Temp Stop", color: "#f59e0b",
+    desc: "Accounts held by a temp stop (5002 PCAL, 5003 / 5004 Dec26) on an Invoicing bill.",
     page: "billissuance", subAttr: "data-biss-sub", subValue: "case5",
     group: "Bill Issuance Validator",
   },  // ---- Billing anomalies (RJ 2026-10-01: "and all that we have created")
@@ -802,10 +824,22 @@ const OVERVIEW_CARDS = [
     page: "tnbdashboard", subAttr: "data-tnbd-sub", subValue: "cancelled", group: "TNB Dashboard",
   },
   {
+    // RJ 2026-12-06: Dunning - headline = disconnection work orders still open, generated in the last 7 days
+    key: "dunning_open", icon: "🔌", label: "Dunning - disconnection WOs still open (7 days)", color: "#38bdf8",
+    desc: "CSD disconnection work orders for non-payment generated in the last 7 days, not Resolved / Cancelled / Interrupted.",
+    page: "dunning", group: "Dunning",
+  },
+  {
     // RJ 2026-11-24: Sanitary Status tab 1 - headline = the page's row count
-    key: "sanitarystatus_disccharged", icon: "🚱", label: "Sanitary - Disconnected, still charged", color: "#38bdf8",
+    key: "sanitarystatus_disccharged", icon: "🚱", label: "Sanitary · Disconnected, still charged", color: "#38bdf8",
     desc: "Premise disconnected from the sanitary network, service still on W-SAN01 Sanitary Charges.",
-    page: "sanitarystatus", subAttr: "data-sst-sub", subValue: "disccharged", group: "Sanitary Status",
+    page: "sanitarystatus", subAttr: "data-sst-sub", subValue: "disccharged", group: "Sanitary",
+  },
+  {
+    // RJ 2026-12-06: Sanitary Status tab 2 - headline = the page's row count
+    key: "sanitarystatus_waterterm", icon: "🚰", label: "Sanitary · Sanitary on, water terminated", color: "#38bdf8",
+    desc: "Sanitary Active / Pending termination while the water on the same account and supply is terminated.",
+    page: "sanitarystatus", subAttr: "data-sst-sub", subValue: "waterterm", group: "Sanitary",
   },
   {
     key: "pendingsr", icon: "🎫", label: "Pending Service Request", color: "#ec4899",
@@ -1069,6 +1103,7 @@ $$(".nav-item[data-page]").forEach((btn) => {
     if (page === "bulkchecker") bcOnPageShown();
     if (page === "wrongbilledconsumption") wbcOnPageShown();
     if (page === "wrongbill") wbOnPageShown();
+    if (page === "sanitarystatus") sanLegacyOnPageShown();   // RJ 2026-12-06 (moved Wrong Bill cases 1 / 3)
   });
 });
 
@@ -4185,19 +4220,22 @@ function hierRenderGauges(visibleRows) {
 //     a .hx-dashboard container (split = {title, entries:[[label,count]]})
 // Gauges are KPIs only - never filters.
 // ---------------------------------------------------------------------
-let _hxGaugeSeq = 0;
+// RJ 2026-12-06: "what can be replacement for this guage, it looks corny" - the semicircle gauge is replaced by a
+// share card (label + "37 of 38", big %, thin bar filled to the share = bullet-chart style). Same
+// call, so every page that had gauges gets it. Styles + bar / count-up animation: sg-motion.css / sg-motion.js.
 function hxGaugesHtml(gauges) {
   return gauges.map((g) => {
     const total = Number(g.total) || 0;
     const count = Number(g.count) || 0;
     const pct = total ? Math.round((count / total) * 1000) / 10 : 0;
-    const id = `g${++_hxGaugeSeq}`;
+    const left = Math.max(0, total - count);
     return `
-    <div class="hx-gauge" title="${escapeHtml(g.hint || "")}">
-      ${hxGaugeSvg(pct, g.c1 || "#6366f1", g.c2 || "#06b6d4", id)}
-      <div class="hx-gauge-value">${pct}<small>%</small></div>
-      <div class="hx-gauge-label">${escapeHtml(g.label)}</div>
-      <div class="hx-gauge-count">${count.toLocaleString()} of ${total.toLocaleString()}</div>
+    <div class="hx-gauge hx-share${left === 0 && total ? " is-full" : ""}" title="${escapeHtml(g.hint || "")}"
+         style="--c1:${g.c1 || "#6366f1"};--c2:${g.c2 || "#06b6d4"}">
+      <div class="hx-share-head"><span class="hx-share-label">${escapeHtml(g.label)}</span>
+        <span class="hx-share-count">${count.toLocaleString()} of ${total.toLocaleString()}</span></div>
+      <div class="hx-share-value">${pct}<small>%</small></div>
+      <div class="hx-share-bar"><span style="--p:${Math.min(100, pct)}%"></span></div>
     </div>`;
   }).join("");
 }
@@ -5332,7 +5370,7 @@ const BISS2_TABS = {
   "complete": {
     match: (a) => a.complete,
     mode: null,
-    hint: "Every service's final bill already aligned (or already invoiced). Generate = release script for the pending notices (5000NOTEMP / 5002NOTEMP -> 1000NOTEMP).",
+    hint: "Every service's final bill already aligned (or already invoiced). Generate = release script for the pending notices (5000 / 5002 / 5003 / 5004NOTEMP -> 1000NOTEMP).",
   },
   "all": { match: null, mode: "", hint: "Every scanned account - use the Status dropdown to narrow." },
 };
@@ -7343,11 +7381,22 @@ async function usanLoadAlertStatus() {
 // .da-subnav-btn[data-wb-sub=caseN] with a [data-wb-count=caseN] badge, a
 // .da-subpage[data-wb-sub=caseN], an entry in WB_TABS, and HX_REFRESH.wrongbill.
 const WB_TABS = {
-  case1: { scan: () => usanScan(), loaded: () => usanScanned, onShow: () => { usanLoadAlertStatus(); digestLoadStatus(); } },
   case2: { scan: () => wbpdScan(), loaded: () => wbpdScanned },
-  case3: { scan: () => wbszScan(), loaded: () => wbszScanned, onShow: () => wbszLoadPeriods() },
   case4: { scan: () => wbfrScan(), loaded: () => wbfrScanned, onShow: () => wbfrLoadPeriods() },
 };
+// RJ 2026-12-06: Wrong Bill Case 1 / 3 moved to the Sanitary menu (tabs highsan / san0) - same first-visit scan +
+// on-show hooks as WB_TABS, run when the Sanitary page / those tabs are shown.
+const SAN_LEGACY_TABS = {
+  highsan: { scan: () => usanScan(), loaded: () => usanScanned, onShow: () => { usanLoadAlertStatus(); digestLoadStatus(); } },
+  san0: { scan: () => wbszScan(), loaded: () => wbszScanned, onShow: () => wbszLoadPeriods() },
+};
+function sanLegacyOnPageShown() {
+  Object.values(SAN_LEGACY_TABS).forEach((t) => { t.onShow && t.onShow(); if (!t.loaded()) t.scan(); });
+}
+$$(".da-subnav-btn[data-sst-sub]").forEach((btn) => btn.addEventListener("click", () => {
+  const t = SAN_LEGACY_TABS[btn.dataset.sstSub];
+  if (t && t.onShow) t.onShow();
+}));
 function wbSetTabCount(sub, n) {
   const el = document.querySelector(`[data-wb-count="${sub}"]`);
   if (!el) return;
@@ -7623,6 +7672,9 @@ const WBSZ_COLUMNS = [
   { key: "id_billing_service", label: "Billing service", mono: true },
   { key: "sanitary_total_amount", label: "Sanitary bill total", num: true, render: (r) => escapeHtml(hxFmtNum(r.sanitary_total_amount)) },
   { key: "water_id_bill", label: "Water ID Bill", mono: true, render: (r) => escapeHtml(r.water_id_bill ?? "") + (Number(r.water_bill_count) > 1 ? ` <span class="hx-pill hx-pill-ghost">×${escapeHtml(r.water_bill_count)}</span>` : "") },
+  // RJ 2026-12-06: the water matched through the sanitary contract's BILLTRIGGER_SECSUPPLY (not any water of the account)
+  { key: "water_niss", label: "Water NISS", mono: true, render: (r) => escapeHtml(r.water_niss ?? "") +
+      (r.water_match && r.water_match !== "Bill trigger" ? ` <span class="hx-pill hx-pill-warn" title="No BILLTRIGGER_SECSUPPLY on the sanitary contract - every water of the account">account</span>` : "") },
 ];
 
 async function wbszLoadPeriods() {
@@ -7797,7 +7849,7 @@ $("#wbsz-export-btn").addEventListener("click", () => {
   if (!rows.length) return;
   const cols = ["reference", "niss", "id_billing_period", "billing_period_desc", "billing_date", "create_date", "sanitary_id_bill", "sanitary_bill_number",
     "billing_status", "billing_status_desc", "billing_type", "billing_type_desc", "id_billing_service", "id_fare", "fare_name", "fare_source", "billing_service_fare", "sanitary_amount", "sanitary_concept_count",
-    "sanitary_total_amount", "water_id_bill", "water_bill_count", "water_consumption"];
+    "sanitary_total_amount", "water_id_bill", "water_bill_count", "water_consumption", "water_sector_supply", "water_niss", "water_match"];
   const lines = [cols.map((c) => `"${c.toUpperCase()}"`).join(",")];
   rows.forEach((r) => lines.push(cols.map((k) => `"${String(r[k] ?? "").replace(/"/g, '""')}"`).join(",")));
   const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
@@ -9986,7 +10038,8 @@ async function bcOpenDetail(accountNumber) {
   bcState.colFilters = {}; bcState.openGroups = null; bcState.bsFilter = "";   // RJ 2026-11-19 grouped view: fresh per bulk
   if ($("#bc-bs-legend")) $("#bc-bs-legend").innerHTML = "";
   if ($("#bc-drawer")) $("#bc-drawer").hidden = true;
-  $("#bc-detail-account-name").textContent = accountNumber;
+  // RJ 2026-12-06: "for bulk checker there is no way to copy the account inside the detail" - 📋 next to every account
+  $("#bc-detail-account-name").innerHTML = escapeHtml(String(accountNumber ?? "")) + bcCopyBtn(accountNumber, "Copy bulk account");
   $("#bc-detail-kpi-row").innerHTML = "";
   if ($("#bc-detail-summary")) $("#bc-detail-summary").innerHTML = "";
   $("#bc-detail-table thead").innerHTML = "<tr></tr>";
@@ -10256,8 +10309,10 @@ function bcReadingsCell(row) {
 function bcBillRowHtml(row, rowIdx, visibleIdx, grouped) {
   const bs = bcBillStatusText(row);
   const bsCol = bcColIdx(bcState.detailColumns, "bill_status");
+  const accCols = new Set(BC_COPY_COLS.map((n) => bcColIdx(bcState.detailColumns, n)).filter((i) => i !== -1));
   return `<tr class="bc-bill-row bc-bs-row" style="--bs:${bs === "No bill" ? BC_NO_BILL_COLOR : bcBillStatusColor(bs)}" data-row="${rowIdx}">` +
-    visibleIdx.map((i, k) => `<td${k === 0 ? ' class="bc-key"' : ""}>${i === bsCol ? bcBillStatusChip(bs) : escapeHtml(bcFormatCell(row[i]))}</td>`).join("") +
+    visibleIdx.map((i, k) => `<td${k === 0 ? ' class="bc-key"' : ""}>${i === bsCol ? bcBillStatusChip(bs) : escapeHtml(bcFormatCell(row[i]))}` +
+      `${accCols.has(i) && bcFormatCell(row[i]) !== "" ? bcCopyBtn(bcFormatCell(row[i])) : ""}</td>`).join("") +
     bcReadingsCell(row) + `</tr>`;
 }
 
@@ -10358,7 +10413,7 @@ function bcRenderDetailBody() {
     const head = `<tr class="bc-grp-row${open ? " is-open" : ""}" data-kpi="${nMissing ? "missing" : "complete"}" data-grp="${escapeHtml(g.key)}">` +
       `<td colspan="${span}"><div class="bc-grp-line"><span class="bc-grp-chev">${open ? "▾" : "▸"}</span>` +
       `<span class="bc-verdict-wrap">${verdict}</span>` +
-      `<span class="bc-grp-id"><b class="bc-grp-acc">${escapeHtml(g.key)}</b>` +
+      `<span class="bc-grp-id"><b class="bc-grp-acc">${escapeHtml(g.key)}</b>${g.key !== "-" ? bcCopyBtn(g.key) : ""}` +
       `<span class="bc-grp-meta">${g.services} service(s) · ${g.bills} bill(s) · ${g.amount.toLocaleString(undefined, { maximumFractionDigits: 3 })}</span></span>` +
       `${bar}<span class="bc-grp-chips">${bsList.map(([t, n]) => bcBillStatusChip(t, n)).join("")}</span></div></td></tr>`;
     const body = open ? `<tr class="bc-grp-body"><td colspan="${span}"><div class="bc-bills">` +
@@ -10367,13 +10422,39 @@ function bcRenderDetailBody() {
   }).join("");
 }
 
+// RJ 2026-12-06: copy buttons inside the Bulk Checker detail (header, account rows, flat cells, drawer). Clicking one
+// copies only - it does not open / close the account or the bill drawer. "📋 Accounts" copies every account shown.
+const BC_COPY_COLS = ["SUB_ACCOUNT", "BULK_ACCOUNT", "niss", "bill_number"];
+function bcCopyBtn(value, title = "Copy") {
+  return ` <button type="button" class="biss2-copy-btn bc-copy" data-bc-clip="${escapeHtml(String(value ?? ""))}" title="${escapeHtml(title)}">📋</button>`;
+}
+$("#bc-detail-card").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-bc-clip]"); if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  biss2CopyAccount(b.dataset.bcClip, b);
+}, true);
+(function bcAddCopyAccountsBtn() {
+  const exp = $("#bc-detail-export-csv-btn"); if (!exp || $("#bc-detail-acc-clip-btn")) return;
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.className = "btn btn-pill"; btn.id = "bc-detail-acc-clip-btn";
+  btn.title = "Copy every account (sub-account) shown in the table, one per line"; btn.textContent = "📋 Accounts";
+  exp.before(btn);
+  btn.addEventListener("click", async () => {
+    const i = bcColIdx(bcState.detailColumns, "SUB_ACCOUNT"); if (i === -1) { showToast("No account column.", true); return; }
+    const acc = [...new Set(bcVisibleDetailRows().map((r) => r[i]).filter((v) => v !== null && v !== undefined && v !== "").map(String))];
+    try { await navigator.clipboard.writeText(acc.join("\n")); showToast(`Copied ${acc.length.toLocaleString()} account(s).`); }
+    catch { showToast("Copy failed.", true); }
+  });
+})();
+
 function bcOpenDrawer(rowIdx) {
   const row = bcState.detailRows[rowIdx]; if (!row) return;
   const cols = bcState.detailColumns;
   const get = (n) => { const i = bcColIdx(cols, n); return i === -1 ? "" : bcFormatCell(row[i]); };
   $("#bc-drawer-title").innerHTML = `Bill ${escapeHtml(get("bill_number") || get("id_bill") || "(none)")} ` + bcBillStatusChip(bcBillStatusText(row));
   $("#bc-drawer-body").innerHTML = `<dl class="bc-dl">` + cols.map((c, i) =>
-    `<dt>${escapeHtml(bcPrettifyLabel(c))}</dt><dd>${escapeHtml(bcFormatCell(row[i])) || '<span class="hint-text">-</span>'}</dd>`).join("") + `</dl>`;
+    `<dt>${escapeHtml(bcPrettifyLabel(c))}</dt><dd>${escapeHtml(bcFormatCell(row[i])) || '<span class="hint-text">-</span>'}` +
+    `${BC_COPY_COLS.includes(c) && bcFormatCell(row[i]) !== "" ? bcCopyBtn(bcFormatCell(row[i])) : ""}</dd>`).join("") + `</dl>`;
   $("#bc-drawer").hidden = false;
   document.querySelectorAll("#bc-detail-table .is-selected").forEach((t) => t.classList.remove("is-selected"));
   document.querySelector(`#bc-detail-table [data-row="${rowIdx}"]`)?.classList.add("is-selected");
@@ -10600,7 +10681,7 @@ const HX_REFRESH = {
   wrongstuckhierarchy: () => ({ btn: hxActiveSub("data-wsh-sub") === "sanitary" ? "#wshs-detect-btn" : "#wsh-detect-btn" }),
   doubleitb: () => ({ btn: hxActiveSub("data-ditb-sub") === "sanonly" ? "#dsan-detect-btn" : "#ditb-detect-btn" }),
   // Wrong Bill: one entry per case tab (add more as cases are added).
-  wrongbill: () => ({ btn: ({ case1: "#usan-detect-btn", case2: "#wbpd-detect-btn", case3: "#wbsz-detect-btn", case4: "#wbfr-detect-btn" })[hxActiveSub("data-wb-sub") || "case1"] || "#usan-detect-btn" }),
+  wrongbill: () => ({ btn: ({ case2: "#wbpd-detect-btn", case4: "#wbfr-detect-btn" })[hxActiveSub("data-wb-sub") || "case2"] || "#wbpd-detect-btn" }),   // RJ 2026-12-06: cases 1 / 3 -> Sanitary
   wrongbilledconsumption: () => ({ btn: "#wbc-detect-btn" }),
   billissuance: () => {
     const sub = hxActiveSub("data-biss-sub") || "case1";
@@ -10616,7 +10697,8 @@ const HX_REFRESH = {
   readingdiscrepancies: () => ({ btn: hxActiveSub("data-rdisc-sub") === "unbilled" ? "#rdu-detect-btn" : "#rdisc-detect-btn" }),
   fixbillingcampaign: () => ({ btn: ({ planned: "#fsp-detect-btn", subsidy: "#tsub-detect-btn", bfacat: "#fbk-detect-btn", cancel: "#fbx-detect-btn" })[hxActiveSub("data-fbc-sub")] || "#fbc-detect-btn" }),   // RJ 2026-11-29: + Cancellation
   srquickfix: () => ({ btn: hxActiveSub("data-srq-sub") === "sanh2o" ? "#sh2o-detect-btn" : "#srq-detect-btn" }),
-  sanitarystatus: () => ({ btn: "#sst1-detect-btn" }),   // RJ 2026-11-24
+  sanitarystatus: () => ({ btn: ({ waterterm: "#sst2-detect-btn", subsidy: "#wbsub-detect-btn", subsidyrev: "#wbsr-detect-btn", highsan: "#usan-detect-btn", san0: "#wbsz-detect-btn" })[hxActiveSub("data-sst-sub")] || "#sst1-detect-btn" }),   // RJ 2026-11-24 / 12-06 tabs 2-3
+  dunning: () => ({ btn: "#dun-detect-btn" }),   // RJ 2026-12-06
   // RJ 2026-11-25: TNB Dashboard - Refresh on the Summary re-scans all 4 cases, on a case tab just that case
   tnbdashboard: () => {
     const sub = hxActiveSub("data-tnbd-sub") || "summary";
@@ -10680,12 +10762,12 @@ document.addEventListener("keydown", (e) => {
 // are left alone; Wrong Bill and Anomalies Statistics already auto-load.
 const HX_AUTO_PAGES = new Set(["hierarchy", "wrongstuckhierarchy", "doubleitb",
   "wrongbilledconsumption", "billissuance", "incorrectbillingperiod", "dateanomaly", "rebillingmonitor", "pendingsr",
-  "readingdiscrepancies", "fixbillingcampaign", "sanitarystatus"]);
+  "readingdiscrepancies", "fixbillingcampaign", "sanitarystatus", "dunning"]);
 const hxAutoLoaded = new Set();
 let hxAutoTimer = null;
 
 function hxAutoKey(page) {
-  const sub = { dateanomaly: "data-da-sub", wrongstuckhierarchy: "data-wsh-sub", billissuance: "data-biss-sub", rebillingmonitor: "data-rbm-sub", tnbdashboard: "data-tnbd-sub", hierarchy: "data-hier-sub" }[page];
+  const sub = { dateanomaly: "data-da-sub", wrongstuckhierarchy: "data-wsh-sub", billissuance: "data-biss-sub", rebillingmonitor: "data-rbm-sub", tnbdashboard: "data-tnbd-sub", hierarchy: "data-hier-sub", sanitarystatus: "data-sst-sub" }[page];
   return sub ? `${page}:${hxActiveSub(sub) || ""}` : page;
 }
 

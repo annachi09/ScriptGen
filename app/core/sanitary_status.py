@@ -71,3 +71,69 @@ OUTER APPLY (
 ) lb
 ORDER BY d.DISCONNECTED_DATE DESC, cs.ID_PAYMENT_FORM
 """
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Case 2 - "Sanitary on, water terminated" (RJ 2026-12-06): "Sanitary which is still active or pending termination,
+# where the same account and gccom_supply, the water is already terminated."
+#   - Sanitary (190) contracted service in Active ESTSC00002 or Pending termination ESTSC00003.
+#   - Same account (ID_PAYMENT_FORM) and same GCCOM_SUPPLY: the sanitary and water sector supplies
+#     (GCCOM_SECTOR_SUPPLY, sector 7 / 3) share GCCOM_SECTOR_SUPPLY.ID_SUPPLY.
+#   - Water (19) there has a Terminated (ESTSC00004) contract and NO live one (Pending / Active / Pending termination /
+#     Suspended). Live 2026-12-06: 1,037 sanitary services have a terminated water on the account + supply, but 985 + 50
+#     of them also have an active water there (re-contract / older contract still active) - left out; 2 match, both
+#     Pending termination, both still billed sanitary after the water ended (11 and 8 bills). 2.5 s.
+#   - Water shown = the latest terminated one (END_DATE, then id). Bills after = sanitary bills dated after the water
+#     END_DATE, same exclusions as case 1 (not Cancelled / Rebilled / credit note), concept amount.
+# Started from the terminated water (small set) instead of every sanitary service: 25 s -> 2.5 s.
+# ---------------------------------------------------------------------------------------------------------------
+OFFERED_WATER = 19
+SAN_CASE2_STATUSES = ("ESTSC00002", "ESTSC00003")
+WATER_LIVE_STATUSES = ("ESTSC00001", "ESTSC00002", "ESTSC00003", "ESTSC00007")
+CS_STATUS_NAMES_ALL = {"ESTSC00001": "Pending", "ESTSC00002": "Active", "ESTSC00003": "Pending termination",
+                       "ESTSC00004": "Terminated", "ESTSC00005": "Cancelled", "ESTSC00007": "Suspended"}
+
+
+def build_water_terminated_query(inputs: list[str] | None = None) -> str:
+    """Case 2 rows: one per sanitary contracted service. `inputs` (account references / ID_PAYMENT_FORM / NISS /
+    supply) narrow it."""
+    san_in = ", ".join(f"'{s}'" for s in SAN_CASE2_STATUSES)
+    live_in = ", ".join(f"'{s}'" for s in WATER_LIVE_STATUSES)
+    b_excl = ", ".join(f"'{s}'" for s in BILL_EXCLUDED_STATUSES)
+    find = ""
+    if inputs:
+        lst = ", ".join("'" + str(x).replace("'", "''") + "'" for x in inputs)
+        find = (f"\n  AND (pf.REFERENCE IN ({lst}) OR CAST(s.ID_PAYMENT_FORM AS varchar(30)) IN ({lst})"
+                f" OR ss.NISS IN ({lst}) OR CAST(ss.ID_SUPPLY AS varchar(30)) IN ({lst}))")
+    return f"""
+WITH wt AS (   -- terminated Water contracts per account + supply (latest first)
+  SELECT w.ID_PAYMENT_FORM, wss.ID_SUPPLY, w.ID_CONTRACTED_SERVICE, w.END_DATE, w.DROP_DATE, wss.NISS AS WATER_NISS,
+         ROW_NUMBER() OVER (PARTITION BY w.ID_PAYMENT_FORM, wss.ID_SUPPLY ORDER BY w.END_DATE DESC, w.ID_CONTRACTED_SERVICE DESC) AS RN,
+         COUNT(*) OVER (PARTITION BY w.ID_PAYMENT_FORM, wss.ID_SUPPLY) AS WATER_TERMINATED
+  FROM GCCOM_CONTRACTED_SERVICE w WITH (NOLOCK)
+  JOIN OUC_COMMON_ADMIN.GCCOM_SECTOR_SUPPLY wss WITH (NOLOCK) ON wss.ID_SECTOR_SUPPLY = w.ID_SECTOR_SUPPLY
+  WHERE w.ID_OFFERED_SERVICE = {OFFERED_WATER} AND w.STATUS = 'ESTSC00004')
+SELECT pf.REFERENCE, s.ID_PAYMENT_FORM, ss.ID_SUPPLY, ss.NISS AS SAN_NISS, wt.WATER_NISS,
+       s.ID_CONTRACTED_SERVICE AS SAN_CS, s.STATUS AS SAN_STATUS, s.FROM_DATE AS SAN_FROM, s.DROP_DATE AS SAN_DROP,
+       wt.ID_CONTRACTED_SERVICE AS WATER_CS, wt.END_DATE AS WATER_END, wt.DROP_DATE AS WATER_DROP, wt.WATER_TERMINATED,
+       DATEDIFF(DAY, wt.END_DATE, GETDATE()) AS DAYS_SINCE,
+       ISNULL(lb.BILLS_AFTER, 0) AS BILLS_AFTER, lb.AMOUNT_AFTER, lb.LAST_BILL_DATE, lb.LAST_ID_BILL
+FROM GCCOM_CONTRACTED_SERVICE s WITH (NOLOCK)
+JOIN OUC_COMMON_ADMIN.GCCOM_SECTOR_SUPPLY ss WITH (NOLOCK) ON ss.ID_SECTOR_SUPPLY = s.ID_SECTOR_SUPPLY
+JOIN wt ON wt.ID_PAYMENT_FORM = s.ID_PAYMENT_FORM AND wt.ID_SUPPLY = ss.ID_SUPPLY AND wt.RN = 1
+JOIN OUC_COMMON_ADMIN.GCCOM_PAYMENT_FORM pf WITH (NOLOCK) ON pf.ID_PAYMENT_FORM = s.ID_PAYMENT_FORM
+OUTER APPLY (
+  SELECT COUNT(*) AS BILLS_AFTER, SUM(x.AMT) AS AMOUNT_AFTER, MAX(x.BILLING_DATE) AS LAST_BILL_DATE, MAX(x.ID_BILL) AS LAST_ID_BILL
+  FROM (SELECT b.ID_BILL, b.BILLING_DATE,
+               (SELECT SUM(c.CONCEPT_AMOUNT) FROM GCCOM_BILLING_CONCEPT c WITH (NOLOCK) WHERE c.ID_BILL = b.ID_BILL) AS AMT
+        FROM GCCOM_BILL b WITH (NOLOCK)
+        WHERE b.ID_CONTRACTED_SERVICE = s.ID_CONTRACTED_SERVICE AND b.BILLING_DATE > wt.END_DATE
+          AND b.BILLING_STATUS NOT IN ({b_excl}) AND ISNULL(b.BILLING_TYPE, '') <> '{BILLING_TYPE_CREDIT_NOTE}') x
+) lb
+WHERE s.ID_OFFERED_SERVICE = {OFFERED_SANITARY} AND s.STATUS IN ({san_in})
+  AND NOT EXISTS (SELECT 1 FROM GCCOM_CONTRACTED_SERVICE l WITH (NOLOCK)
+                  JOIN OUC_COMMON_ADMIN.GCCOM_SECTOR_SUPPLY lss WITH (NOLOCK) ON lss.ID_SECTOR_SUPPLY = l.ID_SECTOR_SUPPLY
+                  WHERE l.ID_PAYMENT_FORM = s.ID_PAYMENT_FORM AND lss.ID_SUPPLY = ss.ID_SUPPLY
+                    AND l.ID_OFFERED_SERVICE = {OFFERED_WATER} AND l.STATUS IN ({live_in})){find}
+ORDER BY wt.END_DATE, pf.REFERENCE
+"""

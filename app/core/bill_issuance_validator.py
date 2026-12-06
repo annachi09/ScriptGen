@@ -111,7 +111,16 @@ NOTICE_STATUS_PENDING = "5000NOTEMP"
 # PCAL" counts as pending exactly like 5000NOTEMP "For validation" in every Case gate AND in the
 # release scripts (both -> 1000NOTEMP). The separate view-only PCAL tab was removed.
 NOTICE_STATUS_TEMP_STOP_PCAL = "5002NOTEMP"
-PENDING_NOTICE_STATUSES = (NOTICE_STATUS_PENDING, NOTICE_STATUS_TEMP_STOP_PCAL)
+# RJ 2026-12-06: "for all cases consider also COD_DEVELOP 5003NOTEMP 5004NOTEMP" - OUC_ADMIN.GCCOM_NOTICE_TMP_STATUS:
+# 5003NOTEMP "Temp Stop Dec26 1", 5004NOTEMP "Temp Stop Dec26 2" (stamped 2026-12-02 .. 12-05; live 2026-12-06 on
+# Invoicing bills: 85,247 notices / 49,592 accounts and 44,655 / 11,164). Pending in every Case gate and released
+# by every release script (-> 1000NOTEMP), like 5000 / 5002.
+NOTICE_STATUS_TEMP_STOP_DEC26_1 = "5003NOTEMP"
+NOTICE_STATUS_TEMP_STOP_DEC26_2 = "5004NOTEMP"
+# Case 5 (Temp Stop analysis): every temp-stop hold - PCAL + the two Dec26 stops
+TEMP_STOP_NOTICE_STATUSES = (NOTICE_STATUS_TEMP_STOP_PCAL, NOTICE_STATUS_TEMP_STOP_DEC26_1, NOTICE_STATUS_TEMP_STOP_DEC26_2)
+TEMP_STOP_NOTICE_IN = "(" + ", ".join(f"'{s}'" for s in TEMP_STOP_NOTICE_STATUSES) + ")"
+PENDING_NOTICE_STATUSES = (NOTICE_STATUS_PENDING,) + TEMP_STOP_NOTICE_STATUSES
 PENDING_NOTICE_IN = "(" + ", ".join(f"'{s}'" for s in PENDING_NOTICE_STATUSES) + ")"
 # ESTFAC0012 "En proceso de puesta al cobro" (in process of being issued).
 BILL_STATUS_ISSUING = "ESTFAC0012"
@@ -1885,7 +1894,7 @@ def build_temp_stop_pcal_query() -> str:
     bill_tbl = _qualified(BILL_SCHEMA, BILL_TABLE)
     pf_tbl = _qualified(BILL_SCHEMA, PAYMENT_FORM_TABLE)
     notice_tbl = _qualified(NOTICE_SCHEMA, NOTICE_TABLE)
-    pcal = format_sql_literal(NOTICE_STATUS_TEMP_STOP_PCAL)
+    pcal = TEMP_STOP_NOTICE_IN   # RJ 2026-12-06: 5002 + 5003 + 5004
     pend = format_sql_literal(NOTICE_STATUS_PENDING)
     issuing = format_sql_literal(BILL_STATUS_ISSUING)
     return f"""
@@ -1895,7 +1904,7 @@ SELECT t.ID_PAYMENT_FORM, t.UPDATE_DATE, b.ID_BILL, b.ID_BILLING_PERIOD, b.BILL_
 INTO #n
 FROM {notice_tbl} t WITH (NOLOCK)
 JOIN {bill_tbl} b WITH (NOLOCK) ON b.ID_BILL = t.ID_BILL
-WHERE t.COD_STATUS = {pcal} AND b.BILLING_STATUS = {issuing};
+WHERE t.COD_STATUS IN {pcal} AND b.BILLING_STATUS = {issuing};
 
 SELECT pf.REFERENCE, a.ID_PAYMENT_FORM, a.NOTICES, a.BILLS, a.AMOUNT, p.PERIODS, bt.BILL_TYPES,
        CONVERT(varchar(19), a.FIRST_UPDATE, 120) AS FIRST_UPDATE, CONVERT(varchar(19), a.LAST_UPDATE, 120) AS LAST_UPDATE,
@@ -1977,7 +1986,7 @@ def build_case5_temp_stop_query() -> str:
     bill_tbl = _qualified(BILL_SCHEMA, BILL_TABLE)
     pf_tbl = _qualified(BILL_SCHEMA, PAYMENT_FORM_TABLE)
     notice_tbl = _qualified(NOTICE_SCHEMA, NOTICE_TABLE)
-    pcal = format_sql_literal(NOTICE_STATUS_TEMP_STOP_PCAL)
+    pcal = TEMP_STOP_NOTICE_IN   # RJ 2026-12-06: held = 5002 PCAL + 5003 / 5004 Temp Stop Dec26
     pend = format_sql_literal(NOTICE_STATUS_PENDING)
     issuing = format_sql_literal(BILL_STATUS_ISSUING)
     return f"""
@@ -1988,13 +1997,13 @@ IF OBJECT_ID('tempdb..#a') IS NOT NULL DROP TABLE #a;
 IF OBJECT_ID('tempdb..#s') IS NOT NULL DROP TABLE #s;
 IF OBJECT_ID('tempdb..#c') IS NOT NULL DROP TABLE #c;
 
--- held bills: 5002NOTEMP notice on a bill still Invoicing
+-- held bills: temp-stop notice (5002 / 5003 / 5004NOTEMP) on a bill still Invoicing
 SELECT nt.ID_NOTICE_TMP, nt.ID_PAYMENT_FORM AS PF, nt.UPDATE_DATE AS NOTICE_DATE, b.ID_BILL, b.ID_BILLING_PERIOD AS BP,
        b.ID_CONTRACTED_SERVICE AS CS, b.ID_OFFERED_SERVICE AS OS, b.TOTAL_AMOUNT AS AMT, b.IND_ESTIMATED AS EST
 INTO #n
 FROM {notice_tbl} nt WITH (NOLOCK)
 JOIN {bill_tbl} b WITH (NOLOCK) ON b.ID_BILL = nt.ID_BILL
-WHERE nt.COD_STATUS = {pcal} AND b.BILLING_STATUS = {issuing};
+WHERE nt.COD_STATUS IN {pcal} AND b.BILLING_STATUS = {issuing};
 CREATE CLUSTERED INDEX cx ON #n (PF);
 
 -- per bill: service status, tariff, previous-period invoiced bill of the same service, PCAL cs change,

@@ -54,6 +54,8 @@ from app.core import fix_billing_campaign  # RJ 2026-10-18
 from app.core import wrong_bill_perc_dist
 from app.core import wrong_bill_sanitary_zero
 from app.core import wrong_bill_first_regularized
+from app.core import wrong_bill_subsidy_mismatch   # RJ 2026-12-06 Wrong Bill Case 5
+from app.core import sanitary_subsidy_reverse   # RJ 2026-12-06 Sanitary: water not subsidized, sanitary subsidized
 from app.core import anomaly_stats
 from app.core import billing_stats   # RJ 2026-11-04 Billing Statistics dashboard
 from app.core import sr_quick_fix    # RJ 2026-11-09 SR Quick FIX menu
@@ -62,6 +64,8 @@ from app.core import ssh_tunnel      # RJ 2026-11-19 built-in SSH tunnel
 from app.core import efts_reprocess  # RJ 2026-11-23 Reprocess EFTS menu
 from app.core import sanitary_status  # RJ 2026-11-24 Sanitary Status dashboard
 from app.core import tnb_dashboard    # RJ 2026-11-25 TNB Dashboard
+from app.core import script_impact    # RJ 2026-12-06 expected rows on every generated script
+from app.core import dunning          # RJ 2026-12-06 Dunning dashboard
 from app.core import rebilling_offline_error  # RJ 2026-11-26 Rebilling Monitor tab 3
 from app.core import rebilling_lacks_data     # RJ 2026-11-26 Rebilling Monitor tab 4
 from app.core import coupled_distribution     # RJ 2026-12-01 Hierarchy Analysis tab 2
@@ -653,6 +657,65 @@ def updates_settings(body: UpdateAccessRequest, admin: str = Depends(require_adm
 # ---------------------------------------------------------------------
 # Query
 # ---------------------------------------------------------------------
+class ScriptImpactRequest(BaseModel):
+    sql: str
+
+
+@app.post("/api/script/impact")
+def script_impact_check(body: ScriptImpactRequest, user: str = Depends(require_login)):
+    """RJ 2026-12-06: "on all the generated script, i want to know how many rows are expected to be updated and
+    inserted". Counts, live and read only, the rows each UPDATE / DELETE / INSERT ... SELECT of a generated script
+    would touch right now; INSERT ... VALUES rows are counted from the script. See app/core/script_impact.py."""
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    t0 = time.time()
+    items = script_impact.analyze_script(body.sql or "")
+    by_i = {it["i"]: it for it in items}
+    state = {"queries": 0, "errors": 0}
+
+    # RJ 2026-12-06 "make it fast": ONE connection for the whole check (each new tunnel connection cost ~0.8 s), big
+    # chunks, and a failing chunk is split in half (a bad statement costs ~2 x log2(chunk) queries, not one per row).
+    def _count(part: list[dict]) -> None:
+        if not part:
+            return
+        if state["errors"] > 40:
+            for it in part:
+                it["note"] = it["note"] or "not checked"
+            return
+        state["queries"] += 1
+        try:
+            res = mssql.run_query(conn, script_impact.batch_sql(part), timeout_seconds=120)
+            for i, n in res.rows:
+                by_i[int(i)]["rows"] = int(n or 0)
+        except mssql.ConnectionError_ as exc:
+            if len(part) == 1:
+                state["errors"] += 1
+                part[0]["note"] = "could not count: " + str(exc)[:160]
+                return
+            mid = len(part) // 2
+            _count(part[:mid])
+            _count(part[mid:])
+
+    batches = script_impact.count_batches(items)
+    if batches:
+        try:
+            with mssql.reuse_connection(conn):
+                for idxs, _sql in batches:
+                    _count([by_i[i] for i in idxs])
+        except mssql.ConnectionError_ as exc:   # could not even connect (tunnel / DB down)
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+    for it in items:
+        if it.get("count_sql") and it.get("rows") is None and not it["note"]:
+            it["note"] = f"not checked (over {script_impact.MAX_CHECKED} statements)"
+    out = script_impact.summarize(items)
+    out["items"] = [{k: it.get(k) for k in ("i", "kind", "table", "rows", "note", "text")}
+                    for it in items if it["kind"] in ("update", "insert", "delete", "merge")]
+    out["elapsed_ms"] = round((time.time() - t0) * 1000)
+    out["queries"] = state["queries"]
+    return out
+
+
 class RunQueryRequest(BaseModel):
     sql: str
 
@@ -1642,6 +1705,10 @@ _OVERVIEW_COUNTERS = {
     "wrongbill_case2": lambda conn, user: wrong_bill_perc_dist_detect(user=user)["primary_count"],
     "wrongbill_case3": lambda conn, user: wrong_bill_sanitary_zero_detect(body=None, user=user)["count"],
     "wrongbill_case4": lambda conn, user: wrong_bill_first_regularized_detect(body=None, user=user)["count"],
+    # RJ 2026-12-06: Sanitary tab 3 (Critical card) - subsidized water, sanitary not subsidized (same account + supply)
+    "sanitarystatus_subsidy": lambda conn, user: sanitary_subsidy_mismatch_detect(body=None, user=user)["account_count"],
+    # RJ 2026-12-06: the other way around - water not subsidized, sanitary subsidized (Critical card)
+    "sanitarystatus_subsidyrev": lambda conn, user: sanitary_subsidy_reverse_detect(body=None, user=user)["account_count"],
     "anomstats_billing": lambda conn, user: int(mssql.run_query(conn, anomaly_stats.build_billing_count_query()).rows[0][0]),
     "anomstats_reading": lambda conn, user: int(mssql.run_query(conn, anomaly_stats.build_reading_count_query()).rows[0][0]),
     # RJ 2026-10-21: the Rebilling Monitor's main tab is now "Open rebillings" (every open
@@ -1656,6 +1723,8 @@ _OVERVIEW_COUNTERS = {
     "pendingsr": lambda conn, user: pending_service_request_detect(user=user)["count"],
     # RJ 2026-11-24: Sanitary Status tab 1 - the page's own detect, same number the page leads with
     "sanitarystatus_disccharged": lambda conn, user: sanitary_status_disc_charged_detect(user=user)["count"],
+    # RJ 2026-12-06: Sanitary Status tab 2 - headline = sanitary services still on with the water terminated
+    "sanitarystatus_waterterm": lambda conn, user: sanitary_status_water_terminated_detect(user=user)["count"],
     # RJ 2026-11-25: TNB Dashboard tab 1 - the page's own detect (TNB bills not debt-transferred)
     "tnbdashboard_nottransferred": lambda conn, user: tnb_dashboard_not_transferred_detect(user=user)["count"],
     # RJ 2026-11-25: TNB Dashboard tab 2 - headline = RCCS whose only contracts on that service are Cancelled
@@ -1665,6 +1734,8 @@ _OVERVIEW_COUNTERS = {
     "rebillingmonitor_offlineerr": lambda conn, user: rebilling_offline_error_detect(user=user)["complete"],   # RJ 2026-11-26
     "rebillingmonitor_lacksdata": lambda conn, user: rebilling_lacks_data_detect(user=user)["count"],   # RJ 2026-11-26
     "hierarchy_coupleddist": lambda conn, user: hierarchy_coupled_distribution_detect(user=user)["count"],   # RJ 2026-12-01
+    # RJ 2026-12-06: Dunning - the page's headline = disconnection work orders still open, last 7 days
+    "dunning_open": lambda conn, user: dunning_detect(user=user)["totals"]["open"],
     # RJ 2026-11-04: Billing Statistics headline = distinct accounts with an INVOICED (ESTFAC0005,
     # page default status) Service bill in the current billing period. Not an anomaly - kept out
     # of the daily digest.
@@ -1689,17 +1760,21 @@ _DIGEST_LABELS = {
     "disconnectiontnb": "TNB Dashboard - TNB disconnections", "doubleitb": "DOUBLE ITB (needs rebilling)",
     "unusualsanitary": "Wrong Bill Case 1 - High Sanitary", "wrongbill_case2": "Wrong Bill Case 2",
     "wrongbill_case3": "Wrong Bill Case 3", "wrongbill_case4": "Wrong Bill Case 4",
+    "sanitarystatus_subsidy": "CRITICAL Sanitary - subsidized water, sanitary not subsidized",   # RJ 2026-12-06
+    "sanitarystatus_subsidyrev": "CRITICAL Sanitary - water not subsidized, sanitary subsidized",   # RJ 2026-12-06
     "rebillingmonitor": "Open rebilling activities",
     "readingdiscrepancies": "Readings pending validation > 3 days",
     "fixbillingcampaign": "FIX BILLING CAMPAIGN 2026 successful requests",   # RJ 2026-10-29
     "pendingsr": "Pending Service Requests (JIRA)",
     "sanitarystatus_disccharged": "Sanitary - disconnected premise still on Sanitary Charges",   # RJ 2026-11-24
+    "sanitarystatus_waterterm": "Sanitary active / pending termination - water terminated (same account + supply)",   # RJ 2026-12-06
     "tnbdashboard_nottransferred": "TNB billed - debt not transferred to the destination account",   # RJ 2026-11-25
     "tnbdashboard_cancelled": "TNB RCCS on a cancelled contract only",   # RJ 2026-11-25
     "tnbdashboard_wrongdest": "TNB debt transferred to the wrong account",   # RJ 2026-11-26
     "rebillingmonitor_offlineerr": "Rebilling complete - End Massive Rebilling action still pending",   # RJ 2026-11-26
     "rebillingmonitor_lacksdata": "Disputed bills - rebilling anomaly Lacks Data (bill date)",   # RJ 2026-11-26
     "hierarchy_coupleddist": "Distribution readings on a Main coupled MP (main on 1130)",   # RJ 2026-12-01
+    "dunning_open": "Dunning - disconnection work orders still open (last 7 days)",   # RJ 2026-12-06
     "srquickfix_incbp": "SR Incorrect Billing Period - readings lower than previous",  # RJ 2026-11-09
 }
 alerts.register_digest_counters({k: (_DIGEST_LABELS.get(k, k), fn) for k, fn in _OVERVIEW_COUNTERS.items()
@@ -5433,6 +5508,37 @@ def _find_inputs(body) -> list[str]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+# Dunning (RJ 2026-12-06) - app/core/dunning.py. Read only. "create a new menu for Dunning, create a dashboard, a graph
+# KPI for the last 7 days. and use this for details" (his CSD disconnection work-order report query).
+class DunningRequest(BaseModel):
+    inputs: str = ""
+    date_from: Optional[str] = None      # YYYY-MM-DD, inclusive; default = today - (days - 1)
+    date_to: Optional[str] = None        # YYYY-MM-DD, inclusive; default = today
+    days: int = 7
+
+
+@app.post("/api/dunning/detect")
+def dunning_detect(body: Optional[DunningRequest] = None, user: str = Depends(require_login)):
+    body = body or DunningRequest()
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    try:
+        d_from, d_to = dunning.window(body.date_from, body.date_to, body.days)
+        inputs = search_inputs.parse(body.inputs)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        res = mssql.run_query(conn, dunning.build_details_query(d_from, d_to, inputs), timeout_seconds=180)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = dunning.shape_rows(_row_dicts(res))
+    return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
+            "date_from": d_from.isoformat(), "date_to": d_to.isoformat(),
+            "default_window": (d_from, d_to) == dunning.window(None, None, 7),   # = the Overview card's number
+            **dunning.summarize(rows, d_from, d_to)}
+
+
 # TNB Dashboard (RJ 2026-11-25) - app/core/tnb_dashboard.py. Read only.
 @app.post("/api/tnb-dashboard/not-transferred/detect")
 def tnb_dashboard_not_transferred_detect(body: Optional[FindRequest] = None, user: str = Depends(require_login)):
@@ -5487,6 +5593,23 @@ def tnb_dashboard_cancelled_contract_detect(user: str = Depends(require_login)):
             "only_cancelled_count": sum(1 for r in rows if r.get("only_cancelled"))}
 
 
+@app.post("/api/tnb-dashboard/continues/detect")
+def tnb_dashboard_continues_detect(body: Optional[FindRequest] = None, user: str = Depends(require_login)):
+    """Continues TNB (RJ 2026-12-06): open TNB RCCS (not Solved / Canceled / Rejected) whose sector supply has more
+    TNB (8000STSRED) readings after the RCCS was created than the ones linked to it in GCCC_RELATION_ENTITY."""
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    try:
+        inputs = _find_inputs(body)
+        res = mssql.run_query(conn, tnb_dashboard.build_continues_query(inputs), timeout_seconds=180)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = tnb_dashboard.shape_continues_rows(_row_dicts(res))
+    return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
+            "new_readings": sum(int(float(r.get("new_readings") or 0)) for r in rows)}
+
+
 # Sanitary Status dashboard (RJ 2026-11-24) - app/core/sanitary_status.py. Read only.
 @app.post("/api/sanitary-status/disc-charged/detect")
 def sanitary_status_disc_charged_detect(user: str = Depends(require_login)):
@@ -5504,6 +5627,26 @@ def sanitary_status_disc_charged_detect(user: str = Depends(require_login)):
         r["cs_status_name"] = sanitary_status.CS_STATUS_NAMES.get(r.get("cs_status"), r.get("cs_status"))
     return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms,
             "premise_count": len({r.get("id_premise") for r in rows})}
+
+
+@app.post("/api/sanitary-status/water-terminated/detect")
+def sanitary_status_water_terminated_detect(body: Optional[FindRequest] = None, user: str = Depends(require_login)):
+    """RJ 2026-12-06 Case 2: "Sanitary which is still active or pending termination, where the same account and
+    gccom_supply, the water is already terminated" (no live water there). See sanitary_status.py."""
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    inputs = _find_inputs(body)
+    try:
+        res = mssql.run_query(conn, sanitary_status.build_water_terminated_query(inputs), timeout_seconds=180)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = _row_dicts(res)
+    for r in rows:
+        r["san_status_name"] = sanitary_status.CS_STATUS_NAMES_ALL.get(r.get("san_status"), r.get("san_status"))
+    return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
+            "active": sum(1 for r in rows if r.get("san_status") == "ESTSC00002"),
+            "pending_termination": sum(1 for r in rows if r.get("san_status") == "ESTSC00003")}
 
 
 # Reprocess EFTS (RJ 2026-11-23) - app/core/efts_reprocess.py. Admin only: it re-sends real EFTS messages
@@ -6370,6 +6513,70 @@ def wrong_bill_sanitary_zero_detect(body: WrongBillSanitaryZeroRequest | None = 
         "count": len(rows),
         "account_count": len({r.get("reference") for r in rows}),
     }
+
+
+# RJ 2026-12-06 Sanitary tab 3: "SUBSIDIZED Water but Sanitary is not subsidized (Base on RSC code and Tariff),
+# list the accounts and from dates" -> "it should be in critical dashboard but in Sanitary menu" (Critical Overview
+# card, tab in the Sanitary menu). app/core/wrong_bill_subsidy_mismatch.py. Read only.
+class SanitarySubsidyRequest(BaseModel):
+    inputs: str = ""
+    billing_period: Optional[int] = None    # default = current billing period
+
+
+@app.post("/api/sanitary-status/subsidy-mismatch/detect")
+def sanitary_subsidy_mismatch_detect(body: Optional[SanitarySubsidyRequest] = None, user: str = Depends(require_login)):
+    """RJ 2026-12-06 "not just check the rsc code, check also the tariff": sanitary not subsidized by RSC 100, by
+    billing-service tariff W-SAN01, or charged on W-SAN01 on its bill(s) of the billing period (default current)."""
+    body = body or SanitarySubsidyRequest()
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    inputs = _find_inputs(body)
+    period = body.billing_period
+    if period is None:
+        period = _current_billing_period_id(conn)
+        if period is None:
+            raise HTTPException(status_code=400, detail="No current billing period found - pick one.")
+    try:
+        res = mssql.run_query(conn, wrong_bill_subsidy_mismatch.build_query(int(period), inputs), timeout_seconds=240)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = _row_dicts(res)
+    for r in rows:
+        r["water_status_name"] = wrong_bill_subsidy_mismatch.CS_STATUS_NAMES.get(r.get("water_status"), r.get("water_status"))
+        r["san_status_name"] = wrong_bill_subsidy_mismatch.CS_STATUS_NAMES.get(r.get("san_status"), r.get("san_status"))
+    return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
+            "billing_period": int(period), "default_period": body.billing_period is None,
+            "account_count": len({r.get("reference") for r in rows})}
+
+
+# RJ 2026-12-06 Sanitary tab: "can you check the other way around, water is not subsidized but sanitary is" ->
+# "disregard sanitary zero tariff" (the tariff W-SAN02). app/core/sanitary_subsidy_reverse.py. Critical card. Read only.
+@app.post("/api/sanitary-status/subsidy-reverse/detect")
+def sanitary_subsidy_reverse_detect(body: Optional[SanitarySubsidyRequest] = None, user: str = Depends(require_login)):
+    """Water not subsidized (no RSC 01/02, not W-D2) while its sanitary (BILLTRIGGER_SECSUPPLY) is subsidized by RSC 110,
+    by tariff W-SAN03, or was charged on W-SAN03 on its bill(s) of the billing period (default current). W-SAN02 ignored."""
+    body = body or SanitarySubsidyRequest()
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    inputs = _find_inputs(body)
+    period = body.billing_period
+    if period is None:
+        period = _current_billing_period_id(conn)
+        if period is None:
+            raise HTTPException(status_code=400, detail="No current billing period found - pick one.")
+    try:
+        res = mssql.run_query(conn, sanitary_subsidy_reverse.build_query(int(period), inputs), timeout_seconds=240)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = _row_dicts(res)
+    for r in rows:
+        r["water_status_name"] = wrong_bill_subsidy_mismatch.CS_STATUS_NAMES.get(r.get("water_status"), r.get("water_status"))
+        r["san_status_name"] = wrong_bill_subsidy_mismatch.CS_STATUS_NAMES.get(r.get("san_status"), r.get("san_status"))
+    return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
+            "billing_period": int(period), "default_period": body.billing_period is None,
+            "account_count": len({r.get("reference") for r in rows})}
 
 
 class WrongBillFirstRegularizedRequest(BaseModel):

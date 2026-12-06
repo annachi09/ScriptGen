@@ -386,3 +386,119 @@ def shape_cancelled_rows(rows: list[dict]) -> list[dict]:
         r["tnb_bill_cs_status_en"] = CS_STATUS_NAMES.get(r.get("tnb_bill_cs_status"), r.get("tnb_bill_cs_status") or "")
         r["tnb_on_cancelled"] = r.get("tnb_bill_cs_status") == CS_CANCELLED
     return rows
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Tab "Continues TNB" (RJ 2026-12-06): "create a new tab in the TNB menu, Continues TNB, this are with TNB RCCS that
+# are not resolved/ cancelled and after the creation date, there are more TNB readings, add how many periods and how
+# many ready usage each".
+# The readings an RCCS was created with (RJ's link): GCCC_RELATION_ENTITY parent 6600REFTYP = the RCCS
+# (ID_ENTITY_PARENT = ID_COMPLAINT), child 9993REFTYP = the reading (ID_ENTITY_CHILD = ID_READING) - written by the
+# batch isf.batch.gccom.GccomTerminationNotBillBatchMain when it opens the RCCS. MIN(READING_PREV_DATE) of those
+# readings = where the RCCS's TNB usage starts.
+# Open = status not Solved (COMPLST054) / Canceled (COMPLST001) / Rejected (COMPLST061).
+# "More TNB readings" = readings still in 8000STSRED Terminated Not Billed on the same sector supply, READING_DATE after
+# the RCCS's CREATE_DATE, not linked to that RCCS. A later TNB RCCS may already have picked some up (NEW_IN_OTHER_RCCS).
+# Periods = distinct ID_BILLING_PERIOD; ready usage = SUM(READY_USAGE) (raw - a meter rollover / big jump shows as is).
+# Live 2026-12-06: 17,025 open TNB RCCS (every one has linked readings, 1 supply each) -> 8,327 with newer TNB readings
+# (68,687 readings; 7,874 still at Billing of TNB Usage). ~9 s full scan, ~1 s by search.
+# ---------------------------------------------------------------------------------------------------------------
+RCCS_CLOSED_STATUSES = ("COMPLST054", "COMPLST001", "COMPLST061")   # Solved, Canceled, Rejected
+REL_TYPE_RCCS = "6600REFTYP"
+REL_TYPE_READING = "9993REFTYP"
+READ_STATUS_TNB = "8000STSRED"
+
+
+def build_continues_query(inputs: list[str] | None = None) -> str:
+    """One row per open TNB RCCS that has newer TNB readings. inputs = RCCS codes, account references or NISS."""
+    L = sql_list(inputs) if inputs else ""
+    search = f"""
+-- Search: only the RCCS / accounts / NISS entered
+DELETE FROM #oc WHERE COD_REF_COMPLAINT NOT IN ({L})
+  AND ID_ACCOUNT NOT IN (SELECT ID_PAYMENT_FORM FROM OUC_COMMON_ADMIN.GCCOM_PAYMENT_FORM WITH (NOLOCK) WHERE REFERENCE IN ({L}))
+  AND ID_ACCOUNT NOT IN (SELECT cs.ID_PAYMENT_FORM FROM GCCOM_CONTRACTED_SERVICE cs WITH (NOLOCK)
+                         JOIN GCCOM_SECTOR_SUPPLY ss WITH (NOLOCK) ON ss.ID_SECTOR_SUPPLY = cs.ID_SECTOR_SUPPLY WHERE ss.NISS IN ({L}));
+""" if inputs else ""
+    types = ", ".join(f"'{k}'" for k in RCCS_TYPES_TNB)
+    closed = ", ".join(f"'{s}'" for s in RCCS_CLOSED_STATUSES)
+    return f"""
+SET NOCOUNT ON;
+IF OBJECT_ID('tempdb..#oc') IS NOT NULL DROP TABLE #oc;
+IF OBJECT_ID('tempdb..#lk') IS NOT NULL DROP TABLE #lk;
+IF OBJECT_ID('tempdb..#nw') IS NOT NULL DROP TABLE #nw;
+
+-- open TNB RCCS (not Solved / Canceled / Rejected)
+SELECT c.ID_COMPLAINT, c.COD_REF_COMPLAINT, c.ID_ACCOUNT, c.CREATE_DATE AS RCCS_DATE, c.UPDATE_DATE AS RCCS_UPDATE_DATE,
+       c.COD_STATUS_COMPLAINT, t.COD_DEVELOP AS RCCS_TYPE
+INTO #oc
+FROM GCCC_COMPLAINT c WITH (NOLOCK)
+JOIN OUC_ADMIN.GCCC_COMPLAINT_TYPE t ON t.ID_COMPLAINT_TYPE = c.ID_COMPLAINT_TYPE AND t.COD_DEVELOP IN ({types})
+WHERE c.COD_STATUS_COMPLAINT NOT IN ({closed});
+{search}
+-- readings the RCCS was created with (GCCC_RELATION_ENTITY: parent {REL_TYPE_RCCS} = RCCS, child {REL_TYPE_READING} = reading)
+SELECT oc.ID_COMPLAINT, r.ID_READING, r.ID_SECTOR_SUPPLY, r.ID_BILLING_PERIOD, r.READING_PREV_DATE, r.READING_DATE, r.READY_USAGE
+INTO #lk
+FROM #oc oc
+JOIN GCCC_RELATION_ENTITY re WITH (NOLOCK) ON re.ID_ENTITY_PARENT = oc.ID_COMPLAINT
+ AND re.TYPE_ENTITY_PARENT = '{REL_TYPE_RCCS}' AND re.TYPE_ENTITY_CHILD = '{REL_TYPE_READING}'
+JOIN OUC_COMMON_ADMIN.GCGT_RE_READING r WITH (NOLOCK) ON r.ID_READING = re.ID_ENTITY_CHILD;
+
+-- TNB readings on the same sector supply dated after the RCCS was created and not linked to it
+SELECT DISTINCT oc.ID_COMPLAINT, r.ID_READING, r.ID_BILLING_PERIOD, r.READING_DATE, r.READY_USAGE,
+       (SELECT TOP 1 re2.ID_ENTITY_PARENT FROM GCCC_RELATION_ENTITY re2 WITH (NOLOCK)
+         WHERE re2.ID_ENTITY_CHILD = r.ID_READING AND re2.TYPE_ENTITY_CHILD = '{REL_TYPE_READING}'
+           AND re2.TYPE_ENTITY_PARENT = '{REL_TYPE_RCCS}' AND re2.ID_ENTITY_PARENT <> oc.ID_COMPLAINT
+         ORDER BY re2.ID_ENTITY_PARENT DESC) AS OTHER_RCCS
+INTO #nw
+FROM #oc oc
+JOIN (SELECT DISTINCT ID_COMPLAINT, ID_SECTOR_SUPPLY FROM #lk) s ON s.ID_COMPLAINT = oc.ID_COMPLAINT
+JOIN OUC_COMMON_ADMIN.GCGT_RE_READING r WITH (NOLOCK) ON r.ID_SECTOR_SUPPLY = s.ID_SECTOR_SUPPLY
+ AND r.READ_STATUS = '{READ_STATUS_TNB}' AND r.READING_DATE > oc.RCCS_DATE
+WHERE NOT EXISTS (SELECT 1 FROM #lk l WHERE l.ID_COMPLAINT = oc.ID_COMPLAINT AND l.ID_READING = r.ID_READING);
+
+SELECT oc.COD_REF_COMPLAINT, oc.ID_COMPLAINT, oc.RCCS_TYPE, oc.COD_STATUS_COMPLAINT, oc.RCCS_DATE, oc.RCCS_UPDATE_DATE,
+       oc.ID_ACCOUNT AS ID_PAYMENT_FORM, pf.REFERENCE, ss.NISS, lk.ID_SECTOR_SUPPLY,
+       lk.N AS RCCS_READINGS, lk.PERIODS AS RCCS_PERIODS, lk.READY AS RCCS_READY_USAGE, lk.FROM_DATE AS RCCS_FROM_DATE, lk.TO_DATE AS RCCS_TO_DATE,
+       nw.N AS NEW_READINGS, nw.PERIODS AS NEW_PERIODS, nw.READY AS NEW_READY_USAGE, nw.FIRST_DATE AS NEW_FIRST_DATE, nw.LAST_DATE AS NEW_LAST_DATE,
+       nw.IN_OTHER AS NEW_IN_OTHER_RCCS, oth.COD_REF_COMPLAINT AS OTHER_RCCS, pp.BY_PERIOD AS NEW_BY_PERIOD
+FROM #oc oc
+JOIN (SELECT ID_COMPLAINT, COUNT(*) AS N, COUNT(DISTINCT ID_BILLING_PERIOD) AS PERIODS, SUM(ISNULL(READY_USAGE, 0)) AS READY,
+             MIN(READING_PREV_DATE) AS FROM_DATE, MAX(READING_DATE) AS TO_DATE, MIN(ID_SECTOR_SUPPLY) AS ID_SECTOR_SUPPLY
+      FROM #lk GROUP BY ID_COMPLAINT) lk ON lk.ID_COMPLAINT = oc.ID_COMPLAINT
+JOIN (SELECT ID_COMPLAINT, COUNT(*) AS N, COUNT(DISTINCT ID_BILLING_PERIOD) AS PERIODS, SUM(ISNULL(READY_USAGE, 0)) AS READY,
+             MIN(READING_DATE) AS FIRST_DATE, MAX(READING_DATE) AS LAST_DATE,
+             SUM(CASE WHEN OTHER_RCCS IS NOT NULL THEN 1 ELSE 0 END) AS IN_OTHER, MAX(OTHER_RCCS) AS OTHER_RCCS
+      FROM #nw GROUP BY ID_COMPLAINT) nw ON nw.ID_COMPLAINT = oc.ID_COMPLAINT
+LEFT JOIN GCCC_COMPLAINT oth WITH (NOLOCK) ON oth.ID_COMPLAINT = nw.OTHER_RCCS
+LEFT JOIN OUC_COMMON_ADMIN.GCCOM_PAYMENT_FORM pf WITH (NOLOCK) ON pf.ID_PAYMENT_FORM = oc.ID_ACCOUNT
+LEFT JOIN GCCOM_SECTOR_SUPPLY ss WITH (NOLOCK) ON ss.ID_SECTOR_SUPPLY = lk.ID_SECTOR_SUPPLY
+OUTER APPLY (SELECT STRING_AGG(CONVERT(varchar(10), p.D, 120) + '=' + CAST(CAST(p.U AS decimal(18, 2)) AS varchar(30)), ';')
+                    WITHIN GROUP (ORDER BY p.D) AS BY_PERIOD
+             FROM (SELECT ID_BILLING_PERIOD, MAX(READING_DATE) AS D, SUM(ISNULL(READY_USAGE, 0)) AS U
+                   FROM #nw WHERE ID_COMPLAINT = oc.ID_COMPLAINT GROUP BY ID_BILLING_PERIOD) p) pp
+ORDER BY nw.PERIODS DESC, nw.READY DESC, oc.RCCS_DATE;
+"""
+
+
+def shape_continues_rows(rows: list[dict]) -> list[dict]:
+    def num(v):
+        try:
+            return float(str(v or 0).replace(",", ""))
+        except ValueError:
+            return 0.0
+    for r in rows:
+        r["rccs_type_en"] = RCCS_TYPES_TNB.get(r.get("rccs_type"), r.get("rccs_type") or "")
+        st = r.get("cod_status_complaint") or ""
+        r["status_en"] = RCCS_STATUS_NAMES.get(st, st)
+        per = []
+        for part in str(r.get("new_by_period") or "").split(";"):
+            d, _, u = part.partition("=")
+            if d:
+                per.append({"date": d, "ready": num(u)})
+        r["period_list"] = per
+        r["new_ready_num"] = num(r.get("new_ready_usage"))
+        r["rccs_ready_num"] = num(r.get("rccs_ready_usage"))
+        r["new_periods_num"] = int(num(r.get("new_periods")))
+        r["total_periods"] = int(num(r.get("rccs_periods"))) + r["new_periods_num"]
+        r["in_other"] = int(num(r.get("new_in_other_rccs"))) > 0
+    return rows

@@ -23,6 +23,14 @@ being 0 - a charging tariff + water consumed is otherwise the normal case.
   CONCSMO003 "Water consumption" CONCEPT_AMOUNT sum is > 0 (the concept's
   CALCULATION_BASE is empty live, so the amount is the usable value).
 
+RJ 2026-12-06: "i think for some cases we are wrongly determining the corresponding water sector supply, you
+can use this select cs.BILLTRIGGER_SECSUPPLY ..." - the water bill was matched by account + period + billing date
+only, so on a supply with 2 waters / 2 sanitaries (e.g. NISS 10218461-701 / -702, waters 252077 / 252078, same
+account) a sanitary got the OTHER water's consumption (and several waters were summed). Now the water bill must be
+on the sector supply the sanitary contract's BILLTRIGGER_SECSUPPLY points to (live: set on 398,371 of 398,376
+active sanitary services, always a water sector supply of the same supply); only when it is empty the old
+account-wide match is kept. WATER_NISS / WATER_SECTOR_SUPPLY show which water was used.
+
 Filter: one or more billing periods (default = the current one) and/or a
 bill CREATION date range (CREATE_DATE). Live 2026-10-01, period 10000000238 (10-October 2026): 189 bills, ~8s.
 
@@ -139,7 +147,8 @@ def build_query(*, id_billing_period: int | None = None,
     return f"""
 WITH {id_range_cte}san AS (
   SELECT b1.ID_BILL, b1.BILL_NUMBER, b1.ID_PAYMENT_FORM, b1.ID_BILLING_PERIOD, b1.BILLING_DATE, b1.CREATE_DATE, b1.BILLING_STATUS, b1.BILLING_TYPE,
-         b1.ID_BILLING_SERVICE, bs.ID_FARE AS BS_FARE, b1.TOTAL_AMOUNT, cs1.ID_SECTOR_SUPPLY
+         b1.ID_BILLING_SERVICE, bs.ID_FARE AS BS_FARE, b1.TOTAL_AMOUNT, cs1.ID_SECTOR_SUPPLY,
+         cs1.BILLTRIGGER_SECSUPPLY AS WATER_SS
   FROM {s}.GCCOM_BILL b1 WITH (NOLOCK)
   JOIN {s}.GCCOM_CONTRACTED_SERVICE cs1 WITH (NOLOCK)
        ON cs1.ID_CONTRACTED_SERVICE = b1.ID_CONTRACTED_SERVICE AND cs1.ID_OFFERED_SERVICE = {OFFERED_SANITARY}
@@ -189,7 +198,10 @@ SELECT
   s.TOTAL_AMOUNT AS SANITARY_TOTAL_AMOUNT,
   wc.WATER_ID_BILL AS WATER_ID_BILL,
   wc.WATER_BILL_COUNT AS WATER_BILL_COUNT,
-  wc.WATER_CONSUMPTION AS WATER_CONSUMPTION
+  wc.WATER_CONSUMPTION AS WATER_CONSUMPTION,
+  s.WATER_SS AS WATER_SECTOR_SUPPLY,
+  wss.NISS AS WATER_NISS,
+  CASE WHEN s.WATER_SS IS NULL THEN 'Account (no bill trigger)' ELSE 'Bill trigger' END AS WATER_MATCH
 FROM san s
 JOIN zero z ON z.ID_BILL = s.ID_BILL
 CROSS APPLY (
@@ -203,9 +215,12 @@ CROSS APPLY (
     AND w.BILLING_DATE = s.BILLING_DATE
     AND ISNULL(w.BILLING_TYPE, '') <> '{BILLING_TYPE_CREDIT_NOTE}'
     AND w.BILLING_STATUS NOT IN ({excl})
+    -- RJ 2026-12-06: the water this sanitary is billed with (BILLTRIGGER_SECSUPPLY), not any water of the account
+    AND (s.WATER_SS IS NULL OR wcs.ID_SECTOR_SUPPLY = s.WATER_SS)
 ) wc
 JOIN {s}.GCCOM_PAYMENT_FORM pf WITH (NOLOCK) ON pf.ID_PAYMENT_FORM = s.ID_PAYMENT_FORM
 LEFT JOIN GCCOM_SECTOR_SUPPLY ss WITH (NOLOCK) ON ss.ID_SECTOR_SUPPLY = s.ID_SECTOR_SUPPLY
+LEFT JOIN GCCOM_SECTOR_SUPPLY wss WITH (NOLOCK) ON wss.ID_SECTOR_SUPPLY = s.WATER_SS
 LEFT JOIN {s}.GCCOM_BILLING_PERIOD bp ON bp.ID_BILLING_PERIOD = s.ID_BILLING_PERIOD
 LEFT JOIN GCTS_DICTIONARY dbp ON dbp.ID = bp.PERIOD_NAME_XI18N AND dbp.LOCALE = 'EN'
 LEFT JOIN OUC_ADMIN.GCCOM_BILL_STATUS bst ON bst.COD_DEVELOP = s.BILLING_STATUS

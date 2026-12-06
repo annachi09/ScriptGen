@@ -102,5 +102,92 @@
     render();
   });
   render();
-  window.sanitaryStatus = { scan, state: S };
+
+  // =====================================================================================================
+  // Tab 2 "Sanitary on, water terminated" (RJ 2026-12-06): "Sanitary which is still active or pending termination,
+  // where the same account and gccom_supply, the water is already terminated".
+  // POST /api/sanitary-status/water-terminated/detect { inputs } - one row per sanitary contracted service.
+  // =====================================================================================================
+  const W = { rows: [], sel: new Set(), filter: null };
+  const wkey = (r) => String(r.san_cs);
+  const WPRED = {
+    active: (r) => r.san_status === "ESTSC00002", pending: (r) => r.san_status === "ESTSC00003",
+    billed: (r) => Number(r.bills_after) > 0, selected: (r) => W.sel.has(wkey(r)),
+  };
+  function wVisible() {
+    const terms = sgStd.terms(el("sst2-search"));
+    return W.rows.filter((r) => (!W.filter || WPRED[W.filter](r))
+      && sgStd.matches(terms, [r.reference, r.id_payment_form, r.san_niss, r.water_niss, r.id_supply, r.san_cs, r.water_cs]));
+  }
+  function wRender() {
+    const n = (p) => W.rows.filter(p).length;
+    const billed = W.rows.reduce((s, r) => s + (Number(r.amount_after) || 0), 0);
+    sgStd.kpis(el("sst2-kpis"), [
+      { key: null, label: "Sanitary still on", value: W.rows.length, tone: W.rows.length ? "bad" : "ok", sub: "water terminated on the same account + supply" },
+      { key: "active", label: "Active", value: n(WPRED.active), tone: "bad" },
+      { key: "pending", label: "Pending termination", value: n(WPRED.pending), tone: "warn" },
+      { key: "billed", label: "Billed after water ended", value: n(WPRED.billed), tone: "warn",
+        sub: `${fmt(W.rows.reduce((s, r) => s + (Number(r.bills_after) || 0), 0))} bills · ${money(billed)}` },
+      { key: "selected", label: "Ticked", value: W.sel.size, tone: "neutral" },
+    ], { active: W.filter, onPick: (k) => { W.filter = W.filter === k ? null : k; wRender(); } });
+    const rows = wVisible();
+    el("sst2-shown").textContent = `${fmt(rows.length)} of ${fmt(W.rows.length)} rows shown`;
+    el("sst2-clear").hidden = !(W.filter || el("sst2-search").value);
+    el("sst2-table").querySelector("tbody").innerHTML = rows.map((r) => `<tr>
+      <td><input type="checkbox" data-sst2-id="${esc(wkey(r))}" ${W.sel.has(wkey(r)) ? "checked" : ""} /></td>
+      <td><b>${esc(r.reference)}</b><br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.id_payment_form)}</small></td>
+      <td>${esc(r.id_supply)}<br><small class="hint-text">NISS ${esc(r.san_niss)} · water ${esc(r.water_niss)}</small></td>
+      <td>${esc(r.san_cs)} <span class="sg-pill" data-tone="${r.san_status === "ESTSC00002" ? "bad" : "warn"}" title="${esc(r.san_status)}">${esc(r.san_status_name)}</span>
+        <br><small class="hint-text">from ${esc(day(r.san_from))}${r.san_drop ? ` · drop ${esc(day(r.san_drop))}` : ""}</small></td>
+      <td>${esc(r.water_cs)} <span class="sg-pill" data-tone="neutral">Terminated</span>
+        <br><small class="hint-text">ended ${esc(day(r.water_end))}${r.water_drop ? ` · drop ${esc(day(r.water_drop))}` : ""}${Number(r.water_terminated) > 1 ? ` · ${esc(r.water_terminated)} terminated` : ""}</small></td>
+      <td style="text-align:right;">${fmt(r.days_since)} d</td>
+      <td style="text-align:right;">${fmt(r.bills_after)}</td>
+      <td style="text-align:right;">${money(r.amount_after)}</td>
+      <td>${esc(day(r.last_bill_date)) || "-"}<br><small class="hint-text">${esc(r.last_id_bill)}</small></td></tr>`).join("")
+      || `<tr><td colspan="9" class="hint-text">${W.rows.length ? "No row matches the filter." : "No active / pending-termination sanitary with its water terminated."}</td></tr>`;
+    el("sst2-check-all").checked = rows.length > 0 && rows.every((r) => W.sel.has(wkey(r)));
+    el("sst2-export-btn").disabled = !W.rows.length;
+    el("sst2-export-btn").textContent = W.sel.size ? `⬇ Export CSV (${W.sel.size} ticked)` : "⬇ Export CSV";
+  }
+  async function wScan(inputs = "") {
+    const btn = el("sst2-detect-btn"), sbtn = el("sst2-find-btn"); if (btn.disabled) return;
+    btn.disabled = sbtn.disabled = true; el("sst2-meta").textContent = inputs ? "Searching…" : "Scanning…";
+    try {
+      const d = await api("/api/sanitary-status/water-terminated/detect", { method: "POST", body: { inputs } });
+      W.rows = d.rows || []; W.sel = new Set(); W.filter = null;
+      sgStd.scanMeta(el("sst2-meta"), { rows: d.count, elapsedMs: d.elapsed_ms, note: `${sgStd.scopeNote(d.searched || [])} · read only` });
+      wRender();
+    } catch (err) { el("sst2-meta").textContent = `⚠ ${err.message}`; showToast(err.message, true); }
+    finally { btn.disabled = sbtn.disabled = false; }
+  }
+  function wExport() {
+    const list = W.sel.size ? W.rows.filter((r) => W.sel.has(wkey(r))) : wVisible();
+    const cols = ["reference", "id_payment_form", "id_supply", "san_niss", "water_niss", "san_cs", "san_status", "san_status_name", "san_from",
+      "san_drop", "water_cs", "water_end", "water_drop", "water_terminated", "days_since", "bills_after", "amount_after", "last_bill_date", "last_id_bill"];
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = [cols.map((c) => c.toUpperCase()).join(","), ...list.map((r) => cols.map((c) => q(r[c])).join(","))].join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = `sanitary_on_water_terminated_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  if (el("sst2-detect-btn")) {
+    el("sst2-detect-btn").addEventListener("click", () => wScan(""));
+    sgStd.find(document.querySelector('[data-sg-find="sst2"]'), { onSearch: (t) => wScan(t) });
+    el("sst2-export-btn").addEventListener("click", wExport);
+    sgStd.bindFilter(el("sst2-search"), el("sst2-search-count"), wRender);
+    el("sst2-clear").addEventListener("click", () => { W.filter = null; el("sst2-search").value = ""; el("sst2-search-count").textContent = ""; wRender(); });
+    el("sst2-table").addEventListener("change", (e) => {
+      const cb = e.target.closest("[data-sst2-id]"); if (!cb) return;
+      if (cb.checked) W.sel.add(cb.dataset.sst2Id); else W.sel.delete(cb.dataset.sst2Id);
+      wRender();
+    });
+    el("sst2-check-all").addEventListener("change", (e) => {
+      wVisible().forEach((r) => { if (e.target.checked) W.sel.add(wkey(r)); else W.sel.delete(wkey(r)); });
+      wRender();
+    });
+    wRender();
+  }
+  window.sanitaryStatus = { scan, state: S, scanWaterTerminated: wScan, waterTerminated: W };
 })();

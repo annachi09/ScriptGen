@@ -10,7 +10,8 @@
   <link rel="stylesheet" href="/billingstats.css" />
 <!-- RJ 2026-11-04 Billing Statistics -->
   <link rel="stylesheet" href="/navx.css" /><!-- RJ 2026-11-18 new sidebar + tab cards -->
-  <link rel="stylesheet" href="/sg-theme.css" /><!-- RJ 2026-11-27 uniform Billing Statistics look on every page (loaded last) -->
+  <link rel="stylesheet" href="/sg-theme.css" />
+  <link rel="stylesheet" href="/sg-motion.css" /><!-- RJ 2026-12-06 share cards (no more gauges) + KPI motion --><!-- RJ 2026-11-27 uniform Billing Statistics look on every page (loaded last) -->
 </head>
 <body>
 
@@ -160,8 +161,11 @@
         <button class="nav-item" data-page="tnbdashboard" title="TNB Dashboard"><!-- RJ 2026-11-25 -->
           <span class="nav-icon">⚡</span><span class="nav-label">TNB Dashboard</span>
         </button>
-        <button class="nav-item" data-page="sanitarystatus" title="Sanitary Status"><!-- RJ 2026-11-24 -->
-          <span class="nav-icon">🚱</span><span class="nav-label">Sanitary Status</span>
+        <button class="nav-item" data-page="dunning" title="Dunning"><!-- RJ 2026-12-06 -->
+          <span class="nav-icon">🔌</span><span class="nav-label">Dunning</span>
+        </button>
+        <button class="nav-item" data-page="sanitarystatus" title="Sanitary"><!-- RJ 2026-11-24 -->
+          <span class="nav-icon">🚱</span><span class="nav-label">Sanitary</span>
         </button>
         <button class="nav-item" data-page="tempdashboard" title="Temp Dashboard">
           <span class="nav-icon">🧪</span><span class="nav-label">Temp Dashboard</span>
@@ -1207,117 +1211,13 @@
         </header>
 
         <nav class="da-subnav wb-subnav">
-          <button type="button" class="da-subnav-btn is-active" data-wb-sub="case1">Case 1 - Unusual high Sanitary <span class="wb-tab-count" data-wb-count="case1">…</span></button>
-          <button type="button" class="da-subnav-btn" data-wb-sub="case2">Case 2 - % Distribution with metered secondary <span class="wb-tab-count" data-wb-count="case2">…</span></button>
-          <button type="button" class="da-subnav-btn" data-wb-sub="case3">Case 3 - Sanitary 0 with water consumption <span class="wb-tab-count" data-wb-count="case3">…</span></button>
+          <button type="button" class="da-subnav-btn is-active" data-wb-sub="case2">Case 2 - % Distribution with metered secondary <span class="wb-tab-count" data-wb-count="case2">…</span></button>
           <button type="button" class="da-subnav-btn" data-wb-sub="case4">Case 4 - First bill regularized <span class="wb-tab-count" data-wb-count="case4">…</span></button>
         </nav>
 
-        <div class="da-subpage is-active" data-wb-sub="case1">
-        <details class="hx-info">
-          <summary>ℹ️ About this case</summary>
-          <div class="hx-info-body">
-            <p><strong>What it finds.</strong> Bills with ID_BILLING_PERIOD &gt; 10000000228 that carry a <code>SANITARY</code> billing concept, are not Rebilled (ESTFAC0042) or Cancelled (ESTFAC0007), and whose TOTAL_AMOUNT is above 14,158. BASE = TOTAL_AMOUNT / 0.155. NISS comes from the account's Water contracted service.</p>
-            <p><strong>Compared with the Water bill.</strong> A bill is only listed when its amount is <strong>greater than the Water bill</strong> of the same payment form (GCCOM_BILL.ID_PAYMENT_FORM) with the same billing period and billing date, on a Water (19) contracted service, not a credit note and not Cancelled / Rebilled. Several Water bills are summed. No Water bill = not listed.</p>
-            <p><strong>E-mail alert.</strong> While ScriptGen is running, it checks every day from the configured hour (default 7:00) and retries every few minutes until that day's e-mail has been sent. The e-mail goes only when cases are found, with the list attached as CSV. SMTP settings are in <em>Settings › Email alerts</em>.</p>
-          </div>
-        </details>
-
-        <div class="hx-commandbar">
-          <button type="button" class="btn btn-primary" id="usan-detect-btn">🔍 Scan</button>
-          <div class="hx-summary">
-            <span id="usan-summary">Click Scan to find unusual high Sanitary bills.</span>
-            <span id="usan-filtered-count" class="hx-filtered"></span>
-          </div>
-          <button type="button" class="btn btn-pill" id="usan-export-btn" disabled>⬇ Export CSV</button>
-        </div>
-
-        <div class="hx-dashboard" id="usan-dash" hidden></div>
-
-        <div class="card hx-card">
-          <details class="hx-filters" id="usan-filters" open hidden>
-            <summary>
-              <span>⚙️ Filters</span>
-              <button type="button" class="btn btn-pill-sm" id="usan-filter-clear-btn">✕ Clear</button>
-            </summary>
-            <div class="hx-filter-grid">
-              <label class="hx-field hx-field-wide">
-                <span>Search</span>
-                <input id="usan-filter-search" class="text-input text-input-sm" placeholder="Account, NISS, bill id, bill number…" />
-              </label>
-              <label class="hx-field">
-                <span>Billing period</span>
-                <select id="usan-filter-bp" class="text-input text-input-sm"><option value="">All</option></select>
-              </label>
-              <label class="hx-field">
-                <span>Bill status</span>
-                <select id="usan-filter-status" class="text-input text-input-sm"><option value="">All</option></select>
-              </label>
-            </div>
-          </details>
-
-          <div class="grid-wrap hx-grid">
-            <table class="data-grid" id="usan-table">
-              <thead><tr></tr></thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- RJ 2026-10-09: automatic rebilling, same criteria as DOUBLE ITB -->
-        <div class="card">
-          <div class="card-header"><h2>Generate Rebilling Script</h2></div>
-          <p class="hint-text">For every <strong>checked</strong> Sanitary bill, one <code>GCCOM_REBILLING_ACTIVITY</code> is inserted holding <strong>both bills</strong>: the Sanitary bill and the account's Water bill(s) for the same billing period / billing date (one <code>GCCOM_REB_ACTIVITY_INFORMATION</code> row each). Same criteria as DOUBLE ITB: <strong>In process</strong> (<code>ESTREF0002</code>), <strong>Massive substitutive</strong> (<code>TIPREF0005</code>), reason <code>REBRES003</code>, DESCRIPTION <code>'WRONG-SANITARY HIGH BILL'</code>; the bills go to <strong>Disputed</strong> (<code>ESTFAC0010</code>). With "Process by batch" the bill notes go in <code>EREALB0005</code>. The state is re-read right before generating; bills already in an open rebilling activity are skipped. The script ends with a commented monitoring query (open activities with this description, status in English).</p>
-          <div class="hint-text" id="usan-selection-hint">Every detected bill starts checked - untick any you don't want to rebill.</div>
-          <div class="key-panel-row" style="margin:10px 0;flex-wrap:wrap;">
-            <label class="field-label">User</label>
-            <input id="usan-user" class="text-input text-input-sm" value="RMA" style="width:90px;" />
-            <label class="field-label">Program</label>
-            <input id="usan-program" class="text-input text-input-sm" value="WRONG_SANITARY_HIGH" style="width:170px;" />
-            <label class="field-label" title="GCCOM_REBILLING_ACTIVITY.CREATION_USER">Creation user</label>
-            <input id="usan-creation-user" class="text-input text-input-sm" value="10000008456" style="width:120px;" />
-            <label class="hint-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="usan-batch" checked /> Process rebilling by batch</label>
-            <label class="hint-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="usan-clean" /> Clean script (no comments)</label>
-            <button type="button" class="btn btn-primary" id="usan-generate-btn" disabled>📝 Generate Rebilling Script</button>
-          </div>
-          <div class="hint-text" id="usan-gen-summary"></div>
-          <div class="card-header-actions" style="margin-bottom:6px;">
-            <button type="button" class="btn btn-pill" id="usan-copy-btn">📋 Copy</button>
-            <button type="button" class="btn btn-pill" id="usan-download-btn">⬇ Download .sql</button>
-          </div>
-          <pre class="script-output" id="usan-output">No rebilling script generated yet — Scan, check the bills, then Generate.</pre>
-          <details class="hx-hint" id="usan-rollback-wrap" hidden style="margin-top:10px;">
-            <summary>↩ Rollback script (undo of the rebilling above)</summary>
-            <div class="card-header-actions" style="margin:6px 0;">
-              <button type="button" class="btn btn-pill" data-rb-copy="#usan-rollback">📋 Copy rollback</button>
-              <button type="button" class="btn btn-pill" data-rb-download="#usan-rollback" data-rb-name="wrong_sanitary_high_rebilling_ROLLBACK.sql">⬇ Download rollback</button>
-            </div>
-            <pre class="script-output" id="usan-rollback"></pre>
-          </details>
-        </div>
-
-        <div class="card hx-card usan-alert-card">
-          <div class="usan-alert-head">
-            <h3>📧 Daily e-mail alert</h3>
-            <div class="usan-alert-actions">
-              <button type="button" class="btn btn-pill" id="usan-alert-refresh-btn">↻ Status</button>
-              <button type="button" class="btn btn-primary" id="usan-send-now-btn">📨 Check &amp; send e-mail now</button>
-              <button type="button" class="btn btn-pill" id="digest-send-now-btn" title="Counts every menu (Overview cards) and e-mails the areas that have cases">📬 Send daily digest now</button>
-              <a class="btn btn-pill" href="/api/alerts/digest/preview" target="_blank" rel="noopener" title="See the digest layout with sample numbers - nothing is sent">👁 Preview digest</a>
-            </div>
-          </div>
-          <p class="hint-text" id="usan-alert-summary">Loading alert status…</p>
-          <p class="hint-text">📬 <strong>Daily digest</strong> (new): at the same hour, one e-mail lists every menu that has cases (Overview counts, incl. open ScriptGen rebillings). Nothing open = no e-mail. <span id="digest-last"></span></p>
-          <div class="grid-wrap">
-            <table class="data-grid" id="usan-alert-log">
-              <thead><tr><th>Attempted</th><th>Status</th><th>Rows</th><th>Detail</th></tr></thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
-        </div><!-- /case1 -->
-
-        <div class="da-subpage" data-wb-sub="case2">
+        <!-- RJ 2026-12-06: Case 1 (Unusual high Sanitary) and Case 3 (Sanitary 0 with water consumption) moved to the
+             Sanitary menu - their Overview cards stay in the Critical group. -->
+        <div class="da-subpage is-active" data-wb-sub="case2">
           <details class="hx-info">
             <summary>ℹ️ About this case</summary>
             <div class="hx-info-body">
@@ -1387,85 +1287,6 @@
             </div>
           </div>
         </div><!-- /case2 -->
-
-        <div class="da-subpage" data-wb-sub="case3">
-          <details class="hx-info">
-            <summary>ℹ️ About this case</summary>
-            <div class="hx-info-body">
-              <p><strong>What it finds.</strong> Sanitary (190) bills whose tariff is <strong>not</strong> 10000000021 (Sanitary Zero tariff) or 10000000022 (Sanitary Charges Subsidy) — checked on the billing service <strong>and</strong> on the SANITARY billing concept (the tariff actually billed) — but whose <code>SANITARY</code> concept amount is <strong>0 or missing</strong>, while the same account's Water (19) bill for the same billing period and billing date has <code>CONCSMO003</code> Water consumption <strong>&gt; 0</strong>.</p>
-              <p>Credit notes and Cancelled / Rebilled bills are ignored on both sides. <strong>Scope:</strong> pick one or more billing periods and/or a bill <strong>creation date</strong> range (GCCOM_BILL.CREATE_DATE). Both together = bills matching both. Nothing picked = the current billing period.</p>
-            </div>
-          </details>
-
-          <div class="wbsz-scope">
-            <div class="hx-field">
-              <span>Billing periods <span class="hint-text">(tick one or more, max 12)</span>
-                <button type="button" class="btn btn-pill-sm" id="wbsz-period-none-btn" title="Untick all periods">✕ None</button>
-              </span>
-              <div id="wbsz-period" class="wbsz-period-list"><span class="hint-text">Loading periods…</span></div>
-            </div>
-            <div class="hx-field">
-              <span>Bill creation date <span class="hint-text">(optional, max 92 days)</span></span>
-              <div class="wbsz-dates">
-                <input type="date" id="wbsz-date-from" class="text-input text-input-sm" />
-                <span class="hint-text">to</span>
-                <input type="date" id="wbsz-date-to" class="text-input text-input-sm" />
-                <button type="button" class="btn btn-pill-sm" id="wbsz-dates-clear-btn" title="Clear the creation dates">✕</button>
-              </div>
-              <span class="hint-text" id="wbsz-scope-hint"></span>
-            </div>
-          </div>
-
-          <div class="hx-commandbar">
-            <button type="button" class="btn btn-primary" id="wbsz-detect-btn">🔍 Scan</button>
-            <div class="hx-summary">
-              <span id="wbsz-summary">Click Scan to find sanitary bills not charged while water was consumed.</span>
-              <span id="wbsz-filtered-count" class="hx-filtered"></span>
-            </div>
-            <button type="button" class="btn btn-pill" id="wbsz-copy-acct-btn" disabled title="Copy the account of every row shown (one per line)">📋 Copy accounts</button>
-            <button type="button" class="btn btn-pill" id="wbsz-export-btn" disabled>⬇ Export CSV</button>
-          </div>
-
-          <div class="hx-dashboard" id="wbsz-dash" hidden></div>
-
-          <div class="card hx-card">
-            <details class="hx-filters" id="wbsz-filters" open hidden>
-              <summary>
-                <span>⚙️ Filters</span>
-                <button type="button" class="btn btn-pill-sm" id="wbsz-filter-clear-btn">✕ Clear</button>
-              </summary>
-              <div class="hx-filter-grid">
-                <label class="hx-field hx-field-wide">
-                  <span>Search</span>
-                  <input id="wbsz-filter-search" class="text-input text-input-sm" placeholder="Account, NISS, bill id, bill number, billing service…" />
-                </label>
-                <label class="hx-field">
-                  <span>Bill status</span>
-                  <select id="wbsz-filter-status" class="text-input text-input-sm"><option value="">All</option></select>
-                </label>
-                <label class="hx-field">
-                  <span>Billing date</span>
-                  <select id="wbsz-filter-bdate" class="text-input text-input-sm"><option value="">All</option></select>
-                </label>
-                <div class="hx-field">
-                  <span>Sanitary concept</span>
-                  <div class="hx-seg" id="wbsz-filter-concept">
-                    <button type="button" data-value="" class="is-active">All</button>
-                    <button type="button" data-value="zero">Present, 0</button>
-                    <button type="button" data-value="missing">Missing</button>
-                  </div>
-                </div>
-              </div>
-            </details>
-
-            <div class="grid-wrap hx-grid">
-              <table class="data-grid" id="wbsz-table">
-                <thead><tr></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-        </div><!-- /case3 -->
 
         <div class="da-subpage" data-wb-sub="case4">
           <details class="hx-info">
@@ -1562,6 +1383,7 @@
             </div>
           </div>
         </div><!-- /case4 -->
+
       </section>
 
       <!-- ===== DOUBLE ITB page (RJ 2026-09-27) ===== -->
@@ -2897,14 +2719,14 @@
           <button type="button" class="da-subnav-btn" data-biss-sub="case2">Case 2 - Terminated Account Period Mismatch</button>
           <button type="button" class="da-subnav-btn" data-biss-sub="case3">Case 3 - All Contract Status - Bills Complete</button>
           <button type="button" class="da-subnav-btn" data-biss-sub="case4">Case 4 - Unclassified</button>
-          <button type="button" class="da-subnav-btn" data-biss-sub="case5">Case 5 - Temp Stop PCAL</button><!-- RJ 2026-11-08 -->
+          <button type="button" class="da-subnav-btn" data-biss-sub="case5">Case 5 - Temp Stop</button><!-- RJ 2026-11-08 -->
         </nav>
 
         <div class="da-subpage is-active" data-biss-sub="case1">
         <p class="page-subtitle" style="margin:-6px 0 14px;">Two patterns, one table: a Rate bill (ID_OFFERED_SERVICE 176) still being put to collection that's either blocking the account's next Electricity/Water bill, or belongs to a brand-new contract whose very first cycle bill is still pending.</p>
 
         <div class="biss-info-banner">
-          ℹ️ <strong>Stuck Bill.</strong> Starts from every account with a pending notice (GCCOM_NOTICE_TMP, COD_STATUS = 5000NOTEMP / 5002NOTEMP, "For validation") on a bill still "En proceso de puesta al cobro" (ESTFAC0012), narrows to the ones where that billing period's <strong>only</strong> bill is a Rate (176) bill, then checks the SAME account's Electricity/Water (1 or 19) bill for any of the <strong>next up to 11</strong> billing periods (RJ, 2026-09-14: confirmed live that a valid stuck bill can lag the Rate bill by more than one period — the closest matching period is shown when more than one qualifies). A row here means that next bill is sitting at ESTFAC0015 ("En espera de otros servicios") — blocked behind the Rate bill above it.
+          ℹ️ <strong>Stuck Bill.</strong> Starts from every account with a pending notice (GCCOM_NOTICE_TMP, COD_STATUS = 5000NOTEMP "For validation" or a temp stop 5002 / 5003 / 5004NOTEMP) on a bill still "En proceso de puesta al cobro" (ESTFAC0012), narrows to the ones where that billing period's <strong>only</strong> bill is a Rate (176) bill, then checks the SAME account's Electricity/Water (1 or 19) bill for any of the <strong>next up to 11</strong> billing periods (RJ, 2026-09-14: confirmed live that a valid stuck bill can lag the Rate bill by more than one period — the closest matching period is shown when more than one qualifies). A row here means that next bill is sitting at ESTFAC0015 ("En espera de otros servicios") — blocked behind the Rate bill above it.
         </div>
 
         <div class="biss-info-banner" style="margin-top:10px;">
@@ -3001,7 +2823,7 @@
         <p class="page-subtitle" style="margin:-6px 0 14px;">Finds accounts whose services are all Terminated, checks each service's own final bill (the one dated its termination date), and flags accounts where those final bills don't all share the same billing period.</p>
 
         <div class="biss-info-banner">
-          ℹ️ <strong>How this works.</strong> For each Terminated service (GCCOM_CONTRACTED_SERVICE.STATUS = ESTSC00004) <strong>whose account also has a pending notice</strong> (GCCOM_NOTICE_TMP, COD_STATUS = 5000NOTEMP / 5002NOTEMP, "For validation") — accounts with nothing pending review aren't shown — finds that service's own final bill: the GCCOM_BILL row dated exactly its termination date and either "En proceso de puesta al cobro" (invoicing, ESTFAC0012) or "Puesta al cobro" (invoiced, ESTFAC0005). Only accounts where <strong>every</strong> service is Terminated are shown. An account is <strong>Complete</strong> when every service's final bill already exists and already shares the account's target period (the <strong>latest</strong> billing period among its matched final bills); otherwise it <strong>Needs action</strong> — either a service's final bill period needs realigning, or a service has no matching final bill at all and needs investigating.
+          ℹ️ <strong>How this works.</strong> For each Terminated service (GCCOM_CONTRACTED_SERVICE.STATUS = ESTSC00004) <strong>whose account also has a pending notice</strong> (GCCOM_NOTICE_TMP, COD_STATUS = 5000NOTEMP "For validation" or a temp stop 5002 / 5003 / 5004NOTEMP) — accounts with nothing pending review aren't shown — finds that service's own final bill: the GCCOM_BILL row dated exactly its termination date and either "En proceso de puesta al cobro" (invoicing, ESTFAC0012) or "Puesta al cobro" (invoiced, ESTFAC0005). Only accounts where <strong>every</strong> service is Terminated are shown. An account is <strong>Complete</strong> when every service's final bill already exists and already shares the account's target period (the <strong>latest</strong> billing period among its matched final bills); otherwise it <strong>Needs action</strong> — either a service's final bill period needs realigning, or a service has no matching final bill at all and needs investigating.
         </div>
 
         <div class="card">
@@ -3103,7 +2925,7 @@
 
         <div class="card biss-rel-card" data-biss-rel="case2">
           <div class="card-header"><h2>Release Script — Complete Accounts</h2></div>
-          <p class="hint-text">Releases the pending notices (<code>5000NOTEMP / 5002NOTEMP</code> → <code>1000NOTEMP</code>) of the <strong>✅ Complete</strong> accounts only, on bills still invoicing (<code>ESTFAC0012</code>). The account list is re-checked live right before generating; checked complete accounts are used if any, otherwise every complete account in the scan.</p>
+          <p class="hint-text">Releases the pending notices (<code>5000 / 5002 / 5003 / 5004NOTEMP</code> → <code>1000NOTEMP</code>) of the <strong>✅ Complete</strong> accounts only, on bills still invoicing (<code>ESTFAC0012</code>). The account list is re-checked live right before generating; checked complete accounts are used if any, otherwise every complete account in the scan.</p>
           <div class="key-panel-row" style="margin:10px 0;flex-wrap:wrap;">
             <label class="field-label">Program</label>
             <input class="text-input text-input-sm" data-rel-program value="VALIDATION RELEASE_TERMINATED" style="width:250px;" />
@@ -3125,7 +2947,7 @@
         <p class="page-subtitle" style="margin:-6px 0 14px;">Finds accounts whose total contracted-service count (every non-deleted status) exactly matches their still-invoicing cycle-bill count for one billing period — nothing's missing, so that period's billing is already complete.</p>
 
         <div class="biss-info-banner">
-          ℹ️ <strong>How this works.</strong> For each account with a pending notice (GCCOM_NOTICE_TMP, COD_STATUS = 5000NOTEMP / 5002NOTEMP, "For validation") on a bill still "En proceso de puesta al cobro" (ESTFAC0012) — same gate Case 1 and Case 2 use — counts ALL its contracted services (Active/Vigente, Suspended/Suspendido, "Baja pendiente de facturar", and Terminated/Baja) and compares that to how many of its cycle bills (BILL_TYPE = TFGEN00001) are still invoicing for ONE billing period. A row here means those two counts are <strong>exactly equal</strong> — every service already has its bill issuing for that period. <strong>With Active Contract</strong> is <strong>YES</strong> when the account still has at least one non-Terminated service, <strong>NO</strong> when every service is already Terminated.
+          ℹ️ <strong>How this works.</strong> For each account with a pending notice (GCCOM_NOTICE_TMP, COD_STATUS = 5000NOTEMP "For validation" or a temp stop 5002 / 5003 / 5004NOTEMP) on a bill still "En proceso de puesta al cobro" (ESTFAC0012) — same gate Case 1 and Case 2 use — counts ALL its contracted services (Active/Vigente, Suspended/Suspendido, "Baja pendiente de facturar", and Terminated/Baja) and compares that to how many of its cycle bills (BILL_TYPE = TFGEN00001) are still invoicing for ONE billing period. A row here means those two counts are <strong>exactly equal</strong> — every service already has its bill issuing for that period. <strong>With Active Contract</strong> is <strong>YES</strong> when the account still has at least one non-Terminated service, <strong>NO</strong> when every service is already Terminated.
         </div>
 
         <div class="card">
@@ -3187,7 +3009,7 @@
 
         <div class="card biss-rel-card" data-biss-rel="case3">
           <div class="card-header"><h2>Release Script — Complete Accounts</h2></div>
-          <p class="hint-text">Releases the pending notices (<code>5000NOTEMP / 5002NOTEMP</code> → <code>1000NOTEMP</code>) of the complete accounts on bills still invoicing (<code>ESTFAC0012</code>). The account list is re-checked live right before generating, using the current Year / Billing period / With Active Contract filters; a search narrows it to the visible accounts.</p>
+          <p class="hint-text">Releases the pending notices (<code>5000 / 5002 / 5003 / 5004NOTEMP</code> → <code>1000NOTEMP</code>) of the complete accounts on bills still invoicing (<code>ESTFAC0012</code>). The account list is re-checked live right before generating, using the current Year / Billing period / With Active Contract filters; a search narrows it to the visible accounts.</p>
           <div class="key-panel-row" style="margin:10px 0;flex-wrap:wrap;">
             <label class="field-label">Program</label>
             <input class="text-input text-input-sm" data-rel-program value="VALIDATION RELEASE_TERMINATED" style="width:250px;" />
@@ -3209,7 +3031,7 @@
         <p class="page-subtitle" style="margin:-6px 0 14px;">Every account pending validation that Case 1, Case 2, and Case 3 all left unexplained — the accounts nobody's rule has caught yet, for manual review.</p>
 
         <div class="biss-info-banner">
-          ℹ️ <strong>How this works.</strong> Starts from the same "pending validation" gate every other Case uses (GCCOM_NOTICE_TMP, COD_STATUS = 5000NOTEMP / 5002NOTEMP, on a bill still "En proceso de puesta al cobro" / ESTFAC0012), then calls Case 1, Case 2, and Case 3's own detection logic directly and excludes any account they already flag. What's left is <strong>Unclassified</strong> — accounts with something pending review that none of the other Cases currently explain. This list automatically stays correct as Case 1/2/3's own rules change, and will keep excluding any future Case added later.
+          ℹ️ <strong>How this works.</strong> Starts from the same "pending validation" gate every other Case uses (GCCOM_NOTICE_TMP, COD_STATUS = 5000 / 5002 / 5003 / 5004NOTEMP, on a bill still "En proceso de puesta al cobro" / ESTFAC0012), then calls Case 1, Case 2, and Case 3's own detection logic directly and excludes any account they already flag. What's left is <strong>Unclassified</strong> — accounts with something pending review that none of the other Cases currently explain. This list automatically stays correct as Case 1/2/3's own rules change, and will keep excluding any future Case added later.
         </div>
 
         <div class="card">
@@ -3251,13 +3073,13 @@
 
         <!-- RJ 2026-11-08: Case 5 - Temp Stop PCAL (5002NOTEMP) analysis, rendered by biss_pcal.js -->
         <div class="da-subpage" data-biss-sub="case5">
-        <p class="page-subtitle" style="margin:-6px 0 14px;">Every account with a <strong>5002NOTEMP "Temp Stop PCAL"</strong> notice on a bill still Invoicing (ESTFAC0012), with what looks wrong on each. Read only.</p>
+        <p class="page-subtitle" style="margin:-6px 0 14px;">Every account with a <strong>temp-stop notice</strong> - 5002NOTEMP "Temp Stop PCAL", 5003NOTEMP "Temp Stop Dec26 1" or 5004NOTEMP "Temp Stop Dec26 2" (RJ 2026-12-06) - on a bill still Invoicing (ESTFAC0012), with what looks wrong on each. Read only.</p>
         <div class="biss-info-banner">
           ℹ️ <strong>What we found.</strong> 5002NOTEMP was set by the bill batch only on bills created 22 Oct - 3 Nov, and it holds the <em>whole account</em>. Most held accounts are commercial (E-C1 + Rate) or <strong>Rate only</strong> (the account's only contracted service is the Rate - no electricity / water). Amounts vs last month are normal for most bills, so this is not a general calculation error. Each account gets one <strong>main issue</strong> from the checks (first match): also pending validation, service not active, rate only, zero/negative amount, amount jump vs previous bill, no previous bill, duplicate active service, PCAL contract change, estimated reading - or <em>no data issue found</em>.
         </div>
         <div class="card">
           <div class="card-header">
-            <h2>Temp Stop PCAL accounts</h2>
+            <h2>Temp Stop accounts (PCAL / Dec26)</h2>
             <div class="card-header-actions">
               <button type="button" class="btn btn-pill" id="bis5-detect-btn">🔍 Scan Case 5</button>
               <button type="button" class="btn btn-pill" id="bis5-export-btn" hidden>⬇ Export filtered CSV</button>
@@ -3296,7 +3118,7 @@
           <div class="card-header"><h2>Release script</h2>
             <div class="card-header-actions"><button type="button" class="btn btn-pill" id="bis5-release-btn" hidden>🔓 Generate release script</button></div>
           </div>
-          <p class="hint-text">Releases the held notices (<code>5002NOTEMP</code> / <code>5000NOTEMP</code> → <code>1000NOTEMP</code>) on Invoicing bills of the <strong>✅ ready</strong> accounts in the current view (use the filters to narrow, e.g. "Can be released + no data issue"). The accounts are re-checked live right before generating; any that are no longer complete are left out.</p>
+          <p class="hint-text">Releases the held notices (<code>5002 / 5003 / 5004NOTEMP</code> and <code>5000NOTEMP</code> → <code>1000NOTEMP</code>) on Invoicing bills of the <strong>✅ ready</strong> accounts in the current view (use the filters to narrow, e.g. "Can be released + no data issue"). The accounts are re-checked live right before generating; any that are no longer complete are left out.</p>
           <div id="bis5-release-wrap" hidden>
             <div class="hint-text" id="bis5-release-info"></div>
             <div class="key-panel-row" style="gap:8px;margin:8px 0;">
@@ -3597,6 +3419,126 @@
         <div id="as-root" class="as-root" aria-live="polite"></div>
       </section>
 
+      <!-- ===== Dunning (RJ 2026-12-06) - dunning.js - app/core/dunning.py =====
+           "create a new menu for Dunning, create a dashboard, a graph KPI for the last 7 days. and use this for details" -->
+      <section class="page" id="page-dunning">
+        <header class="page-header">
+          <div>
+            <h1>Dunning</h1>
+            <p class="page-subtitle">Disconnection work orders for non-payment (CSD): last 7 days graph, open vs resolved, debt, details. Read only.</p>
+          </div>
+        </header>
+        <div class="biss-info-banner">
+          ℹ️ CSD work orders (GCGT_WO_FIELD_ACTIVITY) of the dunning types - field disconnection for non-payment FOCSD… (Electricity / Water,
+          measured / non measured / net metering) and remote disconnection ROCSD… - by <strong>generation date</strong>. <strong>Open</strong> = not
+          Resolved (ACTSTA0014), Cancelled (ACTSTA0003) or Interrupted (ACTSTA0023): Scheduled, Sent, In APP, On Field, In External System.
+          <strong>Resolution rate</strong> = Resolved / (all - Cancelled). Details = RJ's report query (meter, account, customer, signal, meter type,
+          balance, subsidized tariff, nationality, RS code), rewritten to read the latest contract once per row - same rows and values (checked on
+          30 days: 2,299 rows, 0 differences). <strong>Debt</strong> counts each account's balance once (negative balance = the customer owes).
+        </div>
+        <div class="card">
+          <div class="card-header"><h2>Window</h2>
+            <div class="card-header-actions">
+              <span class="hint-text" id="dun-meta">Not scanned yet</span>
+            </div>
+          </div>
+          <div class="key-panel-row dun-window" style="gap:10px;flex-wrap:wrap;align-items:flex-end;">
+            <div class="dun-presets" role="group" aria-label="Quick window">
+              <button type="button" class="btn btn-pill-sm is-active" data-dun-days="7">Last 7 days</button>
+              <button type="button" class="btn btn-pill-sm" data-dun-days="14">14 days</button>
+              <button type="button" class="btn btn-pill-sm" data-dun-days="30">30 days</button>
+            </div>
+            <div><label class="field-label" for="dun-from">From</label><input type="date" id="dun-from" class="text-input text-input-sm" /></div>
+            <div><label class="field-label" for="dun-to">To</label><input type="date" id="dun-to" class="text-input text-input-sm" /></div>
+          </div>
+          <!-- Find block (UI standard block 2) - Search | Detect all (sgStd.find) -->
+          <div class="sg-find" data-sg-find="dun" style="margin-top:10px;">
+            <div class="sg-find-modes" role="tablist">
+              <button type="button" data-mode="search">🔎 Search</button>
+              <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
+            </div>
+            <div class="sg-find-pane" data-pane="search" hidden>
+              <textarea id="dun-find" class="text-input sg-find-input" rows="2" placeholder="Account number, work order or meter number - one per line or comma separated (in the window above)"></textarea>
+              <div class="sg-find-side">
+                <button type="button" class="btn btn-pill sg-find-go" id="dun-find-btn">🔎 Search</button>
+                <span class="sg-find-count" id="dun-find-count">Enter = search</span>
+              </div>
+            </div>
+            <div class="sg-find-pane" data-pane="all">
+              <p class="sg-find-desc">Every dunning disconnection work order generated in the window.</p>
+              <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="dun-detect-btn">⚡ Detect all</button></div>
+            </div>
+          </div>
+          <div id="dun-kpis"></div>
+        </div>
+
+        <div class="dun-grid">
+          <div class="card">
+            <div class="card-header"><h2 id="dun-chart-title">Work orders per day</h2>
+              <div class="card-header-actions">
+                <div class="dun-seg" role="group" aria-label="Split bars by">
+                  <button type="button" class="btn btn-pill-sm is-active" data-dun-split="status">Status</button>
+                  <button type="button" class="btn btn-pill-sm" data-dun-split="service">Service</button>
+                  <button type="button" class="btn btn-pill-sm" data-dun-split="channel">Field / Remote</button>
+                </div>
+              </div>
+            </div>
+            <div id="dun-chart" class="dun-chart"></div>
+            <div id="dun-legend" class="dun-legend"></div>
+            <p class="hint-text">Click a day to show only its work orders below; click it again to clear.</p>
+          </div>
+          <div class="card">
+            <div class="card-header"><h2>By type</h2></div>
+            <div id="dun-bytype" class="dun-hbars"></div>
+            <div class="card-header" style="margin-top:10px;"><h2>By status</h2></div>
+            <div id="dun-bystatus" class="dun-hbars"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h2>Details</h2>
+            <div class="card-header-actions">
+              <button type="button" class="btn btn-pill-sm" id="dun-export-btn" disabled>⬇ Export CSV</button>
+            </div>
+          </div>
+          <div class="key-panel-row" style="gap:10px;flex-wrap:wrap;align-items:center;">
+            <textarea id="dun-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: account / work order / meter / customer … or paste many" style="width:300px;"></textarea>
+            <span class="hint-text" id="dun-search-count"></span>
+            <select id="dun-f-service" class="text-input text-input-sm"><option value="">All services</option><option>Electricity</option><option>Water</option></select>
+            <select id="dun-f-channel" class="text-input text-input-sm"><option value="">Field + Remote</option><option>Field</option><option>Remote</option></select>
+            <select id="dun-f-sub" class="text-input text-input-sm"><option value="">Subsidized or not</option><option>Tariff Subsidized</option><option>Tariff not Subsidized</option></select>
+            <button type="button" class="btn btn-pill-sm" id="dun-clear" hidden>✕ Clear filters</button>
+            <span class="hint-text" id="dun-shown"></span>
+          </div>
+          <div class="grid-wrap" style="margin-top:12px;">
+            <table class="data-grid" id="dun-table">
+              <thead><tr><th><input type="checkbox" id="dun-check-all" title="Select all shown" /></th><th>Work order</th><th>Type</th><th>Status</th>
+                <th>Generated</th><th>Requested</th><th>Executed</th><th>Account</th><th>Customer</th><th>Meter</th><th>Signal</th>
+                <th>Balance</th><th>Subsidized</th><th>Nationality</th><th>RS code</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <style>
+          .dun-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:16px}
+          @media (max-width:1100px){.dun-grid{grid-template-columns:1fr}}
+          .dun-presets,.dun-seg{display:flex;gap:6px}
+          .dun-presets .is-active,.dun-seg .is-active{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+          .dun-chart{width:100%;min-height:260px}
+          .dun-chart svg{width:100%;height:280px;display:block}
+          .dun-chart .dun-bar{cursor:pointer}
+          .dun-chart .dun-col:hover .dun-hit{fill:color-mix(in srgb,var(--accent) 8%,transparent)}
+          .dun-chart .dun-col.is-picked .dun-hit{fill:color-mix(in srgb,var(--accent) 14%,transparent)}
+          .dun-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:.85em;margin:6px 0 2px}
+          .dun-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+          .dun-hbars{display:flex;flex-direction:column;gap:7px;font-size:.85em}
+          .dun-hbar-row{display:grid;grid-template-columns:1fr auto;gap:2px 8px}
+          .dun-hbar-track{grid-column:1 / -1;height:6px;border-radius:4px;background:color-mix(in srgb,var(--text-muted,#888) 15%,transparent)}
+          .dun-hbar-fill{height:100%;border-radius:4px;background:#38bdf8}
+          .dun-money-neg{color:#ef4444}
+        </style>
+      </section>
+
       <!-- ===== TNB Dashboard (RJ 2026-11-25) - tnbdashboard.js =====
            "create a new menu for TNB Dashboard, 1st tab is TNB billed but transferred transaction is not done" -->
       <section class="page" id="page-tnbdashboard">
@@ -3617,6 +3559,7 @@
           <button type="button" class="da-subnav-btn" data-tnbd-sub="cancelled">Case 3 · Cancelled contract</button>
           <button type="button" class="da-subnav-btn" data-tnbd-sub="cycledisc">Case 4 · Cycle vs Disconnection</button>
           <button type="button" class="da-subnav-btn" data-tnbd-sub="disctnb">Case 5 · TNB disconnections</button>
+          <button type="button" class="da-subnav-btn" data-tnbd-sub="continues" title="Open TNB RCCS whose supply kept getting TNB readings after the RCCS was created">Case 6 · Continues TNB</button><!-- RJ 2026-12-06 -->
         </nav>
 
         <!-- RJ 2026-11-25: Summary - headline KPIs, one card per case, Electricity vs Water, priority list -->
@@ -3731,6 +3674,58 @@
               <table class="data-grid" id="tnb5-table">
                 <thead><tr><th><input type="checkbox" id="tnb5-check-all" title="Select all shown" /></th><th>RCCS</th><th>Source account</th>
                   <th>Selected destination</th><th>Actually transferred to</th><th>TNB bill</th><th>Transfer</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- RJ 2026-12-06: case 6 "Continues TNB" - open TNB RCCS with more TNB readings after creation (tnbdashboard.js N) -->
+        <div class="da-subpage" data-tnbd-sub="continues">
+          <div class="biss-info-banner">
+            ℹ️ Open TNB RCCS (5164COMTYP Electricity / 5163COMTYP Water, <strong>not</strong> Solved / Canceled / Rejected). The readings an
+            RCCS was created with come from GCCC_RELATION_ENTITY (parent 6600REFTYP = RCCS, child 9993REFTYP = reading); "from" = their
+            MIN(READING_PREV_DATE). <strong>New TNB readings</strong> = readings still in 8000STSRED Terminated Not Billed on the same sector
+            supply, dated after the RCCS was created and not linked to it. Periods = distinct billing periods; ready usage = SUM(READY_USAGE)
+            as stored (a meter rollover shows as a very large number). "In a later RCCS" = some of the new readings are already linked to
+            another TNB RCCS.
+          </div>
+          <div class="card">
+            <div class="card-header"><h2>Open TNB RCCS still collecting TNB readings</h2>
+              <div class="card-header-actions">
+                <button type="button" class="btn btn-pill-sm" id="tnb6-export-btn" disabled>⬇ Export CSV</button>
+              </div>
+            </div>
+            <div class="sg-find" data-sg-find="tnb6">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search">🔎 Search</button>
+                <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search" hidden>
+                <textarea id="tnb6-find" class="text-input sg-find-input" rows="2" placeholder="RCCS code, account reference or NISS - one per line or comma separated"></textarea>
+                <div class="sg-find-side">
+                  <button type="button" class="btn btn-pill sg-find-go" id="tnb6-find-btn">🔎 Search</button>
+                  <span class="sg-find-count" id="tnb6-find-count">Enter = search</span>
+                </div>
+              </div>
+              <div class="sg-find-pane" data-pane="all">
+                <p class="sg-find-desc">Every open TNB RCCS - runs with Scan all on the Summary.</p>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="tnb6-detect-btn">⚡ Detect all</button></div>
+              </div>
+            </div>
+            <div class="hint-text" id="tnb6-meta">Runs with Scan all (Summary) - or Scan this case.</div>
+            <div id="tnb6-kpis"></div>
+            <div class="key-panel-row" style="gap:10px;flex-wrap:wrap;align-items:center;">
+              <textarea id="tnb6-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: RCCS / account / NISS … or paste many" style="width:300px;"></textarea>
+              <span class="hint-text" id="tnb6-search-count"></span>
+              <select id="tnb6-status" class="text-input text-input-sm"></select>
+              <button type="button" class="btn btn-pill-sm" id="tnb6-clear" hidden>✕ Clear filters</button>
+              <span class="hint-text" id="tnb6-shown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:12px;">
+              <table class="data-grid" id="tnb6-table">
+                <thead><tr><th><input type="checkbox" id="tnb6-check-all" title="Select all shown" /></th><th>RCCS</th><th>Status</th><th>Account / NISS</th>
+                  <th>RCCS readings</th><th>New TNB readings</th><th style="text-align:right;">New periods</th><th style="text-align:right;">New ready usage</th><th>Per period (new)</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -3868,11 +3863,16 @@
            is disconnected but the tariff is sanitary billing not subsidized or zero tarif" -->
       <section class="page" id="page-sanitarystatus">
         <header class="page-header">
-          <h1>Sanitary Status</h1>
-          <p class="page-subtitle">Sanitary dashboard: premises disconnected from the sanitary network but still on the Sanitary Charges tariff. Read only.</p>
+          <h1>Sanitary</h1><!-- RJ 2026-12-06: "rename sanitary status to Sanitary" -->
+          <p class="page-subtitle">Sanitary dashboards: disconnected premises still charged, unusual high sanitary, sanitary 0 with water consumption, sanitary on with the water terminated, subsidized water with a non-subsidized sanitary.</p>
         </header>
         <nav class="da-subnav" aria-label="Sanitary Status cases">
           <button type="button" class="da-subnav-btn is-active" data-sst-sub="disccharged">Disconnected, still charged</button>
+          <button type="button" class="da-subnav-btn" data-sst-sub="highsan">Unusual high Sanitary 🚨</button><!-- RJ 2026-12-06 (was Wrong Bill Case 1, critical) -->
+          <button type="button" class="da-subnav-btn" data-sst-sub="san0">Sanitary 0 with water consumption 🚨</button><!-- RJ 2026-12-06 (was Wrong Bill Case 3, critical) -->
+          <button type="button" class="da-subnav-btn" data-sst-sub="waterterm">Sanitary on, water terminated</button><!-- RJ 2026-12-06 -->
+          <button type="button" class="da-subnav-btn" data-sst-sub="subsidy">Subsidized water, sanitary not subsidized 🚨</button><!-- RJ 2026-12-06 (critical) -->
+          <button type="button" class="da-subnav-btn" data-sst-sub="subsidyrev">Water not subsidized, sanitary subsidized 🚨</button><!-- RJ 2026-12-06 (critical) -->
         </nav>
         <div class="da-subpage is-active" data-sst-sub="disccharged">
           <div class="biss-info-banner">
@@ -3904,6 +3904,356 @@
             </div>
           </div>
         </div>
+        <!-- RJ 2026-12-06: tab 2 "Sanitary which is still active or pending termination, where the same account and
+             gccom_supply, the water is already terminated" (sanitarystatus.js W2) -->
+        <div class="da-subpage" data-sst-sub="waterterm">
+          <div class="biss-info-banner">
+            ℹ️ Sanitary (190) contracted services that are <strong>Active</strong> (ESTSC00002) or <strong>Pending termination</strong>
+            (ESTSC00003) while, on the <strong>same account</strong> (ID_PAYMENT_FORM) and the <strong>same supply</strong> (GCCOM_SUPPLY — the sanitary
+            and water sector supplies share GCCOM_SECTOR_SUPPLY.ID_SUPPLY), the Water (19) is <strong>Terminated</strong> (ESTSC00004) and there is
+            <strong>no</strong> live water any more (Pending / Active / Pending termination / Suspended). Accounts with a terminated <em>and</em> an
+            active water on the supply (re-contract) are left out. Water shown = the latest terminated one. <strong>Bills after</strong> = sanitary
+            bills dated after the water end date (not cancelled, rebilled or credit notes), concept amount.
+          </div>
+          <div class="card">
+            <div class="card-header"><h2>Sanitary still on, water terminated</h2>
+              <div class="card-header-actions">
+                <button type="button" class="btn btn-pill-sm" id="sst2-export-btn" disabled>⬇ Export CSV</button>
+              </div>
+            </div>
+            <div class="sg-find" data-sg-find="sst2">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search">🔎 Search</button>
+                <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search" hidden>
+                <textarea id="sst2-find" class="text-input sg-find-input" rows="2" placeholder="Account number, ID_PAYMENT_FORM, NISS or supply - one per line or comma separated"></textarea>
+                <div class="sg-find-side">
+                  <button type="button" class="btn btn-pill sg-find-go" id="sst2-find-btn">🔎 Search</button>
+                  <span class="sg-find-count" id="sst2-find-count">Enter = search</span>
+                </div>
+              </div>
+              <div class="sg-find-pane" data-pane="all">
+                <p class="sg-find-desc">Every active / pending-termination sanitary whose water on the same account and supply is terminated.</p>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="sst2-detect-btn">⚡ Detect all</button></div>
+              </div>
+            </div>
+            <div class="hint-text" id="sst2-meta">Scanning on open…</div>
+            <div id="sst2-kpis"></div>
+            <div class="key-panel-row" style="gap:10px;flex-wrap:wrap;align-items:center;">
+              <textarea id="sst2-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: account / NISS / supply / contract … or paste many" style="width:300px;"></textarea>
+              <span class="hint-text" id="sst2-search-count"></span>
+              <button type="button" class="btn btn-pill-sm" id="sst2-clear" hidden>✕ Clear filters</button>
+              <span class="hint-text" id="sst2-shown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:12px;">
+              <table class="data-grid" id="sst2-table">
+                <thead><tr><th><input type="checkbox" id="sst2-check-all" title="Select all shown" /></th><th>Account</th><th>Supply</th>
+                  <th>Sanitary service</th><th>Water (terminated)</th><th>Since</th><th>Bills after</th><th>Billed after</th><th>Last bill</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <!-- RJ 2026-12-06 Sanitary tab "Subsidized water, sanitary not subsidized" (was Wrong Bill Case 5 - RJ: "it should be in critical
+             dashboard but in Sanitary menu"): "SUBSIDIZED Water but Sanitary is not subsidized (Base on RSC code and Tariff), list the
+             accounts and from dates" + "add this in critical". wbsubsidy.js - app/core/wrong_bill_subsidy_mismatch.py -->
+        <div class="da-subpage" data-sst-sub="subsidy">
+          <div class="biss-info-banner">
+            ℹ️ Each live sanitary (Active / Pending termination / Suspended) with the water it is billed with - the water contract on the
+            sanitary's <code>BILLTRIGGER_SECSUPPLY</code>, same account. <strong>Water subsidized</strong> = RSC on EXCTARIF01 / 02 (RSC 110 / 311 / 313
+            "… Subsidized") or tariff <strong>W-D2</strong> Domestic - Bahraini First Account. The <strong>sanitary is not subsidized</strong> when any of:
+            <strong>RSC</strong> 100 "… Non-Subsidized" (EXCTARIF06) · contract <strong>tariff</strong> W-SAN01 Sanitary Charges · its bill of the
+            billing period was <strong>charged on W-SAN01</strong> (GCCOM_BILLING_CONCEPT.ID_FARE of the SANITARY concept = the tariff actually used) on
+            the whole bill or part of it. Zero tariff W-SAN02 is not "not subsidized". RSC code = GCCOM_RSCODE_CONFIGURATION (sector, exceptional
+            tariff, segment; Bahraini row first).
+          </div>
+          <div class="card">
+            <div class="card-header"><h2>Subsidized water, sanitary not subsidized</h2>
+              <div class="card-header-actions">
+                <button type="button" class="btn btn-pill-sm" id="wbsub-copy-btn" disabled title="Copy the account numbers shown (one per line)">📋 Copy accounts</button>
+                <button type="button" class="btn btn-pill-sm" id="wbsub-export-btn" disabled>⬇ Export CSV</button>
+              </div>
+            </div>
+            <div class="sg-find" data-sg-find="wbsub">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search">🔎 Search</button>
+                <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search" hidden>
+                <textarea id="wbsub-find" class="text-input sg-find-input" rows="2" placeholder="Account number, ID_PAYMENT_FORM, NISS or supply - one per line or comma separated"></textarea>
+                <div class="sg-find-side">
+                  <button type="button" class="btn btn-pill sg-find-go" id="wbsub-find-btn">🔎 Search</button>
+                  <span class="sg-find-count" id="wbsub-find-count">Enter = search</span>
+                </div>
+              </div>
+              <div class="sg-find-pane" data-pane="all">
+                <p class="sg-find-desc">Every live subsidized water whose sanitary on the same account and supply is not subsidized.</p>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="wbsub-detect-btn">⚡ Detect all</button></div>
+              </div>
+            </div>
+            <div class="key-panel-row" style="gap:10px;align-items:center;margin-top:8px;">
+              <label class="field-label" for="wbsub-period" style="margin:0;">Billing period (bills checked)</label>
+              <select id="wbsub-period" class="text-input text-input-sm"><option value="">Current</option></select>
+            </div>
+            <div class="hint-text" id="wbsub-meta">Scanning on open…</div>
+            <div id="wbsub-kpis"></div>
+            <div class="key-panel-row" style="gap:10px;flex-wrap:wrap;align-items:center;">
+              <textarea id="wbsub-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: account / NISS / customer / contract … or paste many" style="width:300px;"></textarea>
+              <span class="hint-text" id="wbsub-search-count"></span>
+              <button type="button" class="btn btn-pill-sm" id="wbsub-clear" hidden>✕ Clear filters</button>
+              <span class="hint-text" id="wbsub-shown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:12px;">
+              <table class="data-grid" id="wbsub-table">
+                <thead><tr><th><input type="checkbox" id="wbsub-check-all" title="Select all shown" /></th><th>Account</th><th>Customer</th>
+                  <th>Water (subsidized)</th><th>Water from</th><th>Sanitary contract</th><th>Sanitary from</th><th>Why not subsidized</th><th>Billed in the period</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div><!-- /subsidy -->
+        <!-- RJ 2026-12-06: "can you check the other way around, water is not subsidized but sanitary is" -> "disregard sanitary zero
+             tariff" (the tariff W-SAN02). wbsubrev.js - app/core/sanitary_subsidy_reverse.py -->
+        <div class="da-subpage" data-sst-sub="subsidyrev">
+          <div class="biss-info-banner">
+            ℹ️ The other way around: each live sanitary (Active / Pending termination / Suspended) with the water it is billed with - the water
+            contract on the sanitary's <code>BILLTRIGGER_SECSUPPLY</code>, same account. <strong>Water not subsidized</strong> = RSC not on EXCTARIF01 / 02
+            and tariff not <strong>W-D2</strong>. The <strong>sanitary is subsidized</strong> when any of: <strong>RSC</strong> 110 "… Subsidized" (EXCTARIF01) ·
+            contract <strong>tariff</strong> W-SAN03 Sanitary Charges Subsidy · its bill of the billing period was <strong>charged on W-SAN03</strong>
+            (GCCOM_BILLING_CONCEPT.ID_FARE of the SANITARY concept) on the whole bill or part of it. Sanitary on tariff <strong>W-SAN02</strong> Sanitary Zero
+            tariff is left out. Water tariffs W-Z1 (RSC 309), W-P1 Royal Palace and W-C3 (RSC 362) are shown with their own pill.
+          </div>
+          <div class="card">
+            <div class="card-header"><h2>Water not subsidized, sanitary subsidized</h2>
+              <div class="card-header-actions">
+                <button type="button" class="btn btn-pill-sm" id="wbsr-copy-btn" disabled title="Copy the account numbers shown (one per line)">📋 Copy accounts</button>
+                <button type="button" class="btn btn-pill-sm" id="wbsr-export-btn" disabled>⬇ Export CSV</button>
+              </div>
+            </div>
+            <div class="sg-find" data-sg-find="wbsr">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search">🔎 Search</button>
+                <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search" hidden>
+                <textarea id="wbsr-find" class="text-input sg-find-input" rows="2" placeholder="Account number, ID_PAYMENT_FORM, NISS or supply - one per line or comma separated"></textarea>
+                <div class="sg-find-side">
+                  <button type="button" class="btn btn-pill sg-find-go" id="wbsr-find-btn">🔎 Search</button>
+                  <span class="sg-find-count" id="wbsr-find-count">Enter = search</span>
+                </div>
+              </div>
+              <div class="sg-find-pane" data-pane="all">
+                <p class="sg-find-desc">Every live non-subsidized water whose sanitary on the same account and supply is subsidized.</p>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="wbsr-detect-btn">⚡ Detect all</button></div>
+              </div>
+            </div>
+            <div class="key-panel-row" style="gap:10px;align-items:center;margin-top:8px;">
+              <label class="field-label" for="wbsr-period" style="margin:0;">Billing period (bills checked)</label>
+              <select id="wbsr-period" class="text-input text-input-sm"><option value="">Current</option></select>
+            </div>
+            <div class="hint-text" id="wbsr-meta">Scanning on open…</div>
+            <div id="wbsr-kpis"></div>
+            <div class="key-panel-row" style="gap:10px;flex-wrap:wrap;align-items:center;">
+              <textarea id="wbsr-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: account / NISS / customer / contract … or paste many" style="width:300px;"></textarea>
+              <span class="hint-text" id="wbsr-search-count"></span>
+              <button type="button" class="btn btn-pill-sm" id="wbsr-clear" hidden>✕ Clear filters</button>
+              <span class="hint-text" id="wbsr-shown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:12px;">
+              <table class="data-grid" id="wbsr-table">
+                <thead><tr><th><input type="checkbox" id="wbsr-check-all" title="Select all shown" /></th><th>Account</th><th>Customer</th>
+                  <th>Water (not subsidized)</th><th>Water from</th><th>Sanitary contract</th><th>Sanitary from</th><th>Why subsidized</th><th>Billed in the period</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div><!-- /subsidyrev -->
+        <!-- RJ 2026-12-06: moved from Wrong Bills Case 1 ("1,2" - into the Sanitary menu; Overview card stays Critical) -->
+        <div class="da-subpage" data-sst-sub="highsan">
+        <details class="hx-info">
+          <summary>ℹ️ About this case</summary>
+          <div class="hx-info-body">
+            <p><strong>What it finds.</strong> Bills with ID_BILLING_PERIOD &gt; 10000000228 that carry a <code>SANITARY</code> billing concept, are not Rebilled (ESTFAC0042) or Cancelled (ESTFAC0007), and whose TOTAL_AMOUNT is above 14,158. BASE = TOTAL_AMOUNT / 0.155. NISS comes from the account's Water contracted service.</p>
+            <p><strong>Compared with the Water bill.</strong> A bill is only listed when its amount is <strong>greater than the Water bill</strong> of the same payment form (GCCOM_BILL.ID_PAYMENT_FORM) with the same billing period and billing date, on a Water (19) contracted service, not a credit note and not Cancelled / Rebilled. Several Water bills are summed. No Water bill = not listed.</p>
+            <p><strong>E-mail alert.</strong> While ScriptGen is running, it checks every day from the configured hour (default 7:00) and retries every few minutes until that day's e-mail has been sent. The e-mail goes only when cases are found, with the list attached as CSV. SMTP settings are in <em>Settings › Email alerts</em>.</p>
+          </div>
+        </details>
+
+        <div class="hx-commandbar">
+          <button type="button" class="btn btn-primary" id="usan-detect-btn">🔍 Scan</button>
+          <div class="hx-summary">
+            <span id="usan-summary">Click Scan to find unusual high Sanitary bills.</span>
+            <span id="usan-filtered-count" class="hx-filtered"></span>
+          </div>
+          <button type="button" class="btn btn-pill" id="usan-export-btn" disabled>⬇ Export CSV</button>
+        </div>
+
+        <div class="hx-dashboard" id="usan-dash" hidden></div>
+
+        <div class="card hx-card">
+          <details class="hx-filters" id="usan-filters" open hidden>
+            <summary>
+              <span>⚙️ Filters</span>
+              <button type="button" class="btn btn-pill-sm" id="usan-filter-clear-btn">✕ Clear</button>
+            </summary>
+            <div class="hx-filter-grid">
+              <label class="hx-field hx-field-wide">
+                <span>Search</span>
+                <input id="usan-filter-search" class="text-input text-input-sm" placeholder="Account, NISS, bill id, bill number…" />
+              </label>
+              <label class="hx-field">
+                <span>Billing period</span>
+                <select id="usan-filter-bp" class="text-input text-input-sm"><option value="">All</option></select>
+              </label>
+              <label class="hx-field">
+                <span>Bill status</span>
+                <select id="usan-filter-status" class="text-input text-input-sm"><option value="">All</option></select>
+              </label>
+            </div>
+          </details>
+
+          <div class="grid-wrap hx-grid">
+            <table class="data-grid" id="usan-table">
+              <thead><tr></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- RJ 2026-10-09: automatic rebilling, same criteria as DOUBLE ITB -->
+        <div class="card">
+          <div class="card-header"><h2>Generate Rebilling Script</h2></div>
+          <p class="hint-text">For every <strong>checked</strong> Sanitary bill, one <code>GCCOM_REBILLING_ACTIVITY</code> is inserted holding <strong>both bills</strong>: the Sanitary bill and the account's Water bill(s) for the same billing period / billing date (one <code>GCCOM_REB_ACTIVITY_INFORMATION</code> row each). Same criteria as DOUBLE ITB: <strong>In process</strong> (<code>ESTREF0002</code>), <strong>Massive substitutive</strong> (<code>TIPREF0005</code>), reason <code>REBRES003</code>, DESCRIPTION <code>'WRONG-SANITARY HIGH BILL'</code>; the bills go to <strong>Disputed</strong> (<code>ESTFAC0010</code>). With "Process by batch" the bill notes go in <code>EREALB0005</code>. The state is re-read right before generating; bills already in an open rebilling activity are skipped. The script ends with a commented monitoring query (open activities with this description, status in English).</p>
+          <div class="hint-text" id="usan-selection-hint">Every detected bill starts checked - untick any you don't want to rebill.</div>
+          <div class="key-panel-row" style="margin:10px 0;flex-wrap:wrap;">
+            <label class="field-label">User</label>
+            <input id="usan-user" class="text-input text-input-sm" value="RMA" style="width:90px;" />
+            <label class="field-label">Program</label>
+            <input id="usan-program" class="text-input text-input-sm" value="WRONG_SANITARY_HIGH" style="width:170px;" />
+            <label class="field-label" title="GCCOM_REBILLING_ACTIVITY.CREATION_USER">Creation user</label>
+            <input id="usan-creation-user" class="text-input text-input-sm" value="10000008456" style="width:120px;" />
+            <label class="hint-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="usan-batch" checked /> Process rebilling by batch</label>
+            <label class="hint-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="usan-clean" /> Clean script (no comments)</label>
+            <button type="button" class="btn btn-primary" id="usan-generate-btn" disabled>📝 Generate Rebilling Script</button>
+          </div>
+          <div class="hint-text" id="usan-gen-summary"></div>
+          <div class="card-header-actions" style="margin-bottom:6px;">
+            <button type="button" class="btn btn-pill" id="usan-copy-btn">📋 Copy</button>
+            <button type="button" class="btn btn-pill" id="usan-download-btn">⬇ Download .sql</button>
+          </div>
+          <pre class="script-output" id="usan-output">No rebilling script generated yet — Scan, check the bills, then Generate.</pre>
+          <details class="hx-hint" id="usan-rollback-wrap" hidden style="margin-top:10px;">
+            <summary>↩ Rollback script (undo of the rebilling above)</summary>
+            <div class="card-header-actions" style="margin:6px 0;">
+              <button type="button" class="btn btn-pill" data-rb-copy="#usan-rollback">📋 Copy rollback</button>
+              <button type="button" class="btn btn-pill" data-rb-download="#usan-rollback" data-rb-name="wrong_sanitary_high_rebilling_ROLLBACK.sql">⬇ Download rollback</button>
+            </div>
+            <pre class="script-output" id="usan-rollback"></pre>
+          </details>
+        </div>
+
+        <div class="card hx-card usan-alert-card">
+          <div class="usan-alert-head">
+            <h3>📧 Daily e-mail alert</h3>
+            <div class="usan-alert-actions">
+              <button type="button" class="btn btn-pill" id="usan-alert-refresh-btn">↻ Status</button>
+              <button type="button" class="btn btn-primary" id="usan-send-now-btn">📨 Check &amp; send e-mail now</button>
+              <button type="button" class="btn btn-pill" id="digest-send-now-btn" title="Counts every menu (Overview cards) and e-mails the areas that have cases">📬 Send daily digest now</button>
+              <a class="btn btn-pill" href="/api/alerts/digest/preview" target="_blank" rel="noopener" title="See the digest layout with sample numbers - nothing is sent">👁 Preview digest</a>
+            </div>
+          </div>
+          <p class="hint-text" id="usan-alert-summary">Loading alert status…</p>
+          <p class="hint-text">📬 <strong>Daily digest</strong> (new): at the same hour, one e-mail lists every menu that has cases (Overview counts, incl. open ScriptGen rebillings). Nothing open = no e-mail. <span id="digest-last"></span></p>
+          <div class="grid-wrap">
+            <table class="data-grid" id="usan-alert-log">
+              <thead><tr><th>Attempted</th><th>Status</th><th>Rows</th><th>Detail</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        </div><!-- /highsan (was Wrong Bill case1) -->
+
+        <!-- RJ 2026-12-06: moved from Wrong Bills Case 3 (Overview card stays Critical) -->
+        <div class="da-subpage" data-sst-sub="san0">
+          <details class="hx-info">
+            <summary>ℹ️ About this case</summary>
+            <div class="hx-info-body">
+              <p><strong>What it finds.</strong> Sanitary (190) bills whose tariff is <strong>not</strong> 10000000021 (Sanitary Zero tariff) or 10000000022 (Sanitary Charges Subsidy) — checked on the billing service <strong>and</strong> on the SANITARY billing concept (the tariff actually billed) — but whose <code>SANITARY</code> concept amount is <strong>0 or missing</strong>, while the same account's Water (19) bill for the same billing period and billing date has <code>CONCSMO003</code> Water consumption <strong>&gt; 0</strong>.</p>
+              <p>Credit notes and Cancelled / Rebilled bills are ignored on both sides. <strong>Scope:</strong> pick one or more billing periods and/or a bill <strong>creation date</strong> range (GCCOM_BILL.CREATE_DATE). Both together = bills matching both. Nothing picked = the current billing period.</p>
+            </div>
+          </details>
+
+          <div class="wbsz-scope">
+            <div class="hx-field">
+              <span>Billing periods <span class="hint-text">(tick one or more, max 12)</span>
+                <button type="button" class="btn btn-pill-sm" id="wbsz-period-none-btn" title="Untick all periods">✕ None</button>
+              </span>
+              <div id="wbsz-period" class="wbsz-period-list"><span class="hint-text">Loading periods…</span></div>
+            </div>
+            <div class="hx-field">
+              <span>Bill creation date <span class="hint-text">(optional, max 92 days)</span></span>
+              <div class="wbsz-dates">
+                <input type="date" id="wbsz-date-from" class="text-input text-input-sm" />
+                <span class="hint-text">to</span>
+                <input type="date" id="wbsz-date-to" class="text-input text-input-sm" />
+                <button type="button" class="btn btn-pill-sm" id="wbsz-dates-clear-btn" title="Clear the creation dates">✕</button>
+              </div>
+              <span class="hint-text" id="wbsz-scope-hint"></span>
+            </div>
+          </div>
+
+          <div class="hx-commandbar">
+            <button type="button" class="btn btn-primary" id="wbsz-detect-btn">🔍 Scan</button>
+            <div class="hx-summary">
+              <span id="wbsz-summary">Click Scan to find sanitary bills not charged while water was consumed.</span>
+              <span id="wbsz-filtered-count" class="hx-filtered"></span>
+            </div>
+            <button type="button" class="btn btn-pill" id="wbsz-copy-acct-btn" disabled title="Copy the account of every row shown (one per line)">📋 Copy accounts</button>
+            <button type="button" class="btn btn-pill" id="wbsz-export-btn" disabled>⬇ Export CSV</button>
+          </div>
+
+          <div class="hx-dashboard" id="wbsz-dash" hidden></div>
+
+          <div class="card hx-card">
+            <details class="hx-filters" id="wbsz-filters" open hidden>
+              <summary>
+                <span>⚙️ Filters</span>
+                <button type="button" class="btn btn-pill-sm" id="wbsz-filter-clear-btn">✕ Clear</button>
+              </summary>
+              <div class="hx-filter-grid">
+                <label class="hx-field hx-field-wide">
+                  <span>Search</span>
+                  <input id="wbsz-filter-search" class="text-input text-input-sm" placeholder="Account, NISS, bill id, bill number, billing service…" />
+                </label>
+                <label class="hx-field">
+                  <span>Bill status</span>
+                  <select id="wbsz-filter-status" class="text-input text-input-sm"><option value="">All</option></select>
+                </label>
+                <label class="hx-field">
+                  <span>Billing date</span>
+                  <select id="wbsz-filter-bdate" class="text-input text-input-sm"><option value="">All</option></select>
+                </label>
+                <div class="hx-field">
+                  <span>Sanitary concept</span>
+                  <div class="hx-seg" id="wbsz-filter-concept">
+                    <button type="button" data-value="" class="is-active">All</button>
+                    <button type="button" data-value="zero">Present, 0</button>
+                    <button type="button" data-value="missing">Missing</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <div class="grid-wrap hx-grid">
+              <table class="data-grid" id="wbsz-table">
+                <thead><tr></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div><!-- /san0 (was Wrong Bill case3) -->
+
       </section>
 
       <!-- ===== Reprocess EFTS (RJ 2026-11-23) - efts.js - admin only =====
@@ -4672,6 +5022,9 @@
   <script src="/appwatch.js"></script><!-- RJ 2026-12-03 tunnel / DB down alert + new-version banner -->
   <script src="/sg-std.js"></script><!-- RJ 2026-11-19 page standard kit (docs/UI_STANDARD.md) -->
   <script src="/tnbdashboard.js"></script><!-- RJ 2026-11-25 TNB Dashboard -->
+  <script src="/wbsubsidy.js"></script><!-- RJ 2026-12-06 Sanitary tab: subsidized water, sanitary not subsidized (critical) -->
+  <script src="/wbsubrev.js"></script><!-- RJ 2026-12-06 Sanitary tab: water not subsidized, sanitary subsidized (critical) -->
+  <script src="/dunning.js"></script><!-- RJ 2026-12-06 Dunning -->
   <script src="/rbmoffline.js"></script><!-- RJ 2026-11-26 Rebilling Monitor tab 3 - offline task error -->
   <script src="/rbmlacksdata.js"></script>
   <script src="/hiercoupled.js"></script><!-- RJ 2026-12-01 Hierarchy Analysis tab 2 - Distribution on Main coupled --><!-- RJ 2026-11-26 Rebilling Monitor tab 4 - LACKS DATA bill date -->
@@ -4683,5 +5036,7 @@
   <script src="/docs-queries.js"></script>
   <script src="/docs.js"></script>
   <script src="/queryhints.js"></script>
+  <script src="/sg-motion.js"></script><!-- RJ 2026-12-06 animated KPIs (count-up, rise-in) -->
+  <script src="/scriptimpact.js"></script><!-- RJ 2026-12-06 expected rows on every generated script -->
 </body>
 </html>

@@ -1,0 +1,40 @@
+/* =====================================================================
+   ScriptGen - share cards (replace the semicircle gauges) + KPI motion (RJ 2026-12-06: "what can be replacement for
+   this guage, it looks corny ... also i want the dashboards kpi to be animated"). Loaded after sg-theme.css.
+   Share card = label, big %, a thin bar filled to the share (bullet-chart style, Stephen Few's gauge replacement),
+   "37 of 38" + what is left. Same hxGaugesHtml() call everywhere, so every page that had gauges gets it.
+   ===================================================================== */
+.page .hx-gauge.hx-share {
+  display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 8px;
+  padding: 16px 18px 14px; min-height: 0;
+}
+.page .hx-share-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.page .hx-share-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--text-secondary, #64748b); }
+.page .hx-share-count { font-size: 12px; color: var(--text-muted, #94a3b8); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.page .hx-share-value { font-size: 30px; font-weight: 800; letter-spacing: -.02em; line-height: 1.05;
+  color: var(--text-primary, #0f172a); font-variant-numeric: tabular-nums; }
+.page .hx-share-value small { font-size: 15px; font-weight: 700; margin-left: 2px; color: var(--text-muted, #94a3b8); }
+.page .hx-share-bar { position: relative; height: 8px; border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--c2, #6366f1) 12%, var(--card-border, #e2e8f0)); }
+.page .hx-share-bar > span { position: absolute; inset: 0 auto 0 0; width: var(--p, 0%); border-radius: inherit;
+  background: linear-gradient(90deg, var(--c1, #6366f1), var(--c2, #06b6d4));
+  transform-origin: left center; animation: sgGrowX .9s cubic-bezier(.2, .8, .2, 1) both; }
+.page .hx-share-foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted, #94a3b8); }
+.page .hx-share-foot b { color: var(--text-secondary, #475569); font-weight: 700; }
+.page .hx-share.is-full .hx-share-foot .hx-share-left { color: var(--c2); font-weight: 700; }
+
+/* KPI rows: first render rises in, staggered (sg-motion.js adds .sg-enter) */
+.sg-enter { animation: sgRise .5s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--sg-i, 0) * 55ms); }
+.page .sg-kpi-value, .page .kpi-value, .page .hx-tile-value, .page .rbo-kpi-value { font-variant-numeric: tabular-nums; }
+
+/* bars grow when they render */
+.page .hx-split-bar > span, .page .dun-hbar-fill, .page .rbo-kpi-meter > *, .page .bst-bar-fill {
+  transform-origin: left center; animation: sgGrowX .8s cubic-bezier(.2, .8, .2, 1) both; }
+.page .dun-chart .dun-bar { transform-box: fill-box; transform-origin: center bottom;
+  animation: sgGrowY .7s cubic-bezier(.2, .8, .2, 1) both; }
+
+@keyframes sgGrowX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes sgGrowY { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes sgRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+/* no prefers-reduced-motion opt-out: RJ's PC has Windows animations off and he asked for animated KPIs */
