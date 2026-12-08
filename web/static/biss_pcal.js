@@ -50,7 +50,8 @@
       (!S.issue || r.main_issue === S.issue) &&
       (!S.kpi || KPI_FILTERS[S.kpi](r)) &&
       (!seg || r.segment === seg) &&
-      (!chk || num(r[chk]) > 0));
+      (!chk || num(r[chk]) > 0) &&
+      (!window.bissFixMatch || window.bissFixMatch(r.reference)));   // RJ 2026-12-08 fix billing filter (app.js bissFix)
     S.page = 0;
     renderKpis();
     renderIssues();
@@ -201,5 +202,5 @@
     renderTable();
   }
   bind();
-  window.bissCase5 = { scan, state: S };
+  window.bissCase5 = { scan, state: S, applyFilters };
 })();

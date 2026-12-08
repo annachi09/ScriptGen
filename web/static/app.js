@@ -670,13 +670,13 @@ const OVERVIEW_CARDS = [
     // RJ 2026-12-06: "SUBSIDIZED Water but Sanitary is not subsidized ... it should be in critical dashboard but in Sanitary
     // menu" - Critical Overview card, opens the Sanitary menu's tab. Headline = accounts.
     key: "sanitarystatus_subsidy", icon: "🚨", label: "Sanitary · Subsidized water, sanitary not subsidized", color: "#ef4444",
-    desc: "CRITICAL: water subsidized (RSC / W-D2) while its sanitary is RSC 100 / W-SAN01 or was billed on W-SAN01 this period.",
+    desc: "CRITICAL: water tariff W-D2 while its sanitary tariff is not W-SAN02 / W-SAN03 (RJ 2026-12-08 tariff rule).",
     page: "sanitarystatus", subAttr: "data-sst-sub", subValue: "subsidy", group: "Critical", critical: true,
   },
   {
     // RJ 2026-12-06: "can you check the other way around, water is not subsidized but sanitary is" (W-SAN02 zero tariff ignored).
     key: "sanitarystatus_subsidyrev", icon: "🚨", label: "Sanitary · Water not subsidized, sanitary subsidized", color: "#ef4444",
-    desc: "CRITICAL: water not subsidized while its sanitary is RSC 110 / W-SAN03 or was billed on W-SAN03 this period.",
+    desc: "CRITICAL: sanitary tariff W-SAN02 / W-SAN03 while its water tariff is not W-D2 (RJ 2026-12-08 tariff rule).",
     page: "sanitarystatus", subAttr: "data-sst-sub", subValue: "subsidyrev", group: "Critical", critical: true,
   },
   {
@@ -1578,6 +1578,8 @@ function renderHistory(entries) {
 
 // RJ 2026-10-09: readable names for every script kind (app/db/script_history.py)
 const HISTORY_KIND_LABELS = {
+  bulk_temp_termination: "Bulk Checker - temp termination",   // RJ 2026-12-08
+  bulk_temp_termination_revert: "Bulk Checker - revert temp termination",
   update: "Workspace Update", rollback: "Rollback", date_anomaly_correction: "DIFF DATES",
   bill_issuance_correction: "Bill Issuance", incorrect_billing_period_correction: "Incorrect Billing Period",
   wrong_stuck_hierarchy_correction: "Wrong Stuck in Hierarchy", double_itb_fix: "DOUBLE ITB",
@@ -4995,6 +4997,63 @@ function bissRowKpi(key, row) {
   return (BISS_ROW_KPI_ORDER[key] || []).find((k) => BISS_KPI_PRED[key][k] && BISS_KPI_PRED[key][k](row)) || null;
 }
 
+// RJ 2026-12-08: "for the Bill Issuance, in all cases, add a check box to include customer in fix billing / all or not
+// fix billing or fix billing. to determine, use ewa_gccom_fix_billing, ind_active = 1 and end_billing period is null".
+// One "Fix billing" selector next to every case's search (cases 1-5, kept in sync): All / Fix billing only / Not in fix
+// billing. Accounts = GET /api/fix-billing/active-accounts (OUC_ADMIN.EWA_GCCOM_FIXED_BILLING, IND_ACTIVE = 1 AND
+// TO_ID_BILLING_PERIOD IS NULL), matched on the row's account reference.
+const bissFix = { mode: "all", set: null, loading: null, count: 0, at: "" };
+function bissFixMatch(ref) {
+  if (bissFix.mode === "all" || !bissFix.set) return true;
+  const inFb = bissFix.set.has(String(ref ?? "").trim());
+  return bissFix.mode === "only" ? inFb : !inFb;
+}
+window.bissFixMatch = bissFixMatch;
+function bissFixApply(rows, indices) { return bissFix.mode === "all" ? indices : indices.filter((i) => bissFixMatch(rows[i]?.reference)); }
+async function bissFixLoad(fresh = false) {
+  if (bissFix.set && !fresh) return;
+  if (!bissFix.loading) {
+    bissFix.loading = api(`/api/fix-billing/active-accounts${fresh ? "?fresh=1" : ""}`, { quiet: true })
+      .then((d) => { bissFix.set = new Set(d.references || []); bissFix.count = d.count || 0; bissFix.at = d.loaded_at || ""; })
+      .catch((err) => { showToast(`Fix billing list: ${err.message}`, true); })
+      .finally(() => { bissFix.loading = null; bissFixSyncUi(); });
+  }
+  await bissFix.loading;
+}
+const BISS_FIX_SEARCH_IDS = ["billiss-search", "biss2-search", "biss3-search", "biss4-search", "bis5-search"];
+function bissFixSyncUi() {
+  document.querySelectorAll(".biss-fix-sel").forEach((sel) => {
+    sel.value = bissFix.mode;
+    sel.title = bissFix.set ? `${bissFix.count.toLocaleString()} accounts in fix billing (IND_ACTIVE = 1, no end period) - loaded ${bissFix.at}`
+      : "Fix billing list not loaded yet";
+  });
+}
+function bissFixRerender() {
+  try { billissRenderTable(); } catch (_) { /* case not loaded */ }
+  try { biss2RenderTable(); } catch (_) { }
+  try { biss3RenderTable(); } catch (_) { }
+  try { biss4RenderTable(biss4LastData); } catch (_) { }
+  try { window.bissCase5?.applyFilters?.(); } catch (_) { }
+}
+(function bissFixInstall() {
+  BISS_FIX_SEARCH_IDS.forEach((id) => {
+    const inp = document.getElementById(id); if (!inp || inp.parentElement.querySelector(".biss-fix-sel")) return;
+    const wrap = document.createElement("label");
+    wrap.className = "biss-fix-wrap";
+    wrap.innerHTML = `<span>Fix billing</span><select class="text-input text-input-sm biss-fix-sel">` +
+      `<option value="all">All customers</option><option value="only">Fix billing only</option><option value="exclude">Not in fix billing</option></select>`;
+    inp.after(wrap);
+    wrap.querySelector("select").addEventListener("change", async (e) => {
+      bissFix.mode = e.target.value; bissFixSyncUi();
+      if (bissFix.mode !== "all") await bissFixLoad();
+      bissFixRerender();
+    });
+  });
+  bissFixSyncUi();
+  // load the list when the Bill Issuance page is opened, so the selector tooltip shows the count
+  document.querySelector('.nav-item[data-page="billissuance"]')?.addEventListener("click", () => bissFixLoad());
+})();
+
 function bissKpiApply(key, rows, indices) {
   const pred = bissKpi[key] && BISS_KPI_PRED[key][bissKpi[key]];
   return pred ? indices.filter((i) => pred(rows[i])) : indices;
@@ -5047,6 +5106,7 @@ function billissVisibleIndices(ignoreFilters = false) {
     if (pattern) indices = indices.filter((i) => billissRows[i].pattern === pattern);
     const term = ($("#billiss-search")?.value || "").trim().toLowerCase();
     if (term) indices = indices.filter((i) => String(billissRows[i].reference ?? "").toLowerCase().includes(term));
+    indices = bissFixApply(billissRows, indices);   // RJ 2026-12-08 fix billing filter
     indices = bissKpiApply("billiss", billissRows, indices);
   }
   if (billissSortKey) {
@@ -5387,6 +5447,7 @@ function biss2VisibleIndices(ignoreFilters = false) {
     const missingSvc = $("#biss2-missing-service")?.value || "";
     if (missingSvc) indices = indices.filter((i) => (biss2Accounts[i].missing_services || []).includes(missingSvc));
     if (term) indices = indices.filter((i) => String(biss2Accounts[i].reference ?? "").toLowerCase().includes(term));
+    indices = bissFixApply(biss2Accounts, indices);   // RJ 2026-12-08 fix billing filter
     indices = bissKpiApply("biss2", biss2Accounts, indices);
   }
   if (biss2SortKey) {
@@ -5903,6 +5964,7 @@ function biss3VisibleIndices(ignoreFilters = false) {
   if (!ignoreFilters) {
     const term = ($("#biss3-search")?.value || "").trim().toLowerCase();
     if (term) indices = indices.filter((i) => String(biss3Rows[i].reference ?? "").toLowerCase().includes(term));
+    indices = bissFixApply(biss3Rows, indices);   // RJ 2026-12-08 fix billing filter
     indices = bissKpiApply("biss3", biss3Rows, indices);
   }
   if (biss3SortKey) {
@@ -6033,6 +6095,7 @@ function biss4VisibleIndices(ignoreFilters = false) {
   if (!ignoreFilters) {
     const term = ($("#biss4-search")?.value || "").trim().toLowerCase();
     if (term) indices = indices.filter((i) => String(biss4Accounts[i].reference ?? "").toLowerCase().includes(term));
+    indices = bissFixApply(biss4Accounts, indices);   // RJ 2026-12-08 fix billing filter
   }
   if (biss4SortKey) {
     indices.sort((a, b) => _hierCompareValues(biss4Accounts[a][biss4SortKey], biss4Accounts[b][biss4SortKey], biss4SortDir));
@@ -9436,6 +9499,7 @@ const bcState = {
   amountMin: "", amountMax: "",   // pending_amount range filter, applied client-side (RJ, 2026-09-13)
   billingPeriod: "",
   notes: {},                      // account_number -> {status, note, updated_by, updated_at_utc}
+  reviewed: {},                   // RJ 2026-12-08 bulk -> {by, at} for the searched billing period
   noteModalAccount: null,
 
   detailColumns: [], detailRows: [],
@@ -9697,6 +9761,7 @@ async function bcRunSearch(opts = {}) {
     $("#bc-results-card").hidden = false;
     bcRenderKpiRow(result);
     await bcLoadNotesForPeriod(billing_period);
+    await bcLoadTags(billing_period);   // RJ 2026-12-08 temp-termination tags + reviewed (internal db)
     bcRenderResultsTable();
     if (result.total_row_count != null || bcState.statusFilter === "all") {
       bcLoadTrendContext(billing_period);
@@ -9918,8 +9983,15 @@ function bcRowKpi(row) {
   return null;
 }
 
+// RJ 2026-12-08: "move the file number next to group bills, then next to it will be the total services missing services
+// total accounts and so on, then move the rest" - display order; columns not listed keep their SQL order at the end.
+const BC_RESULTS_ORDER = ["NEXT_GROUP_DATE", "ACCOUNT_NUMBER", "IND_GROUP_BILLS", "file_number", "total_services", "missing_services",
+  "total_accounts", "accounts_with_file", "send_date", "total_reg", "total_amount", "pending_amount", "process_date", "num_account"]
+  .map((c) => c.toLowerCase());
 function bcVisibleColumnIdx() {
-  return bcState.columns.map((c, i) => i).filter((i) => !BC_RESULTS_HIDDEN_COLUMNS.has(bcState.columns[i]));
+  const rank = (c) => { const k = BC_RESULTS_ORDER.indexOf(String(c).toLowerCase()); return k === -1 ? 999 : k; };
+  return bcState.columns.map((c, i) => i).filter((i) => !BC_RESULTS_HIDDEN_COLUMNS.has(bcState.columns[i]))
+    .sort((a, b) => rank(bcState.columns[a]) - rank(bcState.columns[b]) || a - b);
 }
 
 function bcVisibleResultRows(ignoreFilters = false) {
@@ -9952,7 +10024,7 @@ function bcRenderResultsTable() {
   const thead = $("#bc-results-table thead tr");
   thead.innerHTML = visibleIdx.map((i) =>
     `<th class="stats-table-th-sortable" data-sort="${escapeHtml(bcState.columns[i])}">${escapeHtml(bcPrettifyLabel(bcState.columns[i]))}</th>`
-  ).join("") + `<th>Missing/Invoicing</th><th>Notes</th><th></th>`;
+  ).join("") + `<th title="Temp termination / revert tags and Reviewed (saved in ScriptGen's internal db)">Tags / Review</th><th>Missing/Invoicing</th><th>Notes</th><th></th>`;
   bcWireSortableHeaders("#bc-results-table", () => bcSortKey, (k) => { bcSortKey = k; }, () => bcSortDir, (d) => { bcSortDir = d; }, bcRenderResultsTable);
 
   const accountIdx = bcColIdx(bcState.columns, "ACCOUNT_NUMBER");
@@ -9969,6 +10041,13 @@ function bcRenderResultsTable() {
     // RJ 2026-10-07: row colour = colour of the KPI card it falls under.
     kpiRowTag(tr, bcRowKpi(row));
     tr.innerHTML = visibleIdx.map((i) => `<td>${escapeHtml(bcFormatCell(row[i]))}</td>`).join("");
+
+    const accNo = accountIdx !== -1 ? String(row[accountIdx]) : "";
+    const tagTd = document.createElement("td");
+    tagTd.innerHTML = bcTagCellHtml(accNo);
+    tagTd.addEventListener("click", (e) => { if (e.target.closest(".bc-rv-tick")) e.stopPropagation(); });
+    tagTd.querySelector("[data-bc-rv]")?.addEventListener("change", (e) => bcToggleReviewed(e.target.dataset.bcRv));
+    tr.appendChild(tagTd);
 
     const flagsTd = document.createElement("td");
     const flags = [];
@@ -10088,6 +10167,9 @@ async function bcOpenDetail(accountNumber) {
   $("#bc-detail-status").textContent = "Loading…";
   // RJ 2026-10-07: pop-out window, same as the reading detail.
   hxOpenModal("bc-detail-card");
+  if (!bcState.tagsLoadedFor || bcState.tagsLoadedFor !== String(billing_period)) {   // RJ 2026-12-08 tags / reviewed
+    await bcLoadTags(billing_period); bcState.tagsLoadedFor = String(billing_period);
+  }
   try {
     // Always fetch the full, unfiltered bill list - the done/pending/
     // missing summary cards and their click-to-filter behavior (RJ's
@@ -10343,7 +10425,7 @@ function bcReadingsCell(row) {
   // hierarchy checker") - reused via /api/hierarchy-analysis/reading-history + hierRenderReadingModal.
   const i = bcColIdx(bcState.detailColumns, "ID_SECTOR_SUPPLY");
   const ss = i !== -1 ? row[i] : null;
-  return `<td>${ss ? `<button type="button" class="btn btn-pill-sm bc-detail-reading-btn" data-sector-supply="${escapeHtml(ss)}" ` +
+  return `<td style="white-space:nowrap;">${bcTTBtn(row)}${ss ? `<button type="button" class="btn btn-pill-sm bc-detail-reading-btn" data-sector-supply="${escapeHtml(ss)}" ` +
     `data-billing-period="${escapeHtml(bcState.billingPeriod ?? "")}">📖 Readings</button>` : ""}</td>`;
 }
 
@@ -10384,7 +10466,7 @@ function bcBillCardHtml(row, rowIdx) {
         `<div class="bc-bill-f"><small>Invoice date</small>${escapeHtml(g("invoice_date") || g("creation_date") || "-")}</div>` +
         `<div class="bc-bill-f"><small>File</small>${file ? escapeHtml(file) : '<span class="bc-nofile">not in a file</span>'}</div>`) +
     `<div class="bc-bill-amt">${amt !== "" ? Number(amt).toLocaleString(undefined, { maximumFractionDigits: 3 }) : "-"}</div>` +
-    `<div>${ss ? `<button type="button" class="btn btn-pill-sm bc-detail-reading-btn" data-sector-supply="${escapeHtml(ss)}" ` +
+    `<div class="bc-bill-btns">${bcTTBtn(row)}${ss ? `<button type="button" class="btn btn-pill-sm bc-detail-reading-btn" data-sector-supply="${escapeHtml(ss)}" ` +
       `data-billing-period="${escapeHtml(bcState.billingPeriod ?? "")}">📖 Readings</button>` : ""}</div></div>`;
 }
 
@@ -10403,6 +10485,7 @@ function bcRenderBsLegend() {
 }
 
 function bcRenderDetailBody() {
+  bcTTRenderBar();
   const cols = bcState.detailColumns;
   const visibleIdx = bcVisibleDetailColumnIdx();
   const rows = bcVisibleDetailRows();
@@ -10462,6 +10545,184 @@ function bcRenderDetailBody() {
     return head + body;
   }).join("");
 }
+
+// RJ 2026-12-08: "for the bulk checker, in the detail of the not billed, i want to be able to tag it, (like a button to
+// press for each sector supply for temp termination,) then we generate a script to temp terminate them, from
+// gccom_contracted_service, change status from active 0002 to terminated 00004".
+// "⏸ Temp terminate" on every No-bill row whose contracted service is Active; tags are kept while the page is open (across
+// bulks) until Clear. Generate -> POST /api/bulk-checker/temp-terminate/generate (re-checks live, only still-Active go in).
+const bcTT = new Map();   // ID_CONTRACTED_SERVICE -> { cs, niss, ss, account, bulk }
+// RJ 2026-12-08 "add also a revert of course": Terminated (ESTSC00004) rows get "↩ Revert" - tagged separately; the
+// server only reverts services this tool terminated (UPDATE_PROGRAM = BULK_TEMP_TERM), the rest are listed as skipped.
+const bcTR = new Map();
+function bcTREligible(row) { const t = bcTTInfo(row); return t.status === "ESTSC00004" && !!t.cs; }
+function bcTTInfo(row) {
+  const g = (n) => { const i = bcColIdx(bcState.detailColumns, n); return i === -1 ? "" : bcFormatCell(row[i]); };
+  return { cs: g("ID_CONTRACTED_SERVICE"), niss: g("niss"), ss: g("ID_SECTOR_SUPPLY"), account: g("SUB_ACCOUNT"),
+    bulk: g("BULK_ACCOUNT") || String(bcState.detailAccount || ""), status: g("CONTRACT_STATUS_CODE"), bill: g("id_bill") };
+}
+function bcTTEligible(row) { const t = bcTTInfo(row); return !t.bill && t.status === "ESTSC00002" && !!t.cs; }
+function bcTTBtn(row) {
+  if (bcTREligible(row)) {
+    const t = bcTTInfo(row), on = bcTR.has(t.cs);
+    return `<button type="button" class="btn btn-pill-sm bc-tt-btn bc-tr-btn${on ? " is-on" : ""}" data-bc-tr="${escapeHtml(t.cs)}" ` +
+      `title="${on ? "Tagged to revert - click to untag" : "Tag to revert the temp termination (Terminated -> Active)"}">${on ? "✓ Revert tagged" : "↩ Revert"}</button> `;
+  }
+  if (!bcTTEligible(row) && !bcTT.has(bcTTInfo(row).cs)) return "";
+  const t = bcTTInfo(row), on = bcTT.has(t.cs);
+  const auto = on && bcTT.get(t.cs)?.auto_from;
+  return `<button type="button" class="btn btn-pill-sm bc-tt-btn${on ? " is-on" : ""}" data-bc-tt="${escapeHtml(t.cs)}" ` +
+    `title="${on ? "Tagged for temp termination - click to untag" : "Tag this sector supply's service for temp termination (Active -> Terminated)"}">` +
+    `${on ? (auto ? "✓ Tagged (with water)" : "✓ Tagged") : "⏸ Temp terminate"}</button> `;
+}
+function bcTTEnsureUi() {
+  if ($("#bc-tt-bar")) return;
+  const bar = document.createElement("div");
+  bar.id = "bc-tt-bar"; bar.className = "bc-tt-bar";
+  document.querySelector("#bc-detail-modal .hx-modal-body").before(bar);
+  const panel = document.createElement("div");
+  panel.id = "bc-tt-panel"; panel.className = "bc-tt-panel"; panel.hidden = true;
+  panel.innerHTML = `<div class="bc-tt-panel-head"><b>Temp termination script</b><span class="hint-text" id="bc-tt-meta"></span>` +
+    `<span class="bc-tb-sp"></span><button type="button" class="btn btn-pill-sm" id="bc-tt-clip">📋 Copy</button>` +
+    `<button type="button" class="btn btn-pill-sm" id="bc-tt-dl">⬇ .sql</button>` +
+    `<button type="button" class="hx-icon-btn" id="bc-tt-close" title="Hide">✕</button></div>` +
+    `<pre class="script-output" id="bc-tt-output"></pre>` +
+    `<details><summary>Rollback</summary><pre class="script-output" id="bc-tt-rollback"></pre></details>`;
+  document.querySelector("#bc-detail-modal .hx-modal-body").after(panel);
+  $("#bc-tt-close").addEventListener("click", () => { panel.hidden = true; });
+  $("#bc-tt-clip").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("#bc-tt-output").textContent); showToast("Script copied."); } catch (_) { showToast("Could not copy.", true); }
+  });
+  $("#bc-tt-dl").addEventListener("click", () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([$("#bc-tt-output").textContent], { type: "text/plain" }));
+    a.download = `bulk_temp_termination_${new Date().toISOString().slice(0, 10)}.sql`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+  bar.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-bc-tt-act]"); if (!b) return;
+    const act = b.dataset.bcTtAct;
+    if (act === "all") { const add = bcVisibleDetailRows().filter(bcTTEligible).map(bcTTInfo); add.forEach((t) => bcTT.set(t.cs, t)); bcTagsPut("terminate", add, []); }
+    if (act === "clear" && confirmClear("temp termination")) { bcTT.clear(); bcTagsPut("terminate", [], [], true); }
+    if (act === "rall") { const add = bcVisibleDetailRows().filter(bcTREligible).map(bcTTInfo); add.forEach((t) => bcTR.set(t.cs, t)); bcTagsPut("revert", add, []); }
+    if (act === "rclear" && confirmClear("revert")) { bcTR.clear(); bcTagsPut("revert", [], [], true); }
+    if (act === "review") { bcToggleReviewed(); return; }
+    if (act === "gen") { bcTTGenerate("terminate"); return; }
+    if (act === "rgen") { bcTTGenerate("revert"); return; }
+    bcRenderDetailBody();
+  });
+}
+function bcTTRenderBar() {
+  bcTTEnsureUi();
+  const eligible = bcState.detailRows.filter(bcTTEligible).length;
+  const here = [...bcTT.values()].filter((t) => String(t.bulk) === String(bcState.detailAccount)).length;
+  const bar = $("#bc-tt-bar");
+  const rElig = bcState.detailRows.filter(bcTREligible).length;
+  bar.hidden = !eligible && !bcTT.size && !rElig && !bcTR.size;
+  const rv = (bcState.reviewed || {})[String(bcState.detailAccount)];
+  bar.hidden = false;
+  bcRvHeadRender(rv);
+  bar.innerHTML = `<span class="bc-tt-l">⏸ Temp termination</span>` +
+    `<span>${fmt0(eligible)} not-billed Active service(s) here · <b>${fmt0(bcTT.size)}</b> tagged` +
+    `${bcTT.size !== here ? ` (${fmt0(here)} in this bulk)` : ""}</span>` +
+    `<button type="button" class="btn btn-pill-sm" data-bc-tt-act="all" ${eligible ? "" : "disabled"} title="Tag every eligible row the current filters show">Tag all shown</button>` +
+    `<button type="button" class="btn btn-pill-sm" data-bc-tt-act="clear" ${bcTT.size ? "" : "disabled"}>Clear tags</button>` +
+    `<button type="button" class="btn btn-pill-sm btn-primary" data-bc-tt-act="gen" ${bcTT.size ? "" : "disabled"}>⚙ Generate script (${fmt0(bcTT.size)})</button>` +
+    ((rElig || bcTR.size) ? `<span class="bc-tt-break"></span><span class="bc-tt-l bc-tr-l">↩ Revert</span>` +
+      `<span>${fmt0(rElig)} Terminated service(s) here · <b>${fmt0(bcTR.size)}</b> tagged</span>` +
+      `<button type="button" class="btn btn-pill-sm" data-bc-tt-act="rall" ${rElig ? "" : "disabled"} title="Tag every Terminated row the current filters show">Tag all shown</button>` +
+      `<button type="button" class="btn btn-pill-sm" data-bc-tt-act="rclear" ${bcTR.size ? "" : "disabled"}>Clear tags</button>` +
+      `<button type="button" class="btn btn-pill-sm btn-primary" data-bc-tt-act="rgen" ${bcTR.size ? "" : "disabled"} title="Only services this tool terminated (BULK_TEMP_TERM) are reverted">⚙ Generate revert (${fmt0(bcTR.size)})</button>` : "");
+}
+function fmt0(n) { return Number(n || 0).toLocaleString(); }
+async function bcTTGenerate(mode = "terminate") {
+  const panel = $("#bc-tt-panel");
+  const out = $("#bc-tt-output");
+  const tags = mode === "revert" ? bcTR : bcTT;
+  panel.hidden = false; out.textContent = "-- Generating…"; $("#bc-tt-rollback").textContent = ""; $("#bc-tt-meta").textContent = "";
+  panel.querySelector(".bc-tt-panel-head b").textContent = mode === "revert" ? "Revert temp termination script" : "Temp termination script";
+  const bulks = [...new Set([...tags.values()].map((t) => t.bulk))];
+  try {
+    const d = await api("/api/bulk-checker/temp-terminate/generate", { method: "POST",
+      body: { contracted_services: [...tags.keys()], bulk: bulks.length === 1 ? bulks[0] : "", mode } });
+    out.textContent = d.sql; $("#bc-tt-rollback").textContent = d.rollback_sql;
+    $("#bc-tt-meta").textContent = `${fmt0(d.count)} service(s)` + (d.skipped?.length ? ` · ${d.skipped.length} skipped (no longer Active: ${d.skipped.slice(0, 5).map((x) => `${x.id_contracted_service} ${x.status}`).join(", ")}${d.skipped.length > 5 ? "…" : ""})` : "");
+    panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    showToast(`${mode === "revert" ? "Revert" : "Temp termination"} script: ${d.count} service(s).`);
+  } catch (err) { out.textContent = `-- ${err.message}`; showToast(err.message, true); }
+}
+// Saved in the internal db (GET/PUT /api/bulk-checker/tags, PUT /api/bulk-checker/reviewed/{bulk}).
+function confirmClear(what) { return window.confirm(`Clear every ${what} tag (all bulks)?`); }
+async function bcLoadTags(billingPeriod) {
+  try {
+    const d = await api(`/api/bulk-checker/tags?billing_period=${encodeURIComponent(billingPeriod || "")}`, { quiet: true });
+    bcTT.clear(); bcTR.clear();
+    (d.tags || []).forEach((t) => (t.kind === "revert" ? bcTR : bcTT).set(String(t.cs), t));
+    bcState.reviewed = d.reviewed || {};
+  } catch (_) { /* keep what we have */ }
+}
+async function bcTagsPut(kind, add, remove, clearAll = false) {
+  try {
+    const d = await api("/api/bulk-checker/tags", { method: "PUT", quiet: true, body: { kind, add, remove, clear_all: clearAll } });
+    // RJ 2026-12-08: the server auto-tags the sanitary billed with a tagged water (and drops it with the water) - resync
+    bcTT.clear(); bcTR.clear();
+    (d.tags || []).forEach((t) => (t.kind === "revert" ? bcTR : bcTT).set(String(t.cs), t));
+    if (d.auto_added?.length) showToast(`+${d.auto_added.length} sanitary service(s) tagged with the water (NISS ${d.auto_added.slice(0, 3).map((t) => t.niss).join(", ")}${d.auto_added.length > 3 ? "…" : ""}).`);
+    if (!$("#bc-detail-card").hidden) bcRenderDetailBody();
+  } catch (err) { showToast(`Tag not saved: ${err.message}`, true); }
+  if (bcState.rows?.length) bcRenderResultsTable();
+}
+async function bcToggleReviewed(bulkArg) {
+  const bulk = String(bulkArg || bcState.detailAccount || ""), period = String(bcState.billingPeriod || "");
+  if (!bulk || !period) { showToast("Run a search first (billing period).", true); return; }
+  bcState.reviewed = bcState.reviewed || {};
+  const on = !bcState.reviewed[bulk];
+  try {
+    const d = await api(`/api/bulk-checker/reviewed/${encodeURIComponent(bulk)}`, { method: "PUT", body: { billing_period: period, reviewed: on } });
+    if (d.reviewed) bcState.reviewed[bulk] = d.reviewed; else delete bcState.reviewed[bulk];
+    showToast(on ? `Bulk ${bulk} marked reviewed.` : `Bulk ${bulk} unmarked.`);
+  } catch (err) { showToast(err.message, true); }
+  if (!$("#bc-detail-card").hidden) bcTTRenderBar();
+  if (bcState.rows?.length) bcRenderResultsTable();
+}
+// RJ 2026-12-08: "i want to be able to tag as reviewed inside the details for the main account" - Reviewed tick box in the
+// detail header next to the bulk (main) account number; same record as the tick on the main report row.
+function bcRvHeadRender(rv) {
+  const h2 = $("#bc-detail-account-name")?.closest("h2"); if (!h2) return;
+  let lab = $("#bc-detail-rv");
+  if (!lab) {
+    lab = document.createElement("label"); lab.id = "bc-detail-rv"; lab.className = "bc-rv-tick bc-rv-head";
+    h2.after(lab);
+    lab.addEventListener("change", (e) => { if (e.target.matches("input")) bcToggleReviewed(); });
+  }
+  lab.classList.toggle("is-on", !!rv);
+  lab.title = rv ? `Reviewed by ${rv.by} ${String(rv.at).slice(0, 16).replace("T", " ")} UTC - untick to clear`
+    : `Tick when this bulk (main account) is reviewed for billing period ${bcState.billingPeriod || ""}`;
+  lab.innerHTML = `<input type="checkbox"${rv ? " checked" : ""} /> Reviewed${rv ? ` <small>${escapeHtml(rv.by)} · ${escapeHtml(String(rv.at).slice(0, 10))}</small>` : ""}`;
+}
+
+function bcTagCellHtml(bulk) {
+  const tt = [...bcTT.values()].filter((t) => String(t.bulk) === bulk).length;
+  const tr = [...bcTR.values()].filter((t) => String(t.bulk) === bulk).length;
+  const rv = (bcState.reviewed || {})[bulk];
+  const out = [];
+  if (tt) out.push(`<span class="sg-pill bc-tag-pill" data-tone="warn" title="Services tagged for temp termination">⏸ ${tt} temp term.</span>`);
+  if (tr) out.push(`<span class="sg-pill bc-tag-pill" data-tone="info" title="Services tagged to revert">↩ ${tr} revert</span>`);
+  // RJ 2026-12-08: "i mean to tick the main account that it was reviewed not the sub account" - tick box on the bulk row
+  out.unshift(`<label class="bc-rv-tick${rv ? " is-on" : ""}" title="${rv ? `Reviewed by ${escapeHtml(rv.by)} ${escapeHtml(String(rv.at).slice(0, 16).replace("T", " "))} UTC - untick to clear` : "Tick when this bulk (main account) is reviewed for this billing period"}">` +
+    `<input type="checkbox" data-bc-rv="${escapeHtml(bulk)}"${rv ? " checked" : ""} /> Reviewed${rv ? ` <small>${escapeHtml(rv.by)}</small>` : ""}</label>`);
+  return out.join(" ");
+}
+$("#bc-detail-card").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-bc-tt], [data-bc-tr]"); if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const map = b.dataset.bcTr ? bcTR : bcTT;
+  const kind = b.dataset.bcTr ? "revert" : "terminate";
+  const cs = b.dataset.bcTr || b.dataset.bcTt;
+  if (map.has(cs)) { map.delete(cs); bcTagsPut(kind, [], [cs]); }
+  else { const row = bcState.detailRows.find((r) => bcTTInfo(r).cs === cs); if (row) { map.set(cs, bcTTInfo(row)); bcTagsPut(kind, [bcTTInfo(row)], []); } }
+  bcRenderDetailBody();
+}, true);
 
 // RJ 2026-12-06: copy buttons inside the Bulk Checker detail (header, account rows, flat cells, drawer). Clicking one
 // copies only - it does not open / close the account or the bill drawer. "📋 Accounts" copies every account shown.

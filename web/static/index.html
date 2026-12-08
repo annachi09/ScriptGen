@@ -3960,13 +3960,12 @@
              accounts and from dates" + "add this in critical". wbsubsidy.js - app/core/wrong_bill_subsidy_mismatch.py -->
         <div class="da-subpage" data-sst-sub="subsidy">
           <div class="biss-info-banner">
-            ℹ️ Each live sanitary (Active / Pending termination / Suspended) with the water it is billed with - the water contract on the
-            sanitary's <code>BILLTRIGGER_SECSUPPLY</code>, same account. <strong>Water subsidized</strong> = RSC on EXCTARIF01 / 02 (RSC 110 / 311 / 313
-            "… Subsidized") or tariff <strong>W-D2</strong> Domestic - Bahraini First Account. The <strong>sanitary is not subsidized</strong> when any of:
-            <strong>RSC</strong> 100 "… Non-Subsidized" (EXCTARIF06) · contract <strong>tariff</strong> W-SAN01 Sanitary Charges · its bill of the
-            billing period was <strong>charged on W-SAN01</strong> (GCCOM_BILLING_CONCEPT.ID_FARE of the SANITARY concept = the tariff actually used) on
-            the whole bill or part of it. Zero tariff W-SAN02 is not "not subsidized". RSC code = GCCOM_RSCODE_CONFIGURATION (sector, exceptional
-            tariff, segment; Bahraini row first).
+            ℹ️ RJ 2026-12-08 rule, on <strong>billing-service tariffs</strong>: each live sanitary (Active / Pending termination / Suspended) with the
+            water it is billed with (the water contract on the sanitary's <code>BILLTRIGGER_SECSUPPLY</code>, same account). Listed when the
+            <strong>water tariff is W-D2</strong> Domestic - Bahraini First Account (subsidized) and the <strong>sanitary tariff is not W-SAN02 / W-SAN03</strong>
+            (zero and subsidized both count as subsidized sanitary - in practice W-SAN01). <strong>Latest bill</strong> = the sanitary's latest bill of
+            the last 12 months with SANITARY lines (not Cancelled / Rebilled / credit note) - info only: fully billed not subsidized, part, or
+            billed subsidized. RSC codes are shown, not used to decide.
           </div>
           <div class="card">
             <div class="card-header"><h2>Subsidized water, sanitary not subsidized</h2>
@@ -3988,7 +3987,7 @@
                 </div>
               </div>
               <div class="sg-find-pane" data-pane="all">
-                <p class="sg-find-desc">Every live subsidized water whose sanitary on the same account and supply is not subsidized.</p>
+                <p class="sg-find-desc">Every live W-D2 water whose sanitary tariff is not W-SAN02 / W-SAN03.</p>
                 <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="wbsub-detect-btn">⚡ Detect all</button></div>
               </div>
             </div>
@@ -4007,7 +4006,7 @@
             <div class="grid-wrap" style="margin-top:12px;">
               <table class="data-grid" id="wbsub-table">
                 <thead><tr><th><input type="checkbox" id="wbsub-check-all" title="Select all shown" /></th><th>Account</th><th>Customer</th>
-                  <th>Water (subsidized)</th><th>Water from</th><th>Sanitary contract</th><th>Sanitary from</th><th>Why not subsidized</th><th>Billed in the period</th></tr></thead>
+                  <th>Water tariff (subsidized)</th><th>Water from</th><th>Sanitary tariff</th><th>Sanitary from</th><th>Latest sanitary bill</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -4017,12 +4016,11 @@
              tariff" (the tariff W-SAN02). wbsubrev.js - app/core/sanitary_subsidy_reverse.py -->
         <div class="da-subpage" data-sst-sub="subsidyrev">
           <div class="biss-info-banner">
-            ℹ️ The other way around: each live sanitary (Active / Pending termination / Suspended) with the water it is billed with - the water
-            contract on the sanitary's <code>BILLTRIGGER_SECSUPPLY</code>, same account. <strong>Water not subsidized</strong> = RSC not on EXCTARIF01 / 02
-            and tariff not <strong>W-D2</strong>. The <strong>sanitary is subsidized</strong> when any of: <strong>RSC</strong> 110 "… Subsidized" (EXCTARIF01) ·
-            contract <strong>tariff</strong> W-SAN03 Sanitary Charges Subsidy · its bill of the billing period was <strong>charged on W-SAN03</strong>
-            (GCCOM_BILLING_CONCEPT.ID_FARE of the SANITARY concept) on the whole bill or part of it. Sanitary on tariff <strong>W-SAN02</strong> Sanitary Zero
-            tariff is left out. Water tariffs W-Z1 (RSC 309), W-P1 Royal Palace and W-C3 (RSC 362) are shown with their own pill.
+            ℹ️ RJ 2026-12-08 rule, on <strong>billing-service tariffs</strong>: each live sanitary with the water it is billed with (same pairing as the
+            tab before). Listed when the <strong>sanitary tariff is W-SAN02</strong> Sanitary Zero tariff <strong>or W-SAN03</strong> Sanitary Charges Subsidy
+            and the <strong>water tariff is not W-D2</strong>. <strong>Latest bill</strong> (last 12 months, info only): fully billed subsidized
+            (every SANITARY line on W-SAN02 / W-SAN03), part, or billed not subsidized. Most rows are W-D1 / W-C1 water with W-SAN02 - use the filter
+            and the tariff pills to narrow. A full scan takes about 70 s.
           </div>
           <div class="card">
             <div class="card-header"><h2>Water not subsidized, sanitary subsidized</h2>
@@ -4044,7 +4042,7 @@
                 </div>
               </div>
               <div class="sg-find-pane" data-pane="all">
-                <p class="sg-find-desc">Every live non-subsidized water whose sanitary on the same account and supply is subsidized.</p>
+                <p class="sg-find-desc">Every live sanitary on W-SAN02 / W-SAN03 whose water tariff is not W-D2 (~70 s).</p>
                 <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="wbsr-detect-btn">⚡ Detect all</button></div>
               </div>
             </div>
@@ -4063,7 +4061,7 @@
             <div class="grid-wrap" style="margin-top:12px;">
               <table class="data-grid" id="wbsr-table">
                 <thead><tr><th><input type="checkbox" id="wbsr-check-all" title="Select all shown" /></th><th>Account</th><th>Customer</th>
-                  <th>Water (not subsidized)</th><th>Water from</th><th>Sanitary contract</th><th>Sanitary from</th><th>Why subsidized</th><th>Billed in the period</th></tr></thead>
+                  <th>Water tariff (not subsidized)</th><th>Water from</th><th>Sanitary tariff</th><th>Sanitary from</th><th>Latest sanitary bill</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>

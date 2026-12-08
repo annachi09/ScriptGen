@@ -39,6 +39,7 @@ from app.core import hierarchy_analysis
 from app.core import bill_issuance_validator
 from app.core import incorrect_billing_period
 from app.core import bulk_checker
+from app.core import bulk_temp_termination   # RJ 2026-12-08 Bulk Checker: temp-terminate not-billed services
 from app.core import reading_validation
 from app.core import tnb_cycle_disc
 from app.core import wrong_stuck_hierarchy
@@ -1724,9 +1725,10 @@ _OVERVIEW_COUNTERS = {
     "wrongbill_case3": lambda conn, user: wrong_bill_sanitary_zero_detect(body=None, user=user)["count"],
     "wrongbill_case4": lambda conn, user: wrong_bill_first_regularized_detect(body=None, user=user)["count"],
     # RJ 2026-12-06: Sanitary tab 3 (Critical card) - subsidized water, sanitary not subsidized (same account + supply)
-    "sanitarystatus_subsidy": lambda conn, user: sanitary_subsidy_mismatch_detect(body=None, user=user)["account_count"],
+    # RJ 2026-12-08: tariff rule - count only (distinct accounts), no latest-bill lookup, so the card stays fast
+    "sanitarystatus_subsidy": lambda conn, user: int(mssql.run_query(conn, wrong_bill_subsidy_mismatch.build_count(), timeout_seconds=120).rows[0][0]),
     # RJ 2026-12-06: the other way around - water not subsidized, sanitary subsidized (Critical card)
-    "sanitarystatus_subsidyrev": lambda conn, user: sanitary_subsidy_reverse_detect(body=None, user=user)["account_count"],
+    "sanitarystatus_subsidyrev": lambda conn, user: int(mssql.run_query(conn, sanitary_subsidy_reverse.build_count(), timeout_seconds=120).rows[0][0]),
     "anomstats_billing": lambda conn, user: int(mssql.run_query(conn, anomaly_stats.build_billing_count_query()).rows[0][0]),
     "anomstats_reading": lambda conn, user: int(mssql.run_query(conn, anomaly_stats.build_reading_count_query()).rows[0][0]),
     # RJ 2026-10-21: the Rebilling Monitor's main tab is now "Open rebillings" (every open
@@ -6543,8 +6545,8 @@ class SanitarySubsidyRequest(BaseModel):
 
 @app.post("/api/sanitary-status/subsidy-mismatch/detect")
 def sanitary_subsidy_mismatch_detect(body: Optional[SanitarySubsidyRequest] = None, user: str = Depends(require_login)):
-    """RJ 2026-12-06 "not just check the rsc code, check also the tariff": sanitary not subsidized by RSC 100, by
-    billing-service tariff W-SAN01, or charged on W-SAN01 on its bill(s) of the billing period (default current)."""
+    """RJ 2026-12-08 rule: water tariff W-D2 and sanitary tariff not W-SAN02 / W-SAN03; latest sanitary bill shown as
+    info (app/core/wrong_bill_subsidy_mismatch.py). billing_period is ignored."""
     body = body or SanitarySubsidyRequest()
     conn = load_config().get_active_connection()
     if not conn:
@@ -6572,8 +6574,8 @@ def sanitary_subsidy_mismatch_detect(body: Optional[SanitarySubsidyRequest] = No
 # "disregard sanitary zero tariff" (the tariff W-SAN02). app/core/sanitary_subsidy_reverse.py. Critical card. Read only.
 @app.post("/api/sanitary-status/subsidy-reverse/detect")
 def sanitary_subsidy_reverse_detect(body: Optional[SanitarySubsidyRequest] = None, user: str = Depends(require_login)):
-    """Water not subsidized (no RSC 01/02, not W-D2) while its sanitary (BILLTRIGGER_SECSUPPLY) is subsidized by RSC 110,
-    by tariff W-SAN03, or was charged on W-SAN03 on its bill(s) of the billing period (default current). W-SAN02 ignored."""
+    """RJ 2026-12-08 rule: sanitary tariff W-SAN02 / W-SAN03 and water tariff not W-D2; latest sanitary bill shown as
+    info (app/core/sanitary_subsidy_reverse.py). billing_period is ignored."""
     body = body or SanitarySubsidyRequest()
     conn = load_config().get_active_connection()
     if not conn:
@@ -7502,6 +7504,70 @@ def bulk_checker_detail(body: BulkCheckerDetailRequest, user: str = Depends(requ
     }
 
 
+class BulkTempTermRequest(BaseModel):
+    contracted_services: list[str] = []
+    bulk: str = ""
+    mode: str = "terminate"   # or "revert"
+    program: str = bulk_temp_termination.DEFAULT_PROGRAM
+    audit_user: str = bulk_temp_termination.DEFAULT_USER
+
+
+def _bulk_tt_lookup(ids: list[int]) -> list[dict]:
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    rows = []
+    try:
+        for k in range(0, len(ids), 1000):
+            res = mssql.run_query(conn, bulk_temp_termination.lookup_query(ids[k:k + 1000]))
+            rows += [{c.lower(): v for c, v in zip(res.columns, r)} for r in res.rows]
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return rows
+
+
+@app.post("/api/bulk-checker/temp-terminate/generate")
+def bulk_checker_temp_terminate(body: BulkTempTermRequest, user: str = Depends(require_editor)):
+    """RJ 2026-12-08: tagged not-billed services -> Active (ESTSC00002) to Terminated (ESTSC00004). Re-reads the tagged
+    contracted services live; only the ones still Active go in (app/core/bulk_temp_termination.py).
+    mode "revert" (RJ "add also a revert of course"): tagged Terminated services that this tool terminated
+    (UPDATE_PROGRAM = the program) go back to Active."""
+    ids = bulk_temp_termination.clean_ids(body.contracted_services)
+    if not ids:
+        raise HTTPException(status_code=400, detail="Tag at least one service.")
+    rows = _bulk_tt_lookup(ids)
+    program = (body.program or "").strip() or bulk_temp_termination.DEFAULT_PROGRAM
+    audit_user = (body.audit_user or "").strip() or bulk_temp_termination.DEFAULT_USER
+    revert = body.mode == "revert"
+    if revert:
+        ok = lambda r: r.get("status") == bulk_temp_termination.STATUS_TERMINATED and str(r.get("update_program") or "") == program
+        why = lambda r: "not Terminated" if r.get("status") != bulk_temp_termination.STATUS_TERMINATED else f"terminated by {r.get('update_program')}"
+    else:
+        ok = lambda r: r.get("status") == bulk_temp_termination.STATUS_ACTIVE
+        why = lambda r: f"status {r.get('status')}"
+    picked = [r for r in rows if ok(r)]
+    skipped = [{"id_contracted_service": str(r.get("id_contracted_service")), "status": why(r), "niss": r.get("niss")}
+               for r in rows if not ok(r)]
+    found = {int(r["id_contracted_service"]) for r in rows}
+    skipped += [{"id_contracted_service": str(i), "status": "not found", "niss": ""} for i in ids if i not in found]
+    if not picked:
+        raise HTTPException(status_code=400, detail=(f"None of the tagged services is Terminated by {program}." if revert
+                                                     else "None of the tagged services is still Active (ESTSC00002)."))
+    bulk = body.bulk.strip()
+    if revert:
+        sql_text = bulk_temp_termination.build_revert_script(picked, program=program, user=audit_user, bulk=bulk)
+        rollback = bulk_temp_termination.build_revert_rollback(picked, program=program, user=audit_user)
+        title = f"Bulk Checker REVERT temp termination - {len(picked)} service(s){' - bulk ' + bulk if bulk else ''}"
+    else:
+        sql_text = bulk_temp_termination.build_script(picked, program=program, user=audit_user, bulk=bulk)
+        rollback = bulk_temp_termination.build_rollback(picked, program=program, user=audit_user)
+        title = f"Bulk Checker temp termination - {len(picked)} service(s){' - bulk ' + bulk if bulk else ''}"
+    _record_script(user, "bulk_temp_termination_revert" if revert else "bulk_temp_termination", title, program, sql_text,
+                   statements=len(picked))
+    _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of " + title, program, rollback, statements=len(picked))
+    return {"sql": sql_text, "rollback_sql": rollback, "count": len(picked), "skipped": skipped, "mode": "revert" if revert else "terminate"}
+
+
 class BulkCheckerBulkDetailRequest(BaseModel):
     date_from: str
     date_to: str
@@ -7624,6 +7690,100 @@ class BulkCheckerNoteRequest(BaseModel):
     billing_period: str
     status: str = bulk_checker_db.STATUS_OPEN
     note: str = ""
+
+
+# RJ 2026-12-08: temp-termination tags + reviewed bulks, saved in the internal SQLite db (app/db/bulk_checker_db.py) -
+# "i want to see in the main report page also if there is a tagged for temp termination and add also a button on the
+# details to tag it as reviewed" / "maybe will be good if you have an internal db to save this things that i have tagged".
+class BulkTagsRequest(BaseModel):
+    kind: str = "terminate"
+    add: list[dict] = []
+    remove: list[str] = []
+    clear_all: bool = False
+
+
+class BulkReviewedRequest(BaseModel):
+    billing_period: str
+    reviewed: bool = True
+
+
+# RJ 2026-12-08 Bill Issuance (all cases): "add a check box to include customer in fix billing / all or not fix billing or
+# fix billing. to determine, use ewa_gccom_fix_billing, ind_active = 1 and end_billing period is null" - live table is
+# OUC_ADMIN.EWA_GCCOM_FIXED_BILLING; the end period column is TO_ID_BILLING_PERIOD. 50,591 active accounts (2026-12-08).
+# Cached 10 min; the pages filter their rows client-side on the account reference.
+FIXED_BILLING_ACTIVE_SQL = """
+SELECT DISTINCT pf.REFERENCE
+FROM OUC_ADMIN.EWA_GCCOM_FIXED_BILLING fb WITH (NOLOCK)
+JOIN OUC_COMMON_ADMIN.GCCOM_PAYMENT_FORM pf WITH (NOLOCK) ON pf.ID_PAYMENT_FORM = fb.ID_PAYMENT_FORM
+WHERE fb.IND_ACTIVE = 1 AND fb.TO_ID_BILLING_PERIOD IS NULL
+"""
+_FIXED_BILLING_CACHE: dict = {}
+
+
+@app.get("/api/fix-billing/active-accounts")
+def fix_billing_active_accounts(fresh: bool = False, user: str = Depends(require_login)):
+    now = time.time()
+    hit = _FIXED_BILLING_CACHE.get("v")
+    if hit and not fresh and now - hit["t"] < 600:
+        return hit["d"]
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    try:
+        res = mssql.run_query(conn, FIXED_BILLING_ACTIVE_SQL, timeout_seconds=120)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    refs = [str(r[0]) for r in res.rows if r[0] is not None]
+    d = {"references": refs, "count": len(refs), "loaded_at": time.strftime("%H:%M")}
+    _FIXED_BILLING_CACHE["v"] = {"t": now, "d": d}
+    return d
+
+
+@app.get("/api/bulk-checker/tags")
+def bulk_checker_list_tags(billing_period: str = "", user: str = Depends(require_login)):
+    db = load_config().internal_db_path
+    return {"tags": bulk_checker_db.list_tags(db),
+            "reviewed": bulk_checker_db.list_reviewed(db, billing_period) if billing_period else {}}
+
+
+@app.put("/api/bulk-checker/tags")
+def bulk_checker_update_tags(body: BulkTagsRequest, user: str = Depends(require_login)):
+    db = load_config().internal_db_path
+    add = list(body.add or [])
+    auto = []
+    # RJ 2026-12-08: "when water is tagged for temp terminate, automatically tag sanitary" - the sanitary billed with a
+    # tagged water (BILLTRIGGER_SECSUPPLY, same account) is tagged too (auto_from = the water); untagging the water
+    # untags it. Same for revert (sanitary still Terminated).
+    ids = bulk_temp_termination.clean_ids([t.get("cs") for t in add])
+    conn = load_config().get_active_connection() if ids else None
+    if ids and conn:
+        status = (bulk_temp_termination.STATUS_TERMINATED if body.kind == "revert" else bulk_temp_termination.STATUS_ACTIVE)
+        by_cs = {str(t.get("cs")): t for t in add}
+        try:
+            for k in range(0, len(ids), 1000):
+                res = mssql.run_query(conn, bulk_temp_termination.linked_sanitary_query(ids[k:k + 1000], status))
+                for w_cs, s_cs, ss_id, niss, acc in res.rows:
+                    if str(s_cs) in by_cs:
+                        continue
+                    src = by_cs.get(str(w_cs), {})
+                    auto.append({"cs": str(s_cs), "bulk": src.get("bulk", ""), "account": str(acc or ""), "niss": str(niss or ""),
+                                 "ss": str(ss_id or ""), "auto_from": str(w_cs)})
+        except mssql.ConnectionError_:
+            pass   # the water tag itself still saves
+    try:
+        bulk_checker_db.update_tags(db, body.kind, add + auto, body.remove, user, clear_all=body.clear_all)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"tags": bulk_checker_db.list_tags(db), "auto_added": auto}
+
+
+@app.put("/api/bulk-checker/reviewed/{bulk}")
+def bulk_checker_set_reviewed(bulk: str, body: BulkReviewedRequest, user: str = Depends(require_login)):
+    try:
+        r = bulk_checker_db.set_reviewed(load_config().internal_db_path, bulk, body.billing_period, body.reviewed, user)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"bulk": bulk, "reviewed": r}
 
 
 @app.get("/api/bulk-checker/notes")

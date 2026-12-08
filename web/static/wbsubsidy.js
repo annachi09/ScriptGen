@@ -1,10 +1,11 @@
 /* =====================================================================
-   ScriptGen - Sanitary tab "Subsidized water, sanitary not subsidized" (RJ 2026-12-06). Critical Overview card.
-   RJ: "SUBSIDIZED Water but Sanitary is not subsidized (Base on RSC code and Tariff), list the accounts and from dates"
-   -> "it should be in critical dashboard but in Sanitary menu" -> "not just check the rsc code, check also the tariff".
-   POST /api/sanitary-status/subsidy-mismatch/detect { inputs, billing_period } (app/core/wrong_bill_subsidy_mismatch.py)
-   - one row per sanitary + the water it is billed with (BILLTRIGGER_SECSUPPLY). The sanitary counts as not subsidized
-   by RSC 100, by contract tariff W-SAN01, or because its bill of the period was charged on W-SAN01 (whole / part).
+   ScriptGen - Sanitary tab "Subsidized water, sanitary not subsidized" (RJ 2026-12-06, rule reset RJ 2026-12-08). Critical Overview card.
+   RJ 2026-12-08: "the basic is: the water has subsidized tariff, and the sanitary has not. same goes to the last case, the
+   sanitary has subsidized tariff but the water has not. both sanitary zero and sanitary subsidized are considered sanitary
+   [subsidized], then check the latest bill" -> latest bill = info only (column + filter).
+   POST /api/sanitary-status/subsidy-mismatch/detect { inputs } (app/core/wrong_bill_subsidy_mismatch.py) - one row per live sanitary + the water it is billed with (BILLTRIGGER_SECSUPPLY).
+   Listed on billing-service tariffs only: water tariff W-D2 and sanitary tariff not W-SAN02 / W-SAN03 (W-SAN01).
+   Latest bill = the sanitary's latest bill with SANITARY lines (any period; not Cancelled / Rebilled / credit note).
    Read only. Auto-scan / Refresh: app.js HX_REFRESH.sanitarystatus.
    ===================================================================== */
 (function () {
@@ -14,27 +15,15 @@
   const fmt = (n) => Number(n || 0).toLocaleString();
   const day = (s) => String(s || "").slice(0, 10);
   const money = (n) => (n === null || n === undefined || n === "" ? "-" : Number(n).toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 3 }));
-  const S = { rows: [], sel: new Set(), filter: null, loaded: false, period: null, periodsLoaded: false };
+  const S = { rows: [], sel: new Set(), filter: null, loaded: false };
   const key = (r) => `${r.water_cs}|${r.san_cs}`;
-  const on = (v) => String(v) === "1";
+  const B = (r) => r.billed_nonsub;
   const PRED = {
-    contract: (r) => on(r.san_rsc_nonsub) || on(r.san_tariff_nonsub),
-    whole: (r) => r.billed_w_san01 === "whole",
-    part: (r) => r.billed_w_san01 === "part",
-    charged: (r) => Number(r.san01_amount) > 0,
+    whole: (r) => B(r) === "whole", part: (r) => B(r) === "part", other: (r) => B(r) === "subsidized", nobill: (r) => B(r) === "no bill",
     selected: (r) => S.sel.has(key(r)),
   };
-
-  async function loadPeriods() {
-    if (S.periodsLoaded) return;
-    try {
-      const d = await api("/api/wrong-billed-consumption/billing-periods", { quiet: true });
-      const sel = el("wbsub-period");
-      sel.innerHTML = `<option value="">Current</option>` + (d.periods || []).slice(0, 24).map((p) =>
-        `<option value="${esc(p.id)}">${esc(p.description || p.id)}${p.is_current ? " (current)" : ""}</option>`).join("");
-      S.periodsLoaded = true;
-    } catch (_) { /* keep "Current" */ }
-  }
+  // the old period picker is not used any more (latest bill, any period)
+  const per = el("wbsub-period"); if (per) per.closest(".key-panel-row").style.display = "none";
 
   function visible() {
     const terms = sgStd.terms(el("wbsub-search"));
@@ -42,26 +31,23 @@
       && sgStd.matches(terms, [r.reference, r.id_payment_form, r.water_niss, r.san_niss, r.customer_name, r.water_cs, r.san_cs, r.id_supply, r.bill_id]));
   }
 
-  function why(r) {
-    const out = [];
-    if (on(r.san_rsc_nonsub)) out.push(`<span class="sg-pill" data-tone="bad">RSC 100 Non-Subsidized</span>`);
-    if (on(r.san_tariff_nonsub)) out.push(`<span class="sg-pill" data-tone="bad">Tariff W-SAN01</span>`);
-    if (r.billed_w_san01 === "whole") out.push(`<span class="sg-pill" data-tone="bad">Billed W-SAN01 - whole bill</span>`);
-    if (r.billed_w_san01 === "part") out.push(`<span class="sg-pill" data-tone="warn">Billed W-SAN01 - part of the bill</span>`);
-    return out.join(" ");
+  function billCell(r) {
+    if (!r.bill_id) return `<span class="sg-pill" data-tone="neutral">No bill yet</span>`;
+    const pill = { whole: `<span class="sg-pill" data-tone="bad">Fully billed not subsidized</span>`, part: `<span class="sg-pill" data-tone="warn">Part of the bill</span>`,
+      "subsidized": `<span class="sg-pill" data-tone="ok">Billed subsidized</span>` }[B(r)] || "";
+    return `${pill}<br><small class="hint-text">${esc(day(r.bill_date))} · bill ${esc(r.bill_id)} · period ${esc(r.bill_period)}<br>` +
+      `SANITARY on ${esc(r.bill_san_rates || "-")} · ${esc(r.san_sub_lines)} subsidized / ${esc(r.san_nonsub_lines)} not subsidized line(s) · ` +
+      `${money(r.san_amount)} (not subsidized ${money(r.san_nonsub_amount)})</small>`;
   }
 
   function render() {
     const n = (p) => S.rows.filter(p).length;
-    const charged = S.rows.reduce((s, r) => s + (Number(r.san01_amount) || 0), 0);
     sgStd.kpis(el("wbsub-kpis"), [
-      { key: null, label: "Accounts", value: new Set(S.rows.map((r) => r.reference)).size, tone: S.rows.length ? "bad" : "ok",
-        sub: "subsidized water, sanitary not subsidized" },
-      { key: "contract", label: "RSC / contract tariff", value: n(PRED.contract), tone: "bad", sub: "RSC 100 Non-Subsidized or tariff W-SAN01" },
-      { key: "whole", label: "Billed W-SAN01 - whole bill", value: n(PRED.whole), tone: "bad", sub: "contract says subsidized, bill charged on W-SAN01" },
-      { key: "part", label: "Billed W-SAN01 - part", value: n(PRED.part), tone: "warn", sub: "some SANITARY lines on W-SAN01" },
-      { key: "charged", label: "Charged on W-SAN01", value: money(charged), tone: charged ? "bad" : "neutral",
-        sub: `${fmt(n(PRED.charged))} bill(s) with an amount > 0 in the period` },
+      { key: null, label: "Accounts", value: new Set(S.rows.map((r) => r.reference)).size, tone: S.rows.length ? "bad" : "ok", sub: "water W-D2, sanitary not W-SAN02 / W-SAN03" },
+      { key: "whole", label: "Latest bill fully not subsidized", value: n(PRED.whole), tone: "bad", sub: "latest bill - every SANITARY line" },
+      { key: "part", label: "Latest bill - part", value: n(PRED.part), tone: "warn", sub: "some SANITARY lines" },
+      { key: "other", label: "Latest bill subsidized", value: n(PRED.other), tone: "info", sub: "all SANITARY lines on W-SAN02 / W-SAN03" },
+      { key: "nobill", label: "No bill yet", value: n(PRED.nobill), tone: "neutral" },
       { key: "selected", label: "Ticked", value: S.sel.size, tone: "neutral" },
     ], { active: S.filter, onPick: (k) => { S.filter = S.filter === k ? null : k; render(); } });
 
@@ -72,16 +58,14 @@
       <td><input type="checkbox" data-wbsub-id="${esc(key(r))}" ${S.sel.has(key(r)) ? "checked" : ""} /></td>
       <td><b>${esc(r.reference)}</b><br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.id_payment_form)} · supply ${esc(r.id_supply)}</small></td>
       <td>${esc(r.customer_name)}<br><small class="hint-text">nationality ${esc(r.nationality)}</small></td>
-      <td><span class="sg-pill" data-tone="ok" title="${esc(r.water_exc)}">${esc(r.water_rsc || r.water_exc)}</span>
-        <br><small class="hint-text">${esc(r.water_rate)} ${esc(r.water_fare_name)} · CS ${esc(r.water_cs)} ${esc(r.water_status_name)} · NISS ${esc(r.water_niss)}</small></td>
+      <td><span class="sg-pill" data-tone="ok" title="${esc(r.water_fare_name)}">${esc(r.water_rate || "-")}</span> ${esc(r.water_fare_name)}
+        <br><small class="hint-text">RSC ${esc(r.water_rsc || r.water_exc || "-")} · CS ${esc(r.water_cs)} ${esc(r.water_status_name)} · NISS ${esc(r.water_niss)}</small></td>
       <td><b>${esc(day(r.water_from))}</b></td>
-      <td><span class="sg-pill" data-tone="${on(r.san_rsc_nonsub) ? "bad" : "neutral"}" title="${esc(r.san_exc)}">${esc(r.san_rsc || r.san_exc)}</span>
-        <br><small class="hint-text">${esc(r.san_rate)} ${esc(r.san_fare_name)} · CS ${esc(r.san_cs)} ${esc(r.san_status_name)} · NISS ${esc(r.san_niss)}</small></td>
+      <td><span class="sg-pill" data-tone="bad" title="${esc(r.san_fare_name)}">${esc(r.san_rate || "-")}</span> ${esc(r.san_fare_name)}
+        <br><small class="hint-text">RSC ${esc(r.san_rsc || r.san_exc || "-")} · CS ${esc(r.san_cs)} ${esc(r.san_status_name)} · NISS ${esc(r.san_niss)}</small></td>
       <td><b>${esc(day(r.san_from))}</b></td>
-      <td>${why(r)}</td>
-      <td>${r.bill_id ? `${esc(day(r.bill_date))} · bill ${esc(r.bill_id)}<br><small class="hint-text">W-SAN01 ${money(r.san01_amount)} of ${money(r.san_amount)} · ${esc(r.san01_concepts)}/${esc(r.san_concepts)} line(s)</small>`
-        : `<span class="hint-text">no bill in the period</span>`}</td>
-    </tr>`).join("") || `<tr><td colspan="9" class="hint-text">${S.rows.length ? "No row matches the filter." : (S.loaded ? "No subsidized water with a non-subsidized sanitary." : "Scanning…")}</td></tr>`;
+      <td>${billCell(r)}</td>
+    </tr>`).join("") || `<tr><td colspan="8" class="hint-text">${S.rows.length ? "No row matches the filter." : (S.loaded ? "No W-D2 water with a non-subsidized sanitary tariff." : "Scanning…")}</td></tr>`;
     el("wbsub-check-all").checked = rows.length > 0 && rows.slice(0, 2000).every((r) => S.sel.has(key(r)));
     el("wbsub-export-btn").disabled = el("wbsub-copy-btn").disabled = !S.rows.length;
     el("wbsub-export-btn").textContent = S.sel.size ? `⬇ Export CSV (${S.sel.size} ticked)` : "⬇ Export CSV";
@@ -89,13 +73,11 @@
 
   async function scan(inputs = "") {
     const btn = el("wbsub-detect-btn"), sbtn = el("wbsub-find-btn"); if (btn.disabled) return;
-    loadPeriods();
-    btn.disabled = sbtn.disabled = true; el("wbsub-meta").textContent = inputs ? "Searching…" : "Scanning… (~15 s)";
+    btn.disabled = sbtn.disabled = true; el("wbsub-meta").textContent = inputs ? "Searching…" : "Scanning…";
     try {
-      const p = el("wbsub-period").value;
-      const d = await api("/api/sanitary-status/subsidy-mismatch/detect", { method: "POST", body: { inputs, billing_period: p ? Number(p) : null } });
-      S.rows = d.rows || []; S.sel = new Set(); S.filter = null; S.loaded = true; S.period = d.billing_period;
-      sgStd.scanMeta(el("wbsub-meta"), { rows: d.count, elapsedMs: d.elapsed_ms, note: `${sgStd.scopeNote(d.searched || [])} · bills of period ${d.billing_period} · read only` });
+      const d = await api("/api/sanitary-status/subsidy-mismatch/detect", { method: "POST", body: { inputs } });
+      S.rows = d.rows || []; S.sel = new Set(); S.filter = null; S.loaded = true;
+      sgStd.scanMeta(el("wbsub-meta"), { rows: d.count, elapsedMs: d.elapsed_ms, note: `${sgStd.scopeNote(d.searched || [])} · latest sanitary bill · read only` });
       render();
     } catch (err) {
       el("wbsub-meta").textContent = `⚠ ${err.message}`; showToast(err.message, true);
@@ -103,21 +85,20 @@
   }
 
   const COLS = ["reference", "id_payment_form", "id_supply", "customer_name", "nationality", "water_cs", "water_status", "water_from", "water_niss",
-    "water_exc", "water_rsc", "water_fare", "water_rate", "water_fare_name", "water_rsc_sub", "water_tariff_sub", "san_cs", "san_status", "san_from",
-    "san_niss", "san_exc", "san_rsc", "san_fare", "san_rate", "san_fare_name", "san_bs", "san_rsc_nonsub", "san_tariff_nonsub", "id_billing_period",
-    "bill_id", "bill_date", "san_concepts", "san01_concepts", "san01_amount", "san_amount", "billed_w_san01"];
+    "water_exc", "water_rsc", "water_fare", "water_rate", "water_fare_name", "san_cs", "san_status", "san_from", "san_niss", "san_exc", "san_rsc",
+    "san_fare", "san_rate", "san_fare_name", "san_bs", "bill_id", "bill_date", "bill_period", "bill_san_rates", "san_lines", "san_sub_lines",
+    "san_nonsub_lines", "san_nonsub_amount", "san_amount", "billed_nonsub"];
   function exportCsv() {
     const list = S.sel.size ? S.rows.filter((r) => S.sel.has(key(r))) : visible();
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const csv = [COLS.map((c) => c.toUpperCase()).join(","), ...list.map((r) => COLS.map((c) => q(r[c])).join(","))].join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download = `sanitary_subsidized_water_sanitary_not_${S.period || ""}_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+    a.download = `sanitary_subsidized_water_sanitary_not_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
   el("wbsub-detect-btn").addEventListener("click", () => scan(""));
-  el("wbsub-period").addEventListener("change", () => scan(""));
   sgStd.find(document.querySelector('[data-sg-find="wbsub"]'), { onSearch: (t) => scan(t) });
   el("wbsub-export-btn").addEventListener("click", exportCsv);
   el("wbsub-copy-btn").addEventListener("click", async () => {

@@ -40,6 +40,14 @@ MAX_SAVED_SEARCH_NAME_LENGTH = 80
 # --- Search history (Trend) -------------------------------------------------
 _SEARCH_HISTORY_TABLE = "_scriptgen_bulk_checker_search_history"
 
+# --- Temp-termination tags + reviewed bulks (RJ 2026-12-08) -------------------
+# "i want to see in the main report page also if there is a tagged for temp termination and add also a button on the
+# details to tag it as reviewed". Tags = per contracted service (kind terminate / revert), not per period - they stay
+# until untagged / cleared. Reviewed = per bulk account + billing period.
+_TAGS_TABLE = "_scriptgen_bulk_checker_tt_tags"
+_REVIEWED_TABLE = "_scriptgen_bulk_checker_reviewed"
+TAG_KINDS = ("terminate", "revert")
+
 _CREATE_SQL = f"""
 CREATE TABLE IF NOT EXISTS {_NOTES_TABLE} (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -72,12 +80,35 @@ CREATE TABLE IF NOT EXISTS {_SEARCH_HISTORY_TABLE} (
     searched_by TEXT NOT NULL,
     searched_at_utc TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS {_TAGS_TABLE} (
+    id_contracted_service TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    bulk TEXT NOT NULL DEFAULT '',
+    account TEXT NOT NULL DEFAULT '',
+    niss TEXT NOT NULL DEFAULT '',
+    id_sector_supply TEXT NOT NULL DEFAULT '',
+    auto_from TEXT NOT NULL DEFAULT '',
+    tagged_by TEXT NOT NULL,
+    tagged_at_utc TEXT NOT NULL,
+    PRIMARY KEY (id_contracted_service, kind)
+);
+CREATE TABLE IF NOT EXISTS {_REVIEWED_TABLE} (
+    bulk TEXT NOT NULL,
+    billing_period TEXT NOT NULL,
+    reviewed_by TEXT NOT NULL,
+    reviewed_at_utc TEXT NOT NULL,
+    PRIMARY KEY (bulk, billing_period)
+);
 """
 
 
 def _connect(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
     conn.executescript(_CREATE_SQL)
+    # RJ 2026-12-08: auto_from (= the water service a sanitary tag was added with) on tag tables created before it
+    cols = {r[1] for r in conn.execute(f"PRAGMA table_info({_TAGS_TABLE})")}
+    if "auto_from" not in cols:
+        conn.execute(f"ALTER TABLE {_TAGS_TABLE} ADD COLUMN auto_from TEXT NOT NULL DEFAULT ''")
     conn.commit()
     return conn
 
@@ -293,3 +324,74 @@ def list_search_history(db_path: str) -> list[SearchHistoryEntry]:
             return (1, entry.billing_period)
 
     return sorted(entries, key=sort_key)
+
+
+# --- Temp-termination tags + reviewed (RJ 2026-12-08) --------------------------
+def list_tags(db_path: str) -> list[dict]:
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            f"SELECT id_contracted_service, kind, bulk, account, niss, id_sector_supply, tagged_by, tagged_at_utc, auto_from "
+            f"FROM {_TAGS_TABLE}").fetchall()
+    finally:
+        conn.close()
+    keys = ("cs", "kind", "bulk", "account", "niss", "ss", "tagged_by", "tagged_at_utc", "auto_from")
+    return [dict(zip(keys, r)) for r in rows]
+
+
+def update_tags(db_path: str, kind: str, add: list[dict], remove: list[str], user: str, clear_all: bool = False) -> None:
+    if kind not in TAG_KINDS:
+        raise ValueError(f"kind must be one of {', '.join(TAG_KINDS)}.")
+    now = datetime.now(timezone.utc).isoformat()
+    conn = _connect(db_path)
+    try:
+        if clear_all:
+            conn.execute(f"DELETE FROM {_TAGS_TABLE} WHERE kind = ?", (kind,))
+        for cs in remove or []:
+            conn.execute(f"DELETE FROM {_TAGS_TABLE} WHERE id_contracted_service = ? AND kind = ?", (str(cs), kind))
+            # sanitary tags that came with this water tag go with it
+            conn.execute(f"DELETE FROM {_TAGS_TABLE} WHERE auto_from = ? AND kind = ?", (str(cs), kind))
+        for t in add or []:
+            cs = str(t.get("cs") or "").strip()
+            if not cs.isdigit():
+                continue
+            conn.execute(
+                f"""INSERT INTO {_TAGS_TABLE} (id_contracted_service, kind, bulk, account, niss, id_sector_supply, tagged_by, tagged_at_utc, auto_from)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id_contracted_service, kind) DO UPDATE SET bulk = excluded.bulk, account = excluded.account,
+                        niss = excluded.niss, id_sector_supply = excluded.id_sector_supply""",
+                (cs, kind, str(t.get("bulk") or ""), str(t.get("account") or ""), str(t.get("niss") or ""),
+                 str(t.get("ss") or ""), user, now, str(t.get("auto_from") or "")))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def list_reviewed(db_path: str, billing_period: str) -> dict:
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(f"SELECT bulk, reviewed_by, reviewed_at_utc FROM {_REVIEWED_TABLE} WHERE billing_period = ?",
+                            (str(billing_period),)).fetchall()
+    finally:
+        conn.close()
+    return {b: {"by": by, "at": at} for b, by, at in rows}
+
+
+def set_reviewed(db_path: str, bulk: str, billing_period: str, reviewed: bool, user: str) -> dict | None:
+    bulk = (bulk or "").strip()
+    if not bulk:
+        raise ValueError("Bulk account is required.")
+    now = datetime.now(timezone.utc).isoformat()
+    conn = _connect(db_path)
+    try:
+        if reviewed:
+            conn.execute(
+                f"""INSERT INTO {_REVIEWED_TABLE} (bulk, billing_period, reviewed_by, reviewed_at_utc) VALUES (?, ?, ?, ?)
+                    ON CONFLICT(bulk, billing_period) DO UPDATE SET reviewed_by = excluded.reviewed_by,
+                        reviewed_at_utc = excluded.reviewed_at_utc""", (bulk, str(billing_period), user, now))
+        else:
+            conn.execute(f"DELETE FROM {_REVIEWED_TABLE} WHERE bulk = ? AND billing_period = ?", (bulk, str(billing_period)))
+        conn.commit()
+    finally:
+        conn.close()
+    return {"by": user, "at": now} if reviewed else None

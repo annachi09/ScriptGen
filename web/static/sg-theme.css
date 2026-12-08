@@ -214,3 +214,34 @@
 #page-overview .overview-crit-tick:hover { color: #ef4444; }
 #page-overview .overview-crit-tick input { margin: 0; accent-color: #ef4444; cursor: pointer; }
 #page-overview .overview-crit-tick:has(input:checked) { color: #ef4444; }
+
+/* RJ 2026-12-08: Bulk Checker detail - temp termination tags + script */
+.bc-tt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; padding: 8px 12px; border-radius: 12px;
+  border: 1px dashed color-mix(in srgb, #f59e0b 60%, transparent); background: color-mix(in srgb, #f59e0b 7%, var(--card-bg, #fff)); font-size: 13px; }
+.bc-tt-l { font-weight: 800; color: #b45309; }
+.bc-tt-btn.is-on { background: #f59e0b; color: #fff; border-color: #f59e0b; }
+.bc-bill-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.bc-tt-panel { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--card-border); border-radius: 12px; background: var(--card-bg, #fff); }
+.bc-tt-panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.bc-tt-panel pre.script-output { max-height: 260px; overflow: auto; }
+.bc-tt-break { flex-basis: 100%; height: 0; }
+.bc-tr-l { color: #0e7490; }
+.bc-tr-btn.is-on { background: #0e7490; border-color: #0e7490; color: #fff; }
+.bc-rv-btn.is-on { background: #10b981; border-color: #10b981; color: #fff; }
+.bc-tag-pill { white-space: nowrap; margin: 1px 0; }
+.bc-rv-tick { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  padding: 2px 8px; border-radius: 999px; border: 1px solid var(--card-border); color: var(--text-secondary, #64748b); }
+.bc-rv-tick input { margin: 0; accent-color: #10b981; cursor: pointer; }
+.bc-rv-tick.is-on { color: #047857; border-color: #10b981; background: color-mix(in srgb, #10b981 10%, transparent); }
+.bc-rv-tick small { font-weight: 500; opacity: .8; }
+
+/* RJ 2026-12-08: Bill Issuance - Fix billing selector next to every case's search */
+.biss-fix-wrap { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; font-size: 12px; font-weight: 600;
+  color: var(--text-secondary, #64748b); white-space: nowrap; }
+.biss-fix-wrap select { min-width: 150px; }
+
+/* RJ 2026-12-08 (screenshot "fix this"): Bulk Checker "Saved searches" menu opened to the LEFT of its button (generic
+   .dropdown-menu is right: 0) and slid under the sidebar, cutting the search names. Open it to the right instead. */
+#bc-saved-menu { left: 0; right: auto; min-width: 380px; max-width: min(560px, 90vw); z-index: 60; }
+#bc-saved-menu .dropdown-item span { overflow: hidden; text-overflow: ellipsis; }
+.bc-rv-head { margin-top: 6px; font-size: 13px; padding: 3px 10px; }
