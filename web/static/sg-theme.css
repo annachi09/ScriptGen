@@ -204,3 +204,13 @@
 /* RJ 2026-12-06: copy buttons in the Bulk Checker detail */
 .bc-copy { margin-left: 4px; cursor: pointer; border: 0; background: transparent; padding: 0 2px; font-size: 12px; opacity: .55; }
 .bc-copy:hover, .bc-copy.is-copied { opacity: 1; }
+
+/* RJ 2026-12-08: "Critical" tick on every Overview card */
+#page-overview .overview-card-wrap { position: relative; display: flex; }
+#page-overview .overview-card-wrap > .overview-card { flex: 1; width: 100%; }
+#page-overview .overview-crit-tick { position: absolute; right: 12px; bottom: 10px; display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11px; font-weight: 600; color: var(--text-secondary, #64748b); cursor: pointer; padding: 2px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--card-bg, #fff) 85%, transparent); }
+#page-overview .overview-crit-tick:hover { color: #ef4444; }
+#page-overview .overview-crit-tick input { margin: 0; accent-color: #ef4444; cursor: pointer; }
+#page-overview .overview-crit-tick:has(input:checked) { color: #ef4444; }

@@ -437,6 +437,24 @@ def put_favorites(body: FavoritesRequest, user: str = Depends(require_login)):
     return favorites.put(user, body.favorites, body.only)
 
 
+# RJ 2026-12-08: Overview cards ticked as Critical, per user (web/critical_cards.py)
+class CriticalCardsRequest(BaseModel):
+    added: list[str] = []
+    removed: list[str] = []
+
+
+@app.get("/api/account/critical-cards")
+def get_critical_cards(user: str = Depends(require_login)):
+    from web import critical_cards
+    return critical_cards.get(user)
+
+
+@app.put("/api/account/critical-cards")
+def put_critical_cards(body: CriticalCardsRequest, user: str = Depends(require_login)):
+    from web import critical_cards
+    return critical_cards.put(user, body.added, body.removed)
+
+
 # ---------------------------------------------------------------------
 # User management (admin only) - see web/auth.py's module docstring for
 # the role model and the guard rails (can't deactivate/delete/demote

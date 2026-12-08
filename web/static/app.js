@@ -928,34 +928,74 @@ function overviewValueHtml(c, stats) {
   return `<span class="overview-card-value">${Number(value).toLocaleString()}</span>`;
 }
 
+// RJ 2026-12-08: "for all the dashboard, add an option to show them to the critical of the overview, just a tick box".
+// Every count card has a "Critical" tick (per user, GET/PUT /api/account/critical-cards, web/critical_cards.py).
+// Ticked = shown in the Critical group (red, pulsing when > 0); default-critical cards start ticked and can be unticked.
+let overviewCrit = { added: [], removed: [], loaded: false };
+let overviewLastStats = null;
+const overviewCanTick = (c) => !c.nocount && !c.localValue;
+function overviewIsCritical(c) {
+  if (overviewCrit.removed.includes(c.key)) return false;
+  return !!c.critical || overviewCrit.added.includes(c.key);
+}
+async function overviewLoadCrit() {
+  if (overviewCrit.loaded) return;
+  try { const r = await api("/api/account/critical-cards", { quiet: true }); overviewCrit = { added: r.added || [], removed: r.removed || [], loaded: true }; }
+  catch (_) { overviewCrit.loaded = true; }
+}
+async function overviewSetCrit(key, on) {
+  const c = OVERVIEW_CARDS.find((x) => x.key === key); if (!c) return;
+  const added = new Set(overviewCrit.added), removed = new Set(overviewCrit.removed);
+  added.delete(key); removed.delete(key);
+  if (on && !c.critical) added.add(key);
+  if (!on && c.critical) removed.add(key);
+  overviewCrit.added = [...added]; overviewCrit.removed = [...removed];
+  overviewRenderCards(overviewLastStats || {});
+  try {
+    const r = await api("/api/account/critical-cards", { method: "PUT", body: { added: overviewCrit.added, removed: overviewCrit.removed } });
+    overviewCrit.added = r.added || []; overviewCrit.removed = r.removed || [];
+    showToast(on ? `"${c.label}" is now in Critical.` : `"${c.label}" removed from Critical.`);
+  } catch (err) { showToast(`Couldn't save: ${err.message}`, true); }
+}
+
 function overviewUpdateCard(c, stats) {
   const el = document.querySelector(`[data-overview-card="${c.key}"]`);
   if (!el) return;
   const top = el.querySelector(".overview-card-top");
   top.innerHTML = `<span class="overview-card-icon">${c.icon}</span>${overviewValueHtml(c, stats)}`;
-  el.classList.toggle("is-alarm", !!c.critical && Number(overviewLive[c.key]) > 0);
+  el.classList.toggle("is-alarm", overviewIsCritical(c) && Number(overviewLive[c.key]) > 0);
   window.navxRefresh?.();   // RJ 2026-11-18: sidebar badges + tab cards use the same counts
 }
 
 function overviewRenderCards(stats) {
+  overviewLastStats = stats;
   const grid = $("#overview-cards");
-  const groups = []; // preserves first-appearance order from OVERVIEW_CARDS
+  const groups = [{ name: "Critical", cards: [] }]; // Critical first, then first-appearance order from OVERVIEW_CARDS
   OVERVIEW_CARDS.filter(overviewCardVisible).forEach((c) => {
-    let g = groups.find((x) => x.name === c.group);
-    if (!g) { g = { name: c.group, cards: [] }; groups.push(g); }
+    const name = overviewIsCritical(c) ? "Critical" : (c.group === "Critical" ? "Critical - unticked" : c.group);
+    let g = groups.find((x) => x.name === name);
+    if (!g) { g = { name, cards: [] }; groups.push(g); }
     g.cards.push(c);
   });
+  if (!groups[0].cards.length) groups.shift();
   grid.innerHTML = groups.map((g) => {
     const cardsHtml = g.cards.map((c) => {
       const valueHtml = overviewValueHtml(c, stats);
       const value = overviewLive[c.key];
+      const crit = overviewIsCritical(c);
+      // a card ticked into Critical keeps its menu name so it's clear where it comes from
+      const label = crit && !c.critical && !String(c.label).toLowerCase().startsWith(String(c.group).toLowerCase()) ? `${c.group} · ${c.label}` : c.label;
       return (
-        `<button type="button" class="overview-card${c.critical ? " overview-card-critical" : ""}${c.critical && Number(value) > 0 ? " is-alarm" : ""}" style="--overview-accent:${c.color}" data-overview-card="${c.key}">` +
+        `<div class="overview-card-wrap">` +
+        `<button type="button" class="overview-card${crit ? " overview-card-critical" : ""}${crit && Number(value) > 0 ? " is-alarm" : ""}" style="--overview-accent:${crit ? "#ef4444" : c.color}" data-overview-card="${c.key}">` +
         `<div class="overview-card-top"><span class="overview-card-icon">${c.icon}</span>${valueHtml}</div>` +
-        `<div class="overview-card-label">${escapeHtml(c.label)}</div>` +
+        `<div class="overview-card-label">${escapeHtml(label)}</div>` +
         `<div class="overview-card-desc">${escapeHtml(c.desc)}</div>` +
         `<div class="overview-card-go">Open →</div>` +
-        `</button>`
+        `</button>` +
+        (overviewCanTick(c) ? `<label class="overview-crit-tick" title="${crit ? "Shown in Critical - untick to put it back in its menu group" : "Show this card in Critical (red, alarm when > 0)"}">` +
+          `<input type="checkbox" data-ov-crit="${escapeHtml(c.key)}"${crit ? " checked" : ""} /> Critical</label>` : "") +
+        `</div>`
       );
     }).join("");
     return (
@@ -969,6 +1009,7 @@ function overviewRenderCards(stats) {
     const el = grid.querySelector(`[data-overview-card="${c.key}"]`);
     if (el) el.addEventListener("click", () => overviewNavigateTo(c.page, c.subAttr, c.subValue));
   });
+  grid.querySelectorAll("[data-ov-crit]").forEach((cb) => cb.addEventListener("change", () => overviewSetCrit(cb.dataset.ovCrit, cb.checked)));
 }
 
 // RJ: "i am more interested on the data not on the number of runs" - both
@@ -1042,7 +1083,7 @@ async function loadOverview(fresh = false) {
   if (refreshBtn) { refreshBtn.disabled = true; refreshBtn.textContent = "🔄 Refreshing…"; }
   const gen = ++overviewGen;
   try {
-    const stats = await api("/api/overview/stats");
+    const [stats] = await Promise.all([api("/api/overview/stats"), overviewLoadCrit()]);
     $("#overview-connection-note").hidden = !!stats.has_connection;
     if (!stats.has_connection) {
       $("#overview-connection-note").textContent =

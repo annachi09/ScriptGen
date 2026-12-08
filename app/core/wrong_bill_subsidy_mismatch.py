@@ -16,6 +16,9 @@ Sanitary NOT subsidized when ANY of (each shown separately on the page):
   - Tariff    : billing-service tariff W-SAN01 Sanitary Charges (10000000020);
   - Billed    : its bill(s) of the billing period (default = current) carry a SANITARY concept charged on W-SAN01
                 (GCCOM_BILLING_CONCEPT.ID_FARE - the tariff actually used), whole bill or part of it.
+  RJ 2026-12-08 ("why this is detected 1103267348, it should not as both are subsidized"): a W-SAN01 line with
+  CONCEPT_AMOUNT = 0 charged nothing (1103267348: a 1-day bill 02-Dec on the contract start, 0.000 on W-SAN01 while
+  the contract is RSC 110 / W-SAN03), so only W-SAN01 lines with an amount count as "Billed" (39 of 677 dropped).
   Zero tariff W-SAN02 (EXCTARIF00 / 07 / 08 / 09: not connected / private / special / exempted) is not "not
   subsidized" - left out.
 Live 2026-12-06 (period 10000000240 Dec 2026): 9 with RSC 100 + W-SAN01 (no December bill yet), 87 whose contract says
@@ -74,7 +77,8 @@ WITH p AS (   -- sanitary + the water it is billed with (BILLTRIGGER_SECSUPPLY),
 bl AS (   -- the period's sanitary bills of those contracts: SANITARY concepts by tariff actually charged
   SELECT b.ID_CONTRACTED_SERVICE,
          COUNT(*) AS SAN_CONCEPTS,
-         SUM(CASE WHEN bc.ID_FARE = {SAN_NONSUB_FARE} THEN 1 ELSE 0 END) AS SAN01_CONCEPTS,
+         SUM(CASE WHEN bc.ID_FARE = {SAN_NONSUB_FARE} AND bc.CONCEPT_AMOUNT <> 0 THEN 1 ELSE 0 END) AS SAN01_CONCEPTS,
+         SUM(CASE WHEN bc.ID_FARE = {SAN_NONSUB_FARE} AND bc.CONCEPT_AMOUNT = 0 THEN 1 ELSE 0 END) AS SAN01_ZERO_CONCEPTS,
          SUM(CASE WHEN bc.ID_FARE = {SAN_NONSUB_FARE} THEN bc.CONCEPT_AMOUNT ELSE 0 END) AS SAN01_AMOUNT,
          SUM(bc.CONCEPT_AMOUNT) AS SAN_AMOUNT,
          MAX(b.ID_BILL) AS BILL_ID, MAX(b.BILLING_DATE) AS BILL_DATE
@@ -94,10 +98,11 @@ SELECT pf.REFERENCE, p.ID_PAYMENT_FORM, sss.ID_SUPPLY, re.FULL_NAME AS CUSTOMER_
        CASE WHEN p.SAN_EXC = '{SAN_NONSUB_EXC}' THEN 1 ELSE 0 END AS SAN_RSC_NONSUB,
        CASE WHEN p.SAN_FARE = {SAN_NONSUB_FARE} THEN 1 ELSE 0 END AS SAN_TARIFF_NONSUB,
        {int(billing_period)} AS ID_BILLING_PERIOD,
-       bl.BILL_ID, bl.BILL_DATE, bl.SAN_CONCEPTS, ISNULL(bl.SAN01_CONCEPTS, 0) AS SAN01_CONCEPTS, bl.SAN01_AMOUNT, bl.SAN_AMOUNT,
+       bl.BILL_ID, bl.BILL_DATE, bl.SAN_CONCEPTS, ISNULL(bl.SAN01_CONCEPTS, 0) AS SAN01_CONCEPTS, ISNULL(bl.SAN01_ZERO_CONCEPTS, 0) AS SAN01_ZERO_CONCEPTS,
+       bl.SAN01_AMOUNT, bl.SAN_AMOUNT,
        CASE WHEN bl.ID_CONTRACTED_SERVICE IS NULL THEN 'no bill'
             WHEN bl.SAN01_CONCEPTS = 0 THEN 'subsidized'
-            WHEN bl.SAN01_CONCEPTS = bl.SAN_CONCEPTS THEN 'whole'
+            WHEN bl.SAN01_CONCEPTS + bl.SAN01_ZERO_CONCEPTS = bl.SAN_CONCEPTS THEN 'whole'
             ELSE 'part' END AS BILLED_W_SAN01
 FROM p
 LEFT JOIN bl ON bl.ID_CONTRACTED_SERVICE = p.SAN_CS
@@ -111,5 +116,5 @@ LEFT JOIN OUC_COMMON_ADMIN.GCCOM_FARE sf ON sf.ID_FARE = p.SAN_FARE
 {_rsc("scs", "sss", "SAN_RSC").replace("scs.", "p.SAN_").replace("p.SAN_COD_EXCTARIFF", "p.SAN_EXC").replace("p.SAN_BILLING_CLASS", "p.SAN_CLASS")}
 WHERE (p.SAN_EXC = '{SAN_NONSUB_EXC}' OR p.SAN_FARE = {SAN_NONSUB_FARE} OR bl.SAN01_CONCEPTS > 0){find}
 ORDER BY CASE WHEN p.SAN_EXC = '{SAN_NONSUB_EXC}' OR p.SAN_FARE = {SAN_NONSUB_FARE} THEN 0 ELSE 1 END,
-         CASE WHEN bl.SAN01_CONCEPTS = bl.SAN_CONCEPTS THEN 0 ELSE 1 END, p.SAN_FROM DESC, pf.REFERENCE
+         CASE WHEN bl.SAN01_CONCEPTS + bl.SAN01_ZERO_CONCEPTS = bl.SAN_CONCEPTS THEN 0 ELSE 1 END, p.SAN_FROM DESC, pf.REFERENCE
 """
