@@ -1,0 +1,101 @@
+/* =====================================================================
+   ScriptGen - Taskbar of opened menus + hover preview (RJ 2026-12-09). Logic: sg-taskbar.js.
+   Windows 11 feel: frosted bar, rounded buttons, long accent underline on the active one, short one on the
+   others, live preview above the button. Uses the app tokens so light / dark both work.
+   ===================================================================== */
+body.has-sg-taskbar #app-shell main.content { padding-bottom: 66px; }
+body.has-sg-taskbar .sg-loading-chip { bottom: 62px; }
+
+.sgtb {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; height: 48px;
+  display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px;
+  background: color-mix(in srgb, var(--card-bg, #fff) 80%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+  border-top: 1px solid var(--card-border, #e2e8f0);
+  box-shadow: 0 -6px 24px rgba(15, 23, 42, .08);
+  transition: left .2s ease;
+}
+.sgtb-items { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.sgtb-items::-webkit-scrollbar { display: none; }
+
+.sgtb-item {
+  position: relative; flex: 0 1 190px; min-width: 112px; height: 38px; padding: 0 28px 0 10px;
+  display: inline-flex; align-items: center; gap: 8px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--text-primary, #0f172a); font: inherit; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; user-select: none; transition: background .15s, border-color .15s, transform .12s;
+}
+.sgtb-item:hover, .sgtb-item.is-hover { background: color-mix(in srgb, var(--sgtb-c) 10%, transparent); }
+.sgtb-item:active { transform: scale(.97); }
+.sgtb-item.is-active {
+  background: color-mix(in srgb, var(--sgtb-c) 15%, var(--card-bg, #fff));
+  border-color: color-mix(in srgb, var(--sgtb-c) 30%, transparent);
+}
+/* the Windows underline: short when open, long and coloured when active */
+.sgtb-item::after {
+  content: ""; position: absolute; left: 50%; bottom: 3px; width: 6px; height: 3px; border-radius: 3px;
+  transform: translateX(-50%); background: color-mix(in srgb, var(--text-secondary, #64748b) 70%, transparent);
+  transition: width .2s ease, background .2s ease;
+}
+.sgtb-item.is-active::after { width: 22px; background: var(--sgtb-c); }
+.sgtb-item.is-drag { opacity: .45; }
+
+.sgtb-ico { position: relative; flex: 0 0 auto; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1; color: var(--sgtb-c); }
+.sgtb-ico svg { width: 18px; height: 18px; }
+.sgtb-badge {
+  position: absolute; top: -7px; right: -10px; min-width: 16px; height: 15px; padding: 0 4px; border-radius: 999px;
+  background: var(--sgtb-c); color: #fff; font-size: 9.5px; font-weight: 800; line-height: 15px; text-align: center;
+  box-shadow: 0 0 0 2px var(--card-bg, #fff);
+}
+.sgtb-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sgtb-busy { display: none; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--sgtb-c); animation: sgtb-pulse 1s ease-in-out infinite; }
+.sgtb-item.is-busy .sgtb-busy { display: inline-block; }
+@keyframes sgtb-pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.15); } }
+.sgtb-x {
+  position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 19px; height: 19px; border-radius: 5px;
+  display: none; align-items: center; justify-content: center; font-size: 10px; color: var(--text-secondary, #64748b);
+}
+.sgtb-item:hover .sgtb-x { display: inline-flex; }
+.sgtb-x:hover { background: #ef4444; color: #fff; }
+
+.sgtb-clock {
+  flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; padding: 0 6px 0 12px;
+  border-left: 1px solid var(--card-border, #e2e8f0); color: var(--text-primary, #0f172a); font-size: 11px; line-height: 1.25; cursor: default;
+}
+.sgtb-clock b { font-size: 12px; font-weight: 700; }
+.sgtb-clock span { color: var(--text-secondary, #64748b); }
+
+/* ---- hover preview ---- */
+.sgtb-pv {
+  position: fixed; z-index: 950; width: 340px; padding: 10px; border-radius: 12px;
+  background: color-mix(in srgb, var(--card-bg, #fff) 92%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4);
+  border: 1px solid var(--card-border, #e2e8f0); box-shadow: 0 18px 48px rgba(15, 23, 42, .22), 0 2px 8px rgba(15, 23, 42, .08);
+  opacity: 0; transform: translateY(8px) scale(.98); transform-origin: bottom center;
+  transition: opacity .16s ease, transform .16s ease; cursor: pointer;
+}
+.sgtb-pv[hidden] { display: none; }
+.sgtb-pv.is-on { opacity: 1; transform: none; }
+.sgtb-pv-head { display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; min-width: 0; }
+.sgtb-pv-ico { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--sgtb-c); font-size: 15px; flex: 0 0 auto; }
+.sgtb-pv-ico svg { width: 16px; height: 16px; }
+.sgtb-pv-title { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 700; color: var(--text-primary, #0f172a); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sgtb-pv-title small { margin-left: 6px; font-weight: 600; color: var(--text-secondary, #64748b); }
+.sgtb-pv-close { width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary, #64748b); font-size: 11px; cursor: pointer; }
+.sgtb-pv-close:hover { background: #ef4444; color: #fff; }
+.sgtb-pv-body {
+  position: relative; width: 320px; height: 190px; overflow: hidden; border-radius: 8px;
+  border: 1px solid var(--card-border, #e2e8f0); background: var(--content-bg, #f8fafc);
+}
+.sgtb-pv.is-active .sgtb-pv-body { box-shadow: 0 0 0 2px var(--sgtb-c); }
+.sgtb-pv-body::after { content: ""; position: absolute; inset: 0; }   /* the copy is never clickable */
+.sgtb-pv-stage { transform-origin: top left; pointer-events: none; box-sizing: border-box; }
+.sgtb-pv-stage .page.sgtb-copy { display: block !important; animation: none !important; }
+.sgtb-pv-stage .sgtb-copy * { animation: none !important; transition: none !important; }
+
+.sgtb-menu {
+  position: fixed; z-index: 960; min-width: 150px; padding: 5px; border-radius: 10px;
+  background: var(--card-bg, #fff); border: 1px solid var(--card-border, #e2e8f0); box-shadow: 0 12px 32px rgba(15, 23, 42, .18);
+}
+.sgtb-menu[hidden] { display: none; }
+.sgtb-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; font: inherit; font-size: 12.5px; color: var(--text-primary, #0f172a); cursor: pointer; }
+.sgtb-menu button:hover { background: color-mix(in srgb, var(--accent, #6366f1) 10%, transparent); }

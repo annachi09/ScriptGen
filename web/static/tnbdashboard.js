@@ -17,6 +17,26 @@
   const sum = (list) => list.reduce((s, r) => s + (Number(r.total_amount) || 0), 0);
   if (!el("tnb1-detect-btn")) return;
 
+  // RJ 2026-12-09: "for tnb, always have the 3 field ... selected account, transferred account, and default by system".
+  // Same 3 cells on every RCCS-based case (1, 2, 3, 6); data from server _tnb_accounts / tnb_dashboard.apply_accounts.
+  const ACCT_TH = `<th title="TNBDESTACC on the RCCS">Selected account</th><th title="Where the Debt Transfer actually moved the money (transfer pairs)">Transferred account</th><th title="The account the system defaults to - detection rule not provided yet">Default by system</th>`;
+  function acctTds(r, selExtra = "") {
+    const sel = r.acct_selected, tr = r.acct_transferred, dflt = r.acct_default;
+    const trList = String(tr || "").split(",").map((x) => x.trim()).filter(Boolean);
+    const differs = sel && trList.length && trList.some((x) => x !== sel);
+    const selTd = sel ? `<b>${esc(sel)}</b>${selExtra}` : `<span class="hint-text">none selected</span>`;
+    const trTd = trList.length
+      ? `<b style="color:${differs ? "#ef4444" : "#10b981"};">${trList.map(esc).join(", ")}</b> <span class="sg-pill" data-tone="${differs ? "bad" : "ok"}">${differs ? "≠ selected" : sel ? "= selected" : "transferred"}</span>`
+        + `<br><small class="hint-text">${r.acct_transferred_amount != null && r.acct_transferred_amount !== "" ? money(r.acct_transferred_amount) : ""}${r.acct_dt_at ? ` · Debt Transfer ${esc(day(r.acct_dt_at))}` : ""}</small>`
+      : `<span class="hint-text">not transferred${r.acct_dt_at ? `<br><small>Debt Transfer ran ${esc(day(r.acct_dt_at))}, no transfer pair</small>` : ""}</span>`;
+    const dfTd = dflt ? `${esc(dflt)}${sel && dflt !== sel ? ` <span class="sg-pill" data-tone="warn">≠ selected</span>` : ""}`
+      : `<span class="hint-text" title="RJ 2026-12-09: the rule to detect it is not provided yet">rule pending</span>`;
+    return `<td>${selTd}</td><td>${trTd}</td><td>${dfTd}</td>`;
+  }
+  const ACCT_CSV_HEAD = ["SELECTED_ACCOUNT", "TRANSFERRED_ACCOUNT", "TRANSFERRED_AMOUNT", "DEFAULT_BY_SYSTEM"];
+  const acctCsv = (r) => [r.acct_selected, r.acct_transferred, r.acct_transferred_amount, r.acct_default];
+  window.tnbAcct = { ACCT_TH, acctTds };
+
   document.querySelectorAll(".da-subnav-btn[data-tnbd-sub]").forEach((btn) => btn.addEventListener("click", () => {
     document.querySelectorAll(".da-subnav-btn[data-tnbd-sub]").forEach((b) => b.classList.toggle("is-active", b === btn));
     document.querySelectorAll(".da-subpage[data-tnbd-sub]").forEach((p) => p.classList.toggle("is-active", p.dataset.tnbdSub === btn.dataset.tnbdSub));
@@ -31,7 +51,7 @@
   function visible() {
     const terms = sgStd.terms(el("tnb1-search"));   // RJ 2026-11-26: paste-many filter
     return S.rows.filter((r) => (!S.filter || PRED[S.filter](r))
-      && sgStd.matches(terms, [r.src_reference, r.dest_reference, r.cod_ref_complaint, r.bill_number, r.id_bill]));
+      && sgStd.matches(terms, [r.src_reference, r.dest_reference, r.acct_transferred, r.cod_ref_complaint, r.bill_number, r.id_bill]));
   }
 
   // RJ 2026-12-03: contract status (GCCOM_CONTRACTED_SERVICE.STATUS) of the source / destination contract
@@ -63,14 +83,13 @@
       <td><input type="checkbox" data-tnb1-id="${esc(key(r))}" ${S.sel.has(key(r)) ? "checked" : ""} /></td>
       <td><b>${esc(r.cod_ref_complaint)}</b> <span class="sg-pill" data-tone="${r.rccs_type === "5163COMTYP" ? "info" : "warn"}" title="${esc(r.rccs_type)}">${esc(r.rccs_type_en)}</span><br><small class="hint-text">solved ${esc(day(r.rccs_update_date))} · opened ${esc(day(r.rccs_date))}</small></td>
       <td>${esc(r.src_reference)} ${csPill(r.bill_cs_status, r.bill_cs_status_en, r.bill_cs)}<br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.src_id_payment_form)} · contract ${esc(r.bill_cs)} · terminated ${esc(day(r.termination_date)) || "-"}</small></td>
-      <td>${esc(r.dest_reference)} ${csPill(r.dest_cs_status, r.dest_cs_status_en, r.dest_cs)}<br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.dest_id_payment_form) || "?"}${r.dest_cs ? ` · contract ${esc(r.dest_cs)}` : ""}</small></td>
-      <td>${r.proposed_dest ? `${esc(r.proposed_dest)}${r.proposed_dest !== r.dest_reference ? ` <span class="sg-pill" data-tone="warn" title="Differs from the selected destination">differs</span>` : ""}` : `<span class="hint-text" title="RJ 2026-11-26: the query for the system's proposed account comes later">pending query</span>`}</td>
+      ${acctTds(r, ` ${csPill(r.dest_cs_status, r.dest_cs_status_en, r.dest_cs)}<br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.dest_id_payment_form) || "?"}${r.dest_cs ? ` · contract ${esc(r.dest_cs)}` : ""}</small>`)}
       <td>${esc(r.bill_number)}<br><small class="hint-text" title="RJ 2026-12-03: the TNB bill must be on/after the termination of its contract">ID_BILL ${esc(r.id_bill)} · bill date ${esc(day(r.billing_date))} · created ${esc(day(r.bill_create_date))}</small></td>
       <td style="text-align:right;">${money(r.total_amount)}<br><small class="hint-text">pending ${money(r.pending_amount)}</small></td>
       <td>${settlementPill(r)}${r.last_payment_date ? `<br><small class="hint-text">paid ${esc(day(r.last_payment_date))}</small>` : ""}</td>
       <td><span class="sg-pill" data-tone="${r.dt_action_status === "ACTSTA0002" ? "warn" : "neutral"}" title="${esc(r.dt_action_status)}">${esc(r.dt_action_status_en || "-")}</span><br><small class="hint-text">${esc(day(r.dt_action_date))}</small></td>
     </tr>`).join("")
-      || `<tr><td colspan="9" class="hint-text">${S.rows.length ? "No row matches the filter." : "Every solved TNB RCCS has its debt transferred."}</td></tr>`;
+      || `<tr><td colspan="10" class="hint-text">${S.rows.length ? "No row matches the filter." : "Every solved TNB RCCS has its debt transferred."}</td></tr>`;
     el("tnb1-check-all").checked = rows.length > 0 && rows.every((r) => S.sel.has(key(r)));
     el("tnb1-export-btn").disabled = !S.rows.length;
     el("tnb1-export-btn").textContent = S.sel.size ? `⬇ Export CSV (${S.sel.size} ticked)` : "⬇ Export CSV";
@@ -91,8 +110,8 @@
   function exportCsv() {
     const list = S.sel.size ? S.rows.filter((r) => S.sel.has(key(r))) : visible();
     const cols = ["cod_ref_complaint", "rccs_type_en", "id_complaint", "rccs_date", "rccs_update_date", "src_reference", "src_id_payment_form",
-      "dest_reference", "dest_id_payment_form", "proposed_dest", "id_bill", "bill_number", "billing_date", "bill_create_date", "total_amount",
-      "pending_amount", "settlement", "payment_modes_en", "last_payment_date", "proposed_dest", "dt_action_status_en", "dt_action_date",
+      "dest_reference", "dest_id_payment_form", "acct_selected", "acct_transferred", "acct_transferred_amount", "acct_default", "id_bill", "bill_number", "billing_date", "bill_create_date", "total_amount",
+      "pending_amount", "settlement", "payment_modes_en", "last_payment_date", "dt_action_status_en", "dt_action_date",
       "bill_cs", "bill_cs_status_en", "termination_date", "dest_cs", "dest_cs_status_en"];   // RJ 2026-12-03 contract status
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const csv = [cols.map((c) => c.toUpperCase()).join(","), ...list.map((r) => cols.map((c) => q(r[c])).join(","))].join("\r\n");
@@ -151,12 +170,11 @@
       <td><input type="checkbox" data-tnb5-id="${esc(wkey(r))}" ${W.sel.has(wkey(r)) ? "checked" : ""} /></td>
       <td><b>${esc(r.cod_ref_complaint)}</b> <span class="sg-pill" data-tone="${r.rccs_type === "5163COMTYP" ? "info" : "warn"}">${esc(r.rccs_type_en)}</span><br><small class="hint-text">solved ${esc(day(r.rccs_update_date))}</small></td>
       <td>${esc(r.src_reference)}<br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.src_id_payment_form)}</small></td>
-      <td>${esc(r.dest_reference)}<br><small class="hint-text">selected ${esc(day(r.dest_selected_at)) || "-"}</small></td>
-      <td><b style="color:#ef4444;">${r.actual_references.map(esc).join(", ")}</b><br><small class="hint-text">${r.actual_via_rccs ? `= destination of ${esc(r.actual_via_rccs)}` : "not a destination of any TNB RCCS"}</small></td>
+      ${acctTds(r, `<br><small class="hint-text">selected ${esc(day(r.dest_selected_at)) || "-"}</small>`).replace("</b> <span", `</b><br><small class="hint-text">${r.actual_via_rccs ? `= destination of ${esc(r.actual_via_rccs)}` : "not a destination of any TNB RCCS"}</small> <span`)}
       <td>${esc(r.bill_number)}<br><small class="hint-text">${money(r.total_amount)} · pending ${money(r.pending_amount)}</small></td>
       <td>${esc(day(r.transfer_at))} <span class="sg-pill" data-tone="${r.selected_after_transfer ? "warn" : "bad"}">${r.selected_after_transfer ? "before selection" : "after selection"}</span><br>
         <small class="hint-text">${r.pair_list.map((p) => `${money(p.amount)}: ${esc(p.credit_bill)} → ${esc(p.to_bill)}`).join(" · ")}</small></td>
-    </tr>`).join("") || `<tr><td colspan="7" class="hint-text">${W.rows.length ? "No row matches the filter." : "Every transfer went to the selected destination."}</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="8" class="hint-text">${W.rows.length ? "No row matches the filter." : "Every transfer went to the selected destination."}</td></tr>`;
     el("tnb5-check-all").checked = rows.length > 0 && rows.every((r) => W.sel.has(wkey(r)));
     el("tnb5-export-btn").disabled = !W.rows.length;
     el("tnb5-export-btn").textContent = W.sel.size ? `⬇ Export CSV (${W.sel.size} ticked)` : "⬇ Export CSV";
@@ -175,11 +193,11 @@
   function wExport() {
     const list = W.sel.size ? W.rows.filter((r) => W.sel.has(wkey(r))) : wVisible();
     const head = ["RCCS", "TYPE", "SOURCE_REFERENCE", "SOURCE_ID_PAYMENT_FORM", "SELECTED_DESTINATION", "DESTINATION_SELECTED_AT", "ACTUALLY_TRANSFERRED_TO",
-      "ACTUAL_IS_DESTINATION_OF_RCCS", "TNB_BILL_NUMBER", "ID_BILL", "TNB_AMOUNT", "TNB_PENDING", "TRANSFER_AT", "SELECTED_AFTER_TRANSFER", "TRANSFER_PAIRS"];
+      "ACTUAL_IS_DESTINATION_OF_RCCS", "TNB_BILL_NUMBER", "ID_BILL", "TNB_AMOUNT", "TNB_PENDING", "TRANSFER_AT", "SELECTED_AFTER_TRANSFER", "TRANSFER_PAIRS", "DEFAULT_BY_SYSTEM"];
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [head.join(","), ...list.map((r) => [r.cod_ref_complaint, r.rccs_type_en, r.src_reference, r.src_id_payment_form, r.dest_reference, r.dest_selected_at,
       r.actual_references.join(" "), r.actual_via_rccs, r.bill_number, r.id_bill, r.total_amount, r.pending_amount, r.transfer_at, r.selected_after_transfer ? "Y" : "N",
-      r.pair_list.map((p) => `${p.credit_bill}(-${p.amount})->${p.to_bill}@${p.to_reference}`).join(" ")].map(q).join(","))];
+      r.pair_list.map((p) => `${p.credit_bill}(-${p.amount})->${p.to_bill}@${p.to_reference}`).join(" "), r.acct_default].map(q).join(","))];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/csv" }));
     a.download = `tnb_transferred_to_wrong_account_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
@@ -245,10 +263,11 @@
       <td><b>${esc(r.cod_ref_complaint)}</b> <span class="sg-pill" data-tone="${r.rccs_type === "5163COMTYP" ? "info" : "warn"}">${esc(r.rccs_type_en)}</span><br><small class="hint-text">opened ${esc(day(r.rccs_date))} · updated ${esc(day(r.rccs_update_date))}</small></td>
       <td>${statusPill(r)}${usage(r.motive) ? `<br><small class="hint-text" title="${esc(r.motive)}">TNB usage ${esc(usage(r.motive))}</small>` : ""}</td>
       <td>${esc(r.reference)}<br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.id_payment_form)} · service ${esc(r.id_offered_service)}</small></td>
+      ${acctTds(r)}
       <td>${r.cancelled_list.map((c) => `<div><span class="sg-pill" data-tone="bad">Cancelled</span> ${esc(c.id)}<br><small class="hint-text">from ${esc(c.from) || "-"} · cancelled ${esc(c.drop || c.updated) || "-"}${c.reason ? ` · ${esc(c.reason)}` : ""}</small></div>`).join("")}</td>
       <td>${r.other_list.length ? r.other_list.map((c) => `<div>${esc(c.id)} <small class="hint-text">${esc(c.status_en)}</small></div>`).join("") : `<span class="hint-text">none</span>`}</td>
       <td>${r.tnb_id_bill ? `${esc(r.tnb_bill_number)}<br><small class="hint-text">${money(r.tnb_amount)} · pending ${money(r.tnb_pending)} · on ${esc(r.tnb_bill_cs)} </small>${r.tnb_on_cancelled ? `<span class="sg-pill" data-tone="bad">cancelled contract</span>` : `<small class="hint-text">(${esc(r.tnb_bill_cs_status_en)})</small>`}` : `<span class="hint-text">not billed</span>`}</td>
-    </tr>`).join("") || `<tr><td colspan="7" class="hint-text">${C.rows.length ? "No row matches the filter." : "No TNB RCCS is linked to a cancelled contract."}</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="10" class="hint-text">${C.rows.length ? "No row matches the filter." : "No TNB RCCS is linked to a cancelled contract."}</td></tr>`;
     el("tnb2-check-all").checked = rows.length > 0 && rows.every((r) => C.sel.has(ckey(r)));
     el("tnb2-export-btn").disabled = !C.rows.length;
     el("tnb2-export-btn").textContent = C.sel.size ? `⬇ Export CSV (${C.sel.size} ticked)` : "⬇ Export CSV";
@@ -267,12 +286,12 @@
   function cExport() {
     const list = C.sel.size ? C.rows.filter((r) => C.sel.has(ckey(r))) : cVisible();
     const head = ["RCCS", "TYPE", "TNB_STATUS", "STATUS_CODE", "RCCS_DATE", "RCCS_UPDATE_DATE", "TNB_USAGE", "REFERENCE", "ID_PAYMENT_FORM",
-      "ID_OFFERED_SERVICE", "CANCELLED_CONTRACTS", "OTHER_CONTRACTS", "ONLY_CANCELLED", "TNB_BILL_NUMBER", "TNB_AMOUNT", "TNB_PENDING", "TNB_BILL_CONTRACT", "TNB_BILL_CONTRACT_STATUS"];
+      "ID_OFFERED_SERVICE", "CANCELLED_CONTRACTS", "OTHER_CONTRACTS", "ONLY_CANCELLED", "TNB_BILL_NUMBER", "TNB_AMOUNT", "TNB_PENDING", "TNB_BILL_CONTRACT", "TNB_BILL_CONTRACT_STATUS", ...ACCT_CSV_HEAD];
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [head.join(","), ...list.map((r) => [r.cod_ref_complaint, r.rccs_type_en, r.status_en, r.cod_status_complaint, r.rccs_date, r.rccs_update_date,
       usage(r.motive), r.reference, r.id_payment_form, r.id_offered_service, r.cancelled_list.map((c) => c.id).join(" "),
       r.other_list.map((c) => `${c.id} ${c.status_en}`).join("; "), r.only_cancelled ? "Y" : "N", r.tnb_bill_number, r.tnb_amount, r.tnb_pending,
-      r.tnb_bill_cs, r.tnb_bill_cs_status_en].map(q).join(","))];
+      r.tnb_bill_cs, r.tnb_bill_cs_status_en, ...acctCsv(r)].map(q).join(","))];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/csv" }));
     a.download = `tnb_on_cancelled_contract_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
@@ -309,7 +328,7 @@
   function nVisible() {
     const terms = sgStd.terms(el("tnb6-search"));
     return N.rows.filter((r) => (!N.filter || NPRED[N.filter](r)) && (!N.status || r.cod_status_complaint === N.status)
-      && sgStd.matches(terms, [r.cod_ref_complaint, r.reference, r.niss, r.id_payment_form, r.other_rccs]));
+      && sgStd.matches(terms, [r.cod_ref_complaint, r.reference, r.niss, r.id_payment_form, r.other_rccs, r.acct_selected, r.acct_transferred]));
   }
   function nRender() {
     const newRdg = (l) => l.reduce((s, r) => s + (Number(r.new_readings) || 0), 0);
@@ -334,13 +353,14 @@
       <td><b>${esc(r.cod_ref_complaint)}</b> <span class="sg-pill" data-tone="${r.rccs_type === "5163COMTYP" ? "info" : "warn"}" title="${esc(r.rccs_type)}">${esc(r.rccs_type_en)}</span><br><small class="hint-text">opened ${esc(day(r.rccs_date))}</small></td>
       <td><span class="sg-pill" data-tone="warn" title="${esc(r.cod_status_complaint)}">${esc(r.status_en)}</span></td>
       <td>${esc(r.reference)}<br><small class="hint-text">NISS ${esc(r.niss)} · ID_PAYMENT_FORM ${esc(r.id_payment_form)}</small></td>
+      ${acctTds(r)}
       <td>${fmt(r.rccs_readings)} readings · ${fmt(r.rccs_periods)} periods<br><small class="hint-text">${esc(day(r.rccs_from_date))} → ${esc(day(r.rccs_to_date))} · ready ${usageFmt(r.rccs_ready_num)}</small></td>
       <td>${fmt(r.new_readings)} readings<br><small class="hint-text">${esc(day(r.new_first_date))} → ${esc(day(r.new_last_date))}${r.in_other ? ` · <span class="sg-pill" data-tone="info" title="${esc(r.new_in_other_rccs)} of them linked to another TNB RCCS">in ${esc(r.other_rccs)}</span>` : ""}</small></td>
       <td style="text-align:right;"><b>${fmt(r.new_periods)}</b><br><small class="hint-text">${fmt(r.total_periods)} in total</small></td>
       <td style="text-align:right;"><b>${usageFmt(r.new_ready_num)}</b></td>
       <td><small class="hint-text">${r.period_list.map((p) => `${esc(p.date.slice(0, 7))}: ${usageFmt(p.ready)}`).join(" · ")}</small></td>
-    </tr>`).join("") + (rows.length > shown.length ? `<tr><td colspan="9" class="hint-text">Showing the first ${fmt(shown.length)} of ${fmt(rows.length)} - filter / search to narrow, Export CSV has them all.</td></tr>` : "")
-      || `<tr><td colspan="9" class="hint-text">${N.rows.length ? "No row matches the filter." : "No open TNB RCCS has newer TNB readings."}</td></tr>`;
+    </tr>`).join("") + (rows.length > shown.length ? `<tr><td colspan="12" class="hint-text">Showing the first ${fmt(shown.length)} of ${fmt(rows.length)} - filter / search to narrow, Export CSV has them all.</td></tr>` : "")
+      || `<tr><td colspan="12" class="hint-text">${N.rows.length ? "No row matches the filter." : "No open TNB RCCS has newer TNB readings."}</td></tr>`;
     el("tnb6-check-all").checked = rows.length > 0 && rows.every((r) => N.sel.has(nkey(r)));
     el("tnb6-export-btn").disabled = !N.rows.length;
     el("tnb6-export-btn").textContent = N.sel.size ? `⬇ Export CSV (${N.sel.size} ticked)` : "⬇ Export CSV";
@@ -360,12 +380,12 @@
     const list = N.sel.size ? N.rows.filter((r) => N.sel.has(nkey(r))) : nVisible();
     const head = ["RCCS", "TYPE", "STATUS", "STATUS_CODE", "RCCS_DATE", "REFERENCE", "ID_PAYMENT_FORM", "NISS", "ID_SECTOR_SUPPLY",
       "RCCS_READINGS", "RCCS_PERIODS", "RCCS_READY_USAGE", "RCCS_FROM_DATE", "RCCS_TO_DATE",
-      "NEW_READINGS", "NEW_PERIODS", "NEW_READY_USAGE", "NEW_FIRST_DATE", "NEW_LAST_DATE", "TOTAL_PERIODS", "NEW_IN_OTHER_RCCS", "OTHER_RCCS", "NEW_READY_BY_PERIOD"];
+      "NEW_READINGS", "NEW_PERIODS", "NEW_READY_USAGE", "NEW_FIRST_DATE", "NEW_LAST_DATE", "TOTAL_PERIODS", "NEW_IN_OTHER_RCCS", "OTHER_RCCS", "NEW_READY_BY_PERIOD", ...ACCT_CSV_HEAD];
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [head.join(","), ...list.map((r) => [r.cod_ref_complaint, r.rccs_type_en, r.status_en, r.cod_status_complaint, r.rccs_date, r.reference,
       r.id_payment_form, r.niss, r.id_sector_supply, r.rccs_readings, r.rccs_periods, r.rccs_ready_num, r.rccs_from_date, r.rccs_to_date,
       r.new_readings, r.new_periods, r.new_ready_num, r.new_first_date, r.new_last_date, r.total_periods, r.new_in_other_rccs, r.other_rccs,
-      r.period_list.map((p) => `${p.date}=${p.ready}`).join(" ")].map(q).join(","))];
+      r.period_list.map((p) => `${p.date}=${p.ready}`).join(" "), ...acctCsv(r)].map(q).join(","))];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/csv" }));
     a.download = `tnb_continues_${new Date().toISOString().slice(0, 10)}.csv`; a.click();
@@ -405,6 +425,7 @@
     { id: "cycledisc", n: 4, btn: "tcd-detect-btn", title: "Cycle vs Disconnection", sub: "Cycle + disconnection reading on the same date, one is TNB" },
     { id: "disctnb", n: 5, btn: "dtnb-detect-btn", title: "TNB disconnections", sub: "Disconnection reading in TNB with ready usage" },
     { id: "continues", n: 6, btn: "tnb6-detect-btn", title: "Continues TNB", sub: "Open TNB RCCS still getting TNB readings after creation" },   // RJ 2026-12-06
+    { id: "onlycancelled", n: 8, btn: "tnb8-detect-btn", title: "Only cancelled contracts", sub: "Accounts whose contracts of a service are all cancelled" },   // RJ 2026-12-09 (tnbonlycancelled.js)
   ];
   const num = (v) => Number(String(v ?? "").replace(/,/g, "")) || 0;
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -440,6 +461,7 @@
   function data() {
     const r1 = S.rows, r2 = C.rows, r3 = typeof tcdRows !== "undefined" ? tcdRows : [], r4 = typeof dtnbRows !== "undefined" ? dtnbRows : [];   // app.js top-level lets
     const r6 = N.rows;   // RJ 2026-12-06 Continues TNB
+    const r8 = window.tnbOnlyCancelled?.state.rows || [];   // RJ 2026-12-09 Case 8 (tnbonlycancelled.js)
     const r5 = W.rows, w5after = r5.filter((r) => !r.selected_after_transfer);
     const pend = r1.filter((r) => r.settlement === "pending"), paid = r1.filter((r) => r.settlement === "paid_source");
     const only = r2.filter((r) => r.only_cancelled), onlyOpen = only.filter((r) => r.status_group === "open");
@@ -447,7 +469,7 @@
     const outC = r3.filter((r) => String(r.in_contract) !== "1");
     const after = r4.filter((r) => r.days_from_end !== "" && r.days_from_end != null && Number(r.days_from_end) > 0);
     const noCs = r4.filter((r) => !r.id_contracted_service);
-    return { r1, r2, r3, r4, r5, r6, w5after, pend, paid, only, onlyOpen, tnbC, tnbD, outC, after, noCs,
+    return { r1, r2, r3, r4, r5, r6, r8, acc8: new Set(r8.map((r) => r.id_payment_form)).size, w5after, pend, paid, only, onlyOpen, tnbC, tnbD, outC, after, noCs,
       amt1: sum(r1), amt5: r5.reduce((s, r) => s + (Number(r.transferred_amount) || 0), 0), amtPend: sum(pend), amtPaid: sum(paid),
       rccs1: new Set(r1.map((r) => r.cod_ref_complaint)).size,
       ready4: r4.reduce((s, r) => s + num(r.ready_usage), 0), ready3: r3.reduce((s, r) => s + num(r.c_ready_usage) + num(r.d_ready_usage), 0),
@@ -464,8 +486,8 @@
 
   function caseCard(c, d) {
     const busy = loading(c.id);
-    const n = { nottransferred: d.r1.length, wrongdest: d.r5.length, cancelled: d.only.length, cycledisc: d.r3.length, disctnb: d.r4.length, continues: d.r6.length }[c.id];
-    const unit = { nottransferred: "bills", wrongdest: "bills", cancelled: "RCCS", cycledisc: "pairs", disctnb: "readings", continues: "RCCS" }[c.id];
+    const n = { nottransferred: d.r1.length, wrongdest: d.r5.length, cancelled: d.only.length, cycledisc: d.r3.length, disctnb: d.r4.length, continues: d.r6.length, onlycancelled: d.acc8 }[c.id];
+    const unit = { nottransferred: "bills", wrongdest: "bills", cancelled: "RCCS", cycledisc: "pairs", disctnb: "readings", continues: "RCCS", onlycancelled: "accounts" }[c.id];
     let body = "";
     if (c.id === "nottransferred") body =
       stat("Amount not transferred", money(d.amt1), "warn") + stat("RCCS", fmt(d.rccs1)) + stat("Still pending on old account", `${fmt(d.pend.length)} · ${money(d.amtPend)}`, d.pend.length ? "warn" : "") +
@@ -493,6 +515,13 @@
       body = stat("New TNB readings", fmt(d.r6.reduce((s, r) => s + (Number(r.new_readings) || 0), 0))) + stat("3+ new periods", fmt(long), long ? "bad" : "") +
         stat("New ready usage > 0", fmt(used), used ? "warn" : "") +
         bar([{ v: long, tone: "bad", label: "3+ periods" }, { v: d.r6.length - long, tone: "warn", label: "1-2 periods" }]); }
+    if (c.id === "onlycancelled") {   // RJ 2026-12-09
+      const accs = (l) => new Set(l.map((r) => r.id_payment_form)).size;
+      const all = d.r8.filter((r) => String(r.acct_all_cancelled) === "1"), notLive = d.r8.filter((r) => !r.supply_live_ref), tnb = d.r8.filter((r) => Number(r.n_tnb_rccs) > 0);
+      body = stat("Sector supplies", fmt(d.r8.length)) + stat("Supply not live elsewhere", fmt(notLive.length), notLive.length ? "bad" : "") +
+        stat("With a TNB RCCS", `${fmt(accs(tnb))} accounts`, tnb.length ? "bad" : "") +
+        bar([{ v: accs(all), tone: "warn", label: "All services cancelled" }, { v: d.acc8 - accs(all), tone: "info", label: "Other services live" }]);
+    }
     const tone = busy ? "neutral" : n ? "bad" : "ok";
     return `<article class="tnbx-case" data-tone="${tone}">
       <header><span class="tnbx-case-n">Case ${c.n}</span><span class="tnbx-chip" data-tone="${tone}">${busy ? "Scanning…" : n ? "Needs action" : "Clear"}</span></header>
@@ -548,7 +577,7 @@
   function openCase(id, filter, find) {
     const b = document.querySelector(`.da-subnav-btn[data-tnbd-sub="${id}"]`); if (b) b.click();
     if (id === "nottransferred" && filter) { S.filter = filter; render(); }
-    if (find) { const inp = el({ nottransferred: "tnb1-search", wrongdest: "tnb5-search", cancelled: "tnb2-search", continues: "tnb6-search" }[id]); if (inp) { if (id === "cancelled") C.filter = null; inp.value = find; inp.dispatchEvent(new Event("input")); } }
+    if (find) { const inp = el({ nottransferred: "tnb1-search", wrongdest: "tnb5-search", cancelled: "tnb2-search", continues: "tnb6-search", onlycancelled: "tnb8-search" }[id]); if (inp) { if (id === "cancelled") C.filter = null; inp.value = find; inp.dispatchEvent(new Event("input")); } }
     document.getElementById("page-tnbdashboard")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   el("tnbx-summary").addEventListener("click", (e) => {

@@ -11,6 +11,7 @@
 <!-- RJ 2026-11-04 Billing Statistics -->
   <link rel="stylesheet" href="/navx.css" /><!-- RJ 2026-11-18 new sidebar + tab cards -->
   <link rel="stylesheet" href="/sg-theme.css" />
+  <link rel="stylesheet" href="/sg-taskbar.css" /><!-- RJ 2026-12-09 taskbar of opened menus -->
   <link rel="stylesheet" href="/sg-motion.css" /><!-- RJ 2026-12-06 share cards (no more gauges) + KPI motion --><!-- RJ 2026-11-27 uniform Billing Statistics look on every page (loaded last) -->
 </head>
 <body>
@@ -2274,7 +2275,60 @@
         <nav class="da-subnav" aria-label="Reading Discrepancies tabs">
           <button type="button" class="da-subnav-btn is-active" data-rdisc-sub="pending">Pending validation &gt; 3 days</button>
           <button type="button" class="da-subnav-btn" data-rdisc-sub="unbilled">Unbilled readings</button>
+          <button type="button" class="da-subnav-btn" data-rdisc-sub="actreact" title="Electricity cycle readings: active / reactive of the same supply, period and date - one Sent to bill, the other Anomalous">Active / reactive: sent vs anomalous</button><!-- RJ 2026-12-09 -->
         </nav>
+
+        <!-- RJ 2026-12-09 case 3: "Ele Active reactive reading, 1 is sent to bill, 1 anomalous for the same period and sector supply,
+             same reading date. cycle reading". readingactreact.js - app/core/reading_active_reactive.py -->
+        <div class="da-subpage" data-rdisc-sub="actreact">
+          <details class="biss-info-banner">
+            <summary>ℹ️ How this works</summary>
+            Electricity sector supply, two <strong>Cycle</strong> readings (TIPTL00003) with the same <strong>sector supply</strong>, <strong>billing period</strong>
+            and <strong>reading date</strong>: one <strong>Active Energy</strong> (TPCONS0001), one <strong>Reactive Energy</strong> (TPCONS0002) - one is
+            <strong>Sent to bill</strong> (6000STSRED), the other is <strong>Anomalous consumption</strong> (5000STSRED). One row per pair, both directions.
+            Account = the electricity contract on the supply that started on or before the reading date. Item to bill = the Sent-to-bill reading's
+            GCCOM_READINGS_ITEMSTOBILL row.
+          </details>
+          <div class="card">
+            <div class="card-header"><h2>Active / reactive - one Sent to bill, one Anomalous</h2>
+              <div class="card-header-actions">
+                <button type="button" class="btn btn-pill-sm" id="rar-copy-btn" disabled title="Copy the reading ids shown (sent + anomalous, one per line)">📋 Copy reading ids</button>
+                <button type="button" class="btn btn-pill-sm" id="rar-export-btn" disabled>⬇ Export CSV</button>
+              </div>
+            </div>
+            <div class="sg-find" data-sg-find="rar">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search">🔎 Search</button>
+                <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search" hidden>
+                <textarea id="rar-find" class="text-input sg-find-input" rows="2" placeholder="Account number, NISS, supply, sector supply or reading id - one per line or comma separated"></textarea>
+                <div class="sg-find-side">
+                  <button type="button" class="btn btn-pill sg-find-go" id="rar-find-btn">🔎 Search</button>
+                  <span class="sg-find-count" id="rar-find-count">Enter = search</span>
+                </div>
+              </div>
+              <div class="sg-find-pane" data-pane="all">
+                <p class="sg-find-desc">Every electricity supply with an active / reactive cycle pair split between Sent to bill and Anomalous (~2 s).</p>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="rar-detect-btn">⚡ Detect all</button></div>
+              </div>
+            </div>
+            <div class="hint-text" id="rar-meta">Scanning on open…</div>
+            <div id="rar-kpis"></div>
+            <div class="key-panel-row" style="gap:10px;flex-wrap:wrap;align-items:center;">
+              <textarea id="rar-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: account / NISS / customer / reading … or paste many" style="width:300px;"></textarea>
+              <span class="hint-text" id="rar-search-count"></span>
+              <button type="button" class="btn btn-pill-sm" id="rar-clear" hidden>✕ Clear filters</button>
+              <span class="hint-text" id="rar-shown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:12px;">
+              <table class="data-grid" id="rar-table">
+                <thead><tr><th>Sector supply</th><th>Account</th><th>Period / reading date</th><th>Sent to bill</th><th>Anomalous</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div><!-- /actreact -->
 
         <!-- RJ 2026-10-16: tab 2 - unbilled readings per billing period (dashboard) -->
         <div class="da-subpage" data-rdisc-sub="unbilled">
@@ -3560,6 +3614,8 @@
           <button type="button" class="da-subnav-btn" data-tnbd-sub="cycledisc">Case 4 · Cycle vs Disconnection</button>
           <button type="button" class="da-subnav-btn" data-tnbd-sub="disctnb">Case 5 · TNB disconnections</button>
           <button type="button" class="da-subnav-btn" data-tnbd-sub="continues" title="Open TNB RCCS whose supply kept getting TNB readings after the RCCS was created">Case 6 · Continues TNB</button><!-- RJ 2026-12-06 -->
+          <button type="button" class="da-subnav-btn" data-tnbd-sub="sanitarytwice" title="Two live TNB bills on the same sanitary sector supply, same billing date">Case 7 · Sanitary billed twice</button><!-- RJ 2026-12-09 moved from Sanitary -->
+          <button type="button" class="da-subnav-btn" data-tnbd-sub="onlycancelled" title="Accounts whose contracts of an offered service are all cancelled - per sector supply, when created and cancelled">Case 8 · Only cancelled contracts</button><!-- RJ 2026-12-09 -->
         </nav>
 
         <!-- RJ 2026-11-25: Summary - headline KPIs, one card per case, Electricity vs Water, priority list -->
@@ -3624,7 +3680,7 @@
             <div class="grid-wrap" style="margin-top:12px;">
               <table class="data-grid" id="tnb1-table">
                 <thead><tr><th><input type="checkbox" id="tnb1-check-all" title="Select all shown" /></th><th>RCCS</th><th>Source account (terminated)</th>
-                  <th>Destination account</th><th title="RJ 2026-11-26: the account the system proposes - query to come">Proposed by system</th><th>TNB bill</th><th>Amount</th><th>Source bill status</th><th>Debt Transfer action</th></tr></thead>
+                  <th title="TNBDESTACC on the RCCS">Selected account</th><th title="Where the Debt Transfer actually moved the money (transfer pairs)">Transferred account</th><th title="The account the system defaults to - detection rule not provided yet (RJ 2026-12-09)">Default by system</th><th>TNB bill</th><th>Amount</th><th>Source bill status</th><th>Debt Transfer action</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -3673,7 +3729,7 @@
             <div class="grid-wrap" style="margin-top:12px;">
               <table class="data-grid" id="tnb5-table">
                 <thead><tr><th><input type="checkbox" id="tnb5-check-all" title="Select all shown" /></th><th>RCCS</th><th>Source account</th>
-                  <th>Selected destination</th><th>Actually transferred to</th><th>TNB bill</th><th>Transfer</th></tr></thead>
+                  <th title="TNBDESTACC on the RCCS">Selected account</th><th title="Where this bill's transfer pairs landed">Transferred account</th><th title="The account the system defaults to - detection rule not provided yet (RJ 2026-12-09)">Default by system</th><th>TNB bill</th><th>Transfer</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -3725,6 +3781,7 @@
             <div class="grid-wrap" style="margin-top:12px;">
               <table class="data-grid" id="tnb6-table">
                 <thead><tr><th><input type="checkbox" id="tnb6-check-all" title="Select all shown" /></th><th>RCCS</th><th>Status</th><th>Account / NISS</th>
+                  <th title="TNBDESTACC on the RCCS">Selected account</th><th title="Where the RCCS's Debt Transfer moved the money (transfer pairs)">Transferred account</th><th title="The account the system defaults to - detection rule not provided yet (RJ 2026-12-09)">Default by system</th>
                   <th>RCCS readings</th><th>New TNB readings</th><th style="text-align:right;">New periods</th><th style="text-align:right;">New ready usage</th><th>Per period (new)</th></tr></thead>
                 <tbody></tbody>
               </table>
@@ -3732,6 +3789,115 @@
           </div>
         </div>
 
+        <!-- RJ 2026-12-09: "TNB Sanitary billed twice, usually same date, same amount" (moved from Sanitary to TNB Dashboard Case 7, RJ 2026-12-09) - sanitarytnb2.js, app/core/sanitary_tnb_twice.py -->
+        <div class="da-subpage" data-tnbd-sub="sanitarytwice">
+          <details class="biss-info-banner">
+            <summary>ℹ️ How this works</summary>
+            Two or more live <strong>TNB bills</strong> (TIPFAC0013, not Cancelled / Rebilled) on the <strong>same sanitary sector supply</strong>
+            with the <strong>same billing date</strong> - usually the same amount, on two different accounts / sanitary contracts of that supply
+            (e.g. 10523322-701: 295.900 twice on 2026-07-26, accounts 1102998596 and 1097877011). One row per bill, the pair grouped.
+            <strong>Credited</strong> = a credit note (TIPFAC0004) on the bill's contract, created after it, for minus its amount. A pair with no
+            credit on any bill is still to fix (the Overview number).
+          </details>
+          <div class="card">
+            <div class="card-header"><h2>TNB sanitary billed twice</h2>
+              <div class="card-header-actions">
+                <button type="button" class="btn btn-pill-sm" id="stt-copy-btn" disabled title="Copy the account numbers shown (one per line)">📋 Copy accounts</button>
+                <button type="button" class="btn btn-pill-sm" id="stt-export-btn" disabled>⬇ Export CSV</button>
+              </div>
+            </div>
+            <div class="sg-find" data-sg-find="stt">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search">🔎 Search</button>
+                <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search" hidden>
+                <textarea id="stt-find" class="text-input sg-find-input" rows="2" placeholder="Account number, NISS, sector supply, bill id or bill number - one per line or comma separated"></textarea>
+                <div class="sg-find-side">
+                  <button type="button" class="btn btn-pill sg-find-go" id="stt-find-btn">🔎 Search</button>
+                  <span class="sg-find-count" id="stt-find-count">Enter = search</span>
+                </div>
+              </div>
+              <div class="sg-find-pane" data-pane="all">
+                <p class="sg-find-desc">Every sanitary sector supply with 2+ live TNB bills on the same billing date (~3 s).</p>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="stt-detect-btn">⚡ Detect all</button></div>
+              </div>
+            </div>
+            <div class="hint-text" id="stt-meta">Scanning on open…</div>
+            <div id="stt-kpis"></div>
+            <div class="key-panel-row" style="gap:10px;flex-wrap:wrap;align-items:center;">
+              <textarea id="stt-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: account / NISS / customer / bill … or paste many" style="width:300px;"></textarea>
+              <span class="hint-text" id="stt-search-count"></span>
+              <button type="button" class="btn btn-pill-sm" id="stt-clear" hidden>✕ Clear filters</button>
+              <span class="hint-text" id="stt-shown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:12px;">
+              <table class="data-grid" id="stt-table">
+                <thead><tr><th>Sector supply / date</th><th>Account</th><th>Customer</th><th>TNB bill</th><th style="text-align:right;">Amount</th>
+                  <th>Sanitary contract</th><th>Credit note</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div><!-- /sanitarytwice -->
+        <!-- RJ 2026-12-09 Case 8: "Account with Only cancelled contracted service for each offered service. List the account and
+             the sector supply under it, when was created and cancelled". tnbonlycancelled.js - app/core/tnb_only_cancelled.py -->
+        <div class="da-subpage" data-tnbd-sub="onlycancelled">
+          <details class="biss-info-banner">
+            <summary>ℹ️ How this works</summary>
+            Per account and <strong>offered service</strong> (Electricity, Water, Sanitary, Rate …): <strong>every</strong> contracted service of that
+            service on the account is <strong>Cancelled</strong> (ESTSC00005) - none Pending / Active / Pending termination / Terminated / Suspended.
+            One row per cancelled contract = per <strong>sector supply</strong> under it. <strong>Created</strong> = CREATION_DATE.
+            <strong>Cancelled</strong> = the contract's status history (GCCOM_HIST_STATUS_CS, latest Cancelled row), else DROP_DATE / END_DATE,
+            else the record's last update - the source is shown under the date. <strong>All services cancelled</strong> = the account has no other
+            non-cancelled contract at all. <strong>Supply now</strong> = the account holding a live contract of that service on the same sector supply
+            today (the premise moved on). <strong>TNB RCCS</strong> = Billing of Termination not billed RCCS raised on the account.
+          </details>
+          <div class="card">
+            <div class="card-header"><h2>Accounts with only cancelled contracts</h2>
+              <div class="card-header-actions">
+                <button type="button" class="btn btn-pill-sm" id="tnb8-copy-btn" disabled title="Copy the account numbers shown (one per line)">📋 Copy accounts</button>
+                <button type="button" class="btn btn-pill-sm" id="tnb8-export-btn" disabled>⬇ Export CSV</button>
+              </div>
+            </div>
+            <div class="sg-find" data-sg-find="tnb8">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search">🔎 Search</button>
+                <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search" hidden>
+                <textarea id="tnb8-find" class="text-input sg-find-input" rows="2" placeholder="Account number, ID_PAYMENT_FORM, NISS, supply or sector supply - one per line or comma separated"></textarea>
+                <div class="sg-find-side">
+                  <button type="button" class="btn btn-pill sg-find-go" id="tnb8-find-btn">🔎 Search</button>
+                  <span class="sg-find-count" id="tnb8-find-count">Enter = search</span>
+                </div>
+              </div>
+              <div class="sg-find-pane" data-pane="all">
+                <p class="sg-find-desc">Every account + offered service whose contracts are all cancelled (~15 s, ~40k contracts).</p>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="tnb8-detect-btn">⚡ Detect all</button></div>
+              </div>
+            </div>
+            <div class="hint-text" id="tnb8-meta">Scanning on open…</div>
+            <div id="tnb8-kpis"></div>
+            <div class="key-panel-row" style="gap:10px;flex-wrap:wrap;align-items:center;">
+              <label class="field-label" for="tnb8-service" style="margin:0;">Service</label>
+              <select id="tnb8-service" class="text-input text-input-sm"><option value="">All services</option></select>
+              <label class="field-label" for="tnb8-year" style="margin:0;">Cancelled in</label>
+              <select id="tnb8-year" class="text-input text-input-sm"><option value="">Any year</option></select>
+              <textarea id="tnb8-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: account / NISS / customer / contract … or paste many" style="width:300px;"></textarea>
+              <span class="hint-text" id="tnb8-search-count"></span>
+              <button type="button" class="btn btn-pill-sm" id="tnb8-clear" hidden>✕ Clear filters</button>
+              <span class="hint-text" id="tnb8-shown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:12px;">
+              <table class="data-grid" id="tnb8-table">
+                <thead><tr><th><input type="checkbox" id="tnb8-check-all" title="Select all shown" /></th><th>Account</th><th>Service</th><th>Sector supply</th>
+                  <th>Created</th><th>Cancelled</th><th>Account services</th><th>Supply now</th><th>TNB RCCS</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div><!-- /onlycancelled -->
         <!-- RJ 2026-11-25: tab 2 "TNB on Cancelled contract" -->
         <div class="da-subpage" data-tnbd-sub="cancelled">
           <div class="biss-info-banner">
@@ -3758,6 +3924,7 @@
             <div class="grid-wrap" style="margin-top:12px;">
               <table class="data-grid" id="tnb2-table">
                 <thead><tr><th><input type="checkbox" id="tnb2-check-all" title="Select all shown" /></th><th>RCCS</th><th>TNB status</th><th>Account</th>
+                  <th title="TNBDESTACC on the RCCS">Selected account</th><th title="Where the RCCS's Debt Transfer moved the money (transfer pairs)">Transferred account</th><th title="The account the system defaults to - detection rule not provided yet (RJ 2026-12-09)">Default by system</th>
                   <th>Cancelled contract(s)</th><th>Other contracts (same service)</th><th>TNB bill</th></tr></thead>
                 <tbody></tbody>
               </table>
@@ -5019,8 +5186,11 @@
   <script src="/updates.js"></script><!-- RJ 2026-12-04 Settings > Updates -->
   <script src="/appwatch.js"></script><!-- RJ 2026-12-03 tunnel / DB down alert + new-version banner -->
   <script src="/sg-std.js"></script><!-- RJ 2026-11-19 page standard kit (docs/UI_STANDARD.md) -->
+  <script src="/readingactreact.js"></script><!-- RJ 2026-12-09 Reading Discrepancies case 3 - active / reactive sent vs anomalous -->
+  <script src="/tnbonlycancelled.js"></script><!-- RJ 2026-12-09 TNB Dashboard Case 8 - only cancelled contracts (before tnbdashboard.js: its summary reads it) -->
   <script src="/tnbdashboard.js"></script><!-- RJ 2026-11-25 TNB Dashboard -->
   <script src="/wbsubsidy.js"></script><!-- RJ 2026-12-06 Sanitary tab: subsidized water, sanitary not subsidized (critical) -->
+  <script src="/sanitarytnb2.js"></script><!-- RJ 2026-12-09 Sanitary tab: TNB sanitary billed twice -->
   <script src="/wbsubrev.js"></script><!-- RJ 2026-12-06 Sanitary tab: water not subsidized, sanitary subsidized (critical) -->
   <script src="/dunning.js"></script><!-- RJ 2026-12-06 Dunning -->
   <script src="/rbmoffline.js"></script><!-- RJ 2026-11-26 Rebilling Monitor tab 3 - offline task error -->
@@ -5036,5 +5206,6 @@
   <script src="/queryhints.js"></script>
   <script src="/sg-motion.js"></script><!-- RJ 2026-12-06 animated KPIs (count-up, rise-in) -->
   <script src="/scriptimpact.js"></script><!-- RJ 2026-12-06 expected rows on every generated script -->
+  <script src="/sg-taskbar.js"></script><!-- RJ 2026-12-09 taskbar of opened menus + Windows-style hover preview (last: reads navx icons / names) -->
 </body>
 </html>

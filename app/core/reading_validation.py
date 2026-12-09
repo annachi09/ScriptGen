@@ -440,10 +440,34 @@ SYNC_READ_STATUSES = ("6000STSRED",)
 READ_STATUS_UAU_BILLED = "7001STSRED"
 
 
+# RJ 2026-12-09: "in the reading validation, why if updating an available or to available reading, the ind_usage_to_cal
+# is not set to 1" - the script only carried the cells edited in the grid. Now every edited reading that ends up
+# Available (already 1000STSRED, or its status edited to it) also gets IND_USAGE_TO_CAL = 1 when it is not 1 yet -
+# unless IND_USAGE_TO_CAL itself was edited in the grid (that explicit value wins). Same rule as Reading
+# Discrepancies and MP Tools (Available + IND_USAGE_TO_CAL = 1).
+READ_STATUS_AVAILABLE = "1000STSRED"
+
+
 def build_read_status_query(reading_ids: list) -> str:
     ids = ", ".join(str(int(decimal.Decimal(str(i)))) for i in reading_ids)
-    return ("SELECT RR.ID_READING, RR.READ_STATUS FROM OUC_COMMON_ADMIN.GCGT_RE_READING RR\n"
+    return ("SELECT RR.ID_READING, RR.READ_STATUS, RR.IND_USAGE_TO_CAL FROM OUC_COMMON_ADMIN.GCGT_RE_READING RR\n"
             f"WHERE RR.ID_READING IN ({ids});")
+
+
+def usage_to_cal_needed(changes: dict, current_status, current_ind) -> bool:
+    """True when the reading ends up Available and IND_USAGE_TO_CAL must be forced to 1. `changes` = DB column ->
+    (old, new) of the grid edits; current_* = live values (current_ind as read, None / '' / 0 / 1)."""
+    if "IND_USAGE_TO_CAL" in changes:
+        return False
+    status_after = changes["READ_STATUS"][1] if "READ_STATUS" in changes else current_status
+    if str(status_after or "").strip() != READ_STATUS_AVAILABLE:
+        return False
+    try:
+        return decimal.Decimal(str(current_ind).strip()) != 1
+    except (decimal.InvalidOperation, ValueError):
+        return True   # NULL / blank
+
+
 RIT_TABLE = "OUC_ADMIN.GCCOM_READINGS_ITEMSTOBILL"
 ITB_TABLE = "OUC_ADMIN.GCCOM_ITEMS_TO_BILL"
 ITB_XML_TABLE = "OUC_ADMIN.GCCOM_ITEMS_TO_BILL_XML"

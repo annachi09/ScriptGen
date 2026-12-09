@@ -49,7 +49,8 @@
     try {
       const t = await api("/api/ssh/status");
       paintTunnel(t);
-      dot("set-st-ssh", !t.enabled ? "off" : ["connected", "external"].includes(t.state) ? "ok" : t.state === "stopped" ? "off" : ["error", "external_down"].includes(t.state) ? "bad" : "warn",
+      if (t.route === "direct" || t.state === "direct") dot("set-st-ssh", "ok", "Direct network - no tunnel needed");   // RJ 2026-12-09
+      else dot("set-st-ssh", !t.enabled ? "off" : ["connected", "external"].includes(t.state) ? "ok" : t.state === "stopped" ? "off" : ["error", "external_down"].includes(t.state) ? "bad" : "warn",
         !t.enabled ? "Not used (external tunnel)" : t.state === "connected" ? `Built-in · ${t.channels || 0} open` : t.state === "external" ? "External tunnel in use" : t.state.replace("_", " "));
     } catch (_) { dot("set-st-ssh", "off", "-"); }
     try {
@@ -68,8 +69,8 @@
     const pill = el("ssh-pill"); if (!pill) return;
     const st = t.state || "stopped";
     pill.textContent = { connected: "● Connected", connecting: "Connecting…", reconnecting: "Reconnecting…", retrying: "Retrying…",
-      external: "● Using external tunnel", external_down: "External tunnel not answering", error: "Error", stopped: "Stopped" }[st] || st;
-    pill.dataset.state = st === "external" ? "connected" : st === "external_down" ? "error" : st;
+      external: "● Using external tunnel", direct: "● Direct network (no tunnel needed)", external_down: "External tunnel not answering", error: "Error", stopped: "Stopped" }[st] || st;
+    pill.dataset.state = st === "external" || st === "direct" ? "connected" : st === "external_down" ? "error" : st;
     el("ssh-status-line").textContent = [t.note || "", t.since ? `Since ${String(t.since).replace("T", " ")}` : "", t.local ? `${t.local} → ${t.ssh} → ${t.remote}` : "",
       t.reconnects ? `${t.reconnects} reconnect(s)` : "", t.last_error ? `Last message: ${t.last_error}` : ""].filter(Boolean).join(" · ");
   }

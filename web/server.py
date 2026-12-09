@@ -51,6 +51,7 @@ from app.core import rebilling_monitor
 from app.core import pending_service_request
 from app.core import temp_dashboard
 from app.core import reading_discrepancies
+from app.core import reading_active_reactive   # RJ 2026-12-09 Reading Discrepancies case 3 - active / reactive split
 from app.core import fix_billing_campaign  # RJ 2026-10-18
 from app.core import wrong_bill_perc_dist
 from app.core import wrong_bill_sanitary_zero
@@ -65,7 +66,9 @@ from app.core import ssh_tunnel      # RJ 2026-11-19 built-in SSH tunnel
 from app.core import efts_reprocess  # RJ 2026-11-23 Reprocess EFTS menu
 from app.core import sanitary_status  # RJ 2026-11-24 Sanitary Status dashboard
 from app.core import tnb_dashboard    # RJ 2026-11-25 TNB Dashboard
+from app.core import tnb_only_cancelled   # RJ 2026-12-09 TNB Dashboard Case 8 - account with only cancelled contracts
 from app.core import script_impact    # RJ 2026-12-06 expected rows on every generated script
+from app.core import sanitary_tnb_twice   # RJ 2026-12-09 Sanitary: TNB sanitary billed twice
 from app.core import dunning          # RJ 2026-12-06 Dunning dashboard
 from app.core import rebilling_offline_error  # RJ 2026-11-26 Rebilling Monitor tab 3
 from app.core import rebilling_lacks_data     # RJ 2026-11-26 Rebilling Monitor tab 4
@@ -571,20 +574,33 @@ def connection_health(user: str = Depends(require_login)):
     base = {"ssh_enabled": ssh_enabled, "ssh": ssh_state}
     if not conn:
         return {**base, "ok": False, "stage": "config", "message": "No database connection configured (Settings)."}
-    where = f"{conn.server}:{conn.port}"
+    # RJ 2026-12-09: "the checking of the tunnel, skip it if im directly connected to the network" - localhost with
+    # no tunnel but the SQL Server answering directly = route "direct": no tunnel check, DB check only.
+    from app.core import net_route
+    server, port, route = net_route.resolve(conn.server, conn.port)
+    base["route"] = route
+    where = f"{server}:{port}"
     t0 = time.perf_counter()
     try:
-        with socket.create_connection((conn.server, int(conn.port)), timeout=3):
+        with socket.create_connection((server, int(port)), timeout=3):
             pass
     except OSError as exc:
+        net_route.forget()
         local = str(conn.server).lower() in ("localhost", "127.0.0.1", "::1")
         return {**base, "ok": False, "stage": "tunnel" if local or ssh_enabled else "network", "server": where,
                 "message": (f"Tunnel is not open - nothing is listening on {where}." if local or ssh_enabled
                             else f"Cannot reach the database server {where}.") + f" ({exc})",
                 "elapsed_ms": (time.perf_counter() - t0) * 1000}
+    if route == "none":   # the tunnel came up since the last probe - refresh the cached route
+        net_route.forget()
+        route = base["route"] = "tunnel"
     ok, message, elapsed_ms = mssql.test_connection(conn)
+    if not ok:
+        net_route.forget()
+    via = "directly (no tunnel needed)" if route == "direct" else "through the tunnel" if route == "tunnel" else ""
     return {**base, "ok": ok, "stage": "ok" if ok else "db", "server": where,
-            "message": message if ok else f"Tunnel is open but the database login / query failed: {message}",
+            "message": (f"{message} - connected {via}".strip(" -") if ok
+                        else f"{'The server answers' if route == 'direct' else 'Tunnel is open'} but the database login / query failed: {message}"),
             "elapsed_ms": elapsed_ms}
 
 
@@ -1729,6 +1745,8 @@ _OVERVIEW_COUNTERS = {
     "sanitarystatus_subsidy": lambda conn, user: int(mssql.run_query(conn, wrong_bill_subsidy_mismatch.build_count(), timeout_seconds=120).rows[0][0]),
     # RJ 2026-12-06: the other way around - water not subsidized, sanitary subsidized (Critical card)
     "sanitarystatus_subsidyrev": lambda conn, user: int(mssql.run_query(conn, sanitary_subsidy_reverse.build_count(), timeout_seconds=120).rows[0][0]),
+    # RJ 2026-12-09: pairs with no credit note on any of their bills yet (= still to fix)
+    "sanitarystatus_tnbtwice": lambda conn, user: len({r.get("grp_key") for r in _tnb_twice_rows(conn, [])[0] if r.get("pair_credit") == "none"}),
     "anomstats_billing": lambda conn, user: int(mssql.run_query(conn, anomaly_stats.build_billing_count_query()).rows[0][0]),
     "anomstats_reading": lambda conn, user: int(mssql.run_query(conn, anomaly_stats.build_reading_count_query()).rows[0][0]),
     # RJ 2026-10-21: the Rebilling Monitor's main tab is now "Open rebillings" (every open
@@ -1736,6 +1754,8 @@ _OVERVIEW_COUNTERS = {
     "rebillingmonitor": lambda conn, user: rebilling_monitor_open(user=user)["count"],
     # RJ 2026-10-21: cards for the menus added since the Overview was built
     "readingdiscrepancies": lambda conn, user: reading_discrepancies_pending(user=user)["count"],
+    # RJ 2026-12-09: Reading Discrepancies case 3 - electricity cycle active / reactive, one Sent to bill + one Anomalous
+    "readingdiscrepancies_actreact": lambda conn, user: reading_discrepancies_active_reactive(user=user)["count"],
     # RJ 2026-11-27 (optimize): the card reads the menu's saved last result (cache "prefer", refreshed by its Scan
     # button and the idle background job) - it re-ran the 50k-row campaign query (31 s) on every app open.
     "fixbillingcampaign": lambda conn, user: fix_billing_campaign_detect(FixBillingCampaignRequest(cache="prefer"), user=user)["main_count"],  # RJ 2026-10-29: = Campaign tab default (successful requests, no cancelled)
@@ -1751,6 +1771,8 @@ _OVERVIEW_COUNTERS = {
     "tnbdashboard_cancelled": lambda conn, user: tnb_dashboard_cancelled_contract_detect(user=user)["only_cancelled_count"],
     # RJ 2026-11-26: TNB Dashboard case 2 - bills transferred to an account that is not the selected destination
     "tnbdashboard_wrongdest": lambda conn, user: tnb_dashboard_wrong_destination_detect(user=user)["count"],
+    # RJ 2026-12-09: TNB Case 8 - accounts whose contracts of a service are all cancelled (headline = accounts)
+    "tnbdashboard_onlycancelled": lambda conn, user: tnb_dashboard_only_cancelled_detect(user=user)["account_count"],
     "rebillingmonitor_offlineerr": lambda conn, user: rebilling_offline_error_detect(user=user)["complete"],   # RJ 2026-11-26
     "rebillingmonitor_lacksdata": lambda conn, user: rebilling_lacks_data_detect(user=user)["count"],   # RJ 2026-11-26
     "hierarchy_coupleddist": lambda conn, user: hierarchy_coupled_distribution_detect(user=user)["count"],   # RJ 2026-12-01
@@ -1782,8 +1804,10 @@ _DIGEST_LABELS = {
     "wrongbill_case3": "Wrong Bill Case 3", "wrongbill_case4": "Wrong Bill Case 4",
     "sanitarystatus_subsidy": "CRITICAL Sanitary - subsidized water, sanitary not subsidized",   # RJ 2026-12-06
     "sanitarystatus_subsidyrev": "CRITICAL Sanitary - water not subsidized, sanitary subsidized",   # RJ 2026-12-06
+    "sanitarystatus_tnbtwice": "TNB Dashboard - Sanitary billed twice (not credited)",   # RJ 2026-12-09
     "rebillingmonitor": "Open rebilling activities",
     "readingdiscrepancies": "Readings pending validation > 3 days",
+    "readingdiscrepancies_actreact": "Electricity cycle active / reactive - one Sent to bill, one Anomalous",   # RJ 2026-12-09
     "fixbillingcampaign": "FIX BILLING CAMPAIGN 2026 successful requests",   # RJ 2026-10-29
     "pendingsr": "Pending Service Requests (JIRA)",
     "sanitarystatus_disccharged": "Sanitary - disconnected premise still on Sanitary Charges",   # RJ 2026-11-24
@@ -1791,6 +1815,7 @@ _DIGEST_LABELS = {
     "tnbdashboard_nottransferred": "TNB billed - debt not transferred to the destination account",   # RJ 2026-11-25
     "tnbdashboard_cancelled": "TNB RCCS on a cancelled contract only",   # RJ 2026-11-25
     "tnbdashboard_wrongdest": "TNB debt transferred to the wrong account",   # RJ 2026-11-26
+    "tnbdashboard_onlycancelled": "TNB Dashboard - accounts with only cancelled contracts",   # RJ 2026-12-09
     "rebillingmonitor_offlineerr": "Rebilling complete - End Massive Rebilling action still pending",   # RJ 2026-11-26
     "rebillingmonitor_lacksdata": "Disputed bills - rebilling anomaly Lacks Data (bill date)",   # RJ 2026-11-26
     "hierarchy_coupleddist": "Distribution readings on a Main coupled MP (main on 1130)",   # RJ 2026-12-01
@@ -4624,15 +4649,31 @@ def reading_validation_generate_script(
     # RJ 2026-11-17: "dont update if uau is affected give a warning" - readings in 7001STSRED
     # (UAU - Billed) are dropped from the script entirely, checked live.
     uau_ids: list[str] = []
+    utc_ids: list[str] = []   # RJ 2026-12-09: readings that got IND_USAGE_TO_CAL = 1 added (ending up Available)
     rv_conn = load_config().get_active_connection()
     if rv_conn:
         try:
             sres = mssql.run_query(rv_conn, reading_validation.build_read_status_query(
                 [rc.key_predicate["ID_READING"] for rc in row_changes]))
-            uau_ids = [str(r.get("id_reading")) for r in _row_dicts(sres)
+            live = {str(r.get("id_reading")): r for r in _row_dicts(sres)}
+            uau_ids = [i for i, r in live.items()
                        if str(r.get("read_status")) == reading_validation.READ_STATUS_UAU_BILLED]
         except mssql.ConnectionError_ as exc:
             raise HTTPException(status_code=502, detail=f"Could not check the reading statuses: {exc}") from exc
+        # RJ 2026-12-09: "why if updating an available or to available reading, the ind_usage_to_cal is not set to 1" -
+        # a reading that is / becomes Available (1000STSRED) also gets IND_USAGE_TO_CAL = 1 (WHERE guard = its live value),
+        # unless the grid edited IND_USAGE_TO_CAL itself.
+        for rc in row_changes:
+            cur = live.get(str(rc.key_predicate["ID_READING"]))
+            if not cur:
+                continue
+            changes = {cc.column: (cc.old_value, cc.new_value) for cc in rc.cell_changes}
+            if reading_validation.usage_to_cal_needed(changes, cur.get("read_status"), cur.get("ind_usage_to_cal")):
+                rc.cell_changes.append(diff_engine.CellChange(
+                    column="IND_USAGE_TO_CAL",
+                    old_value=reading_validation.coerce_edit_value("decimal", str(cur.get("ind_usage_to_cal") or "")),
+                    new_value=decimal.Decimal(1)))
+                utc_ids.append(str(rc.key_predicate["ID_READING"]))
     if uau_ids:
         row_changes = [rc for rc in row_changes if str(rc.key_predicate["ID_READING"]) not in uau_ids]
         if not row_changes:
@@ -4671,6 +4712,9 @@ def reading_validation_generate_script(
                 sync_notes.append(f"Could not check Sent-to-bill links ({exc}) - only GCGT_RE_READING is in the script.")
         else:
             sync_notes.append("No connection - only GCGT_RE_READING is in the script.")
+    if utc_ids:   # RJ 2026-12-09
+        sync_notes.append(f"IND_USAGE_TO_CAL = 1 added for {len(utc_ids)} reading(s) ending up Available (1000STSRED): "
+                          + ", ".join(utc_ids[:20]) + (" ..." if len(utc_ids) > 20 else ""))
     if sync_notes:
         sql_text += "\n-- NOTE: " + "\n-- NOTE: ".join(sync_notes) + "\n"
     if uau_warning:
@@ -4763,6 +4807,11 @@ def wrong_stuck_hierarchy_detect(body: WrongStuckHierarchyRequest | None = None,
         {c.lower(): diff_engine.cell_display(v) for c, v in zip(result.columns, r)}
         for r in result.rows
     ]
+    # RJ 2026-12-09: the matched main's contract status by name (Terminated = billed, then moved out)
+    _cs_names = {"ESTSC00001": "Pending", "ESTSC00002": "Active", "ESTSC00003": "Pending termination",
+                 "ESTSC00004": "Terminated", "ESTSC00005": "Cancelled", "ESTSC00007": "Suspended"}
+    for r in rows:
+        r["main_cs_status_name"] = _cs_names.get(r.get("main_cs_status"), r.get("main_cs_status") or "")
     return {
         "id_billing_period": int(raw) if raw else None,
         "rows": rows,
@@ -5559,6 +5608,15 @@ def dunning_detect(body: Optional[DunningRequest] = None, user: str = Depends(re
             **dunning.summarize(rows, d_from, d_to)}
 
 
+def _tnb_accounts(conn, rows: list[dict]) -> list[dict]:
+    """RJ 2026-12-09: Selected / Transferred / Default-by-system accounts on every RCCS-based TNB case."""
+    ids = [r.get("id_complaint") for r in rows if r.get("id_complaint") not in (None, "")]
+    if not ids:
+        return tnb_dashboard.apply_accounts(rows, [])
+    res = mssql.run_query(conn, tnb_dashboard.build_accounts_query(ids), timeout_seconds=180)
+    return tnb_dashboard.apply_accounts(rows, _row_dicts(res))
+
+
 # TNB Dashboard (RJ 2026-11-25) - app/core/tnb_dashboard.py. Read only.
 @app.post("/api/tnb-dashboard/not-transferred/detect")
 def tnb_dashboard_not_transferred_detect(body: Optional[FindRequest] = None, user: str = Depends(require_login)):
@@ -5573,10 +5631,49 @@ def tnb_dashboard_not_transferred_detect(body: Optional[FindRequest] = None, use
         res = mssql.run_query(conn, tnb_dashboard.build_not_transferred_query(inputs), timeout_seconds=180)
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    rows = tnb_dashboard.shape_rows(_row_dicts(res))
+    rows = _tnb_accounts(conn, tnb_dashboard.shape_rows(_row_dicts(res)))
     return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
             "rccs_count": len({r.get("cod_ref_complaint") for r in rows}),
             "half_done": sum(1 for r in rows if r.get("half_done"))}
+
+
+# RJ 2026-12-09 Reading Discrepancies case 3: "Ele Active reactive reading, 1 is sent to bill, 1 anomalous for the same
+# period and sector supply, same reading date. cycle reading". app/core/reading_active_reactive.py. Read only.
+# (Placed after FindRequest - the annotation needs it defined.)
+@app.post("/api/reading-discrepancies/active-reactive/detect")
+def reading_discrepancies_active_reactive(body: Optional[FindRequest] = None, user: str = Depends(require_login)):
+    """One row per pair: the Sent-to-bill (6000STSRED) cycle reading + the Anomalous (5000STSRED) one of the other usage type
+    (active TPCONS0001 / reactive TPCONS0002), same electricity sector supply, billing period and reading date."""
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    inputs = _find_inputs(body)
+    try:
+        res = mssql.run_query(conn, reading_active_reactive.build_query(inputs), timeout_seconds=180)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = reading_active_reactive.shape_rows(_row_dicts(res))
+    return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
+            "supply_count": len({r.get("id_sector_supply") for r in rows})}
+
+
+# RJ 2026-12-09 TNB Case 8: "Account with Only cancelled contracted service for each offered service. List the account
+# and the sector supply under it, when was created and cancelled". app/core/tnb_only_cancelled.py. Read only.
+@app.post("/api/tnb-dashboard/only-cancelled/detect")
+def tnb_dashboard_only_cancelled_detect(body: Optional[FindRequest] = None, user: str = Depends(require_login)):
+    """One row per cancelled contract (sector supply) of an account + offered service whose contracts are ALL Cancelled."""
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    inputs = _find_inputs(body)
+    try:
+        res = mssql.run_query(conn, tnb_only_cancelled.build_query(inputs), timeout_seconds=240)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = tnb_only_cancelled.shape_rows(_row_dicts(res))
+    return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
+            "account_count": len({r.get("id_payment_form") for r in rows}),
+            "all_cancelled_account_count": len({r.get("id_payment_form") for r in rows if str(r.get("acct_all_cancelled")) == "1"})}
 
 
 @app.post("/api/tnb-dashboard/wrong-destination/detect")
@@ -5591,7 +5688,7 @@ def tnb_dashboard_wrong_destination_detect(body: Optional[FindRequest] = None, u
         res = mssql.run_query(conn, tnb_dashboard.build_wrong_destination_query(inputs), timeout_seconds=180)
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    rows = tnb_dashboard.shape_wrong_destination_rows(_row_dicts(res))
+    rows = _tnb_accounts(conn, tnb_dashboard.shape_wrong_destination_rows(_row_dicts(res)))
     return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
             "rccs_count": len({r.get("cod_ref_complaint") for r in rows}),
             "after_selection": sum(1 for r in rows if not r.get("selected_after_transfer"))}
@@ -5608,7 +5705,7 @@ def tnb_dashboard_cancelled_contract_detect(user: str = Depends(require_login)):
         res = mssql.run_query(conn, tnb_dashboard.build_cancelled_contract_query())
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    rows = tnb_dashboard.shape_cancelled_rows(_row_dicts(res))
+    rows = _tnb_accounts(conn, tnb_dashboard.shape_cancelled_rows(_row_dicts(res)))
     return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms,
             "only_cancelled_count": sum(1 for r in rows if r.get("only_cancelled"))}
 
@@ -5625,7 +5722,7 @@ def tnb_dashboard_continues_detect(body: Optional[FindRequest] = None, user: str
         res = mssql.run_query(conn, tnb_dashboard.build_continues_query(inputs), timeout_seconds=180)
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    rows = tnb_dashboard.shape_continues_rows(_row_dicts(res))
+    rows = _tnb_accounts(conn, tnb_dashboard.shape_continues_rows(_row_dicts(res)))
     return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
             "new_readings": sum(int(float(r.get("new_readings") or 0)) for r in rows)}
 
@@ -6599,6 +6696,38 @@ def sanitary_subsidy_reverse_detect(body: Optional[SanitarySubsidyRequest] = Non
             "account_count": len({r.get("reference") for r in rows})}
 
 
+# RJ 2026-12-09 Sanitary tab: "TNB Sanitary billed twice, usually same date, same amount" (2 TNB bills on the same
+# sanitary sector supply, same billing date - e.g. 10523322-701). app/core/sanitary_tnb_twice.py. Read only.
+def _tnb_twice_rows(conn, inputs):
+    res = mssql.run_query(conn, sanitary_tnb_twice.build_query(inputs), timeout_seconds=180)
+    rows = _row_dicts(res)
+    credited = {}
+    for r in rows:
+        r["cs_status_name"] = sanitary_tnb_twice.CS_STATUS_NAMES.get(r.get("cs_status"), r.get("cs_status"))
+        credited.setdefault(r.get("grp_key"), 0)
+        credited[r.get("grp_key")] += 1 if int(float(r.get("n_credit") or 0)) > 0 else 0
+    for r in rows:   # pair status: no bill credited / some / all
+        n_c, n_b = credited.get(r.get("grp_key"), 0), int(float(r.get("n_bills") or 0))
+        r["pair_credit"] = "none" if n_c == 0 else ("all" if n_c >= n_b else "some")
+    return rows, res.elapsed_ms
+
+
+@app.post("/api/sanitary-status/tnb-twice/detect")
+def sanitary_tnb_twice_detect(body: Optional[FindRequest] = None, user: str = Depends(require_login)):
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    inputs = _find_inputs(body)
+    try:
+        rows, ms = _tnb_twice_rows(conn, inputs)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    pairs = {r.get("grp_key") for r in rows}
+    open_pairs = {r.get("grp_key") for r in rows if r.get("pair_credit") == "none"}
+    return {"rows": rows, "count": len(rows), "pair_count": len(pairs), "open_pair_count": len(open_pairs),
+            "elapsed_ms": ms, "searched": inputs}
+
+
 class WrongBillFirstRegularizedRequest(BaseModel):
     billing_periods: list[str] = []      # default = current period
     date_from: Optional[str] = None      # bill CREATE_DATE range (RJ 2026-10-02: "latest 7 days")
@@ -7108,7 +7237,12 @@ def ssh_settings_test(body: SshSettingsRequest, user: str = Depends(require_admi
 @app.get("/api/ssh/status")
 def ssh_status(user: str = Depends(require_login)):
     s = load_config().ssh
-    return {**ssh_tunnel.status(), "enabled": s.enabled}
+    try:   # RJ 2026-12-09: "tunnel" | "direct" (office network, no tunnel needed) | "none"
+        from app.core import net_route
+        route = net_route.route(s.local_port or 1433)["route"]
+    except Exception:  # noqa: BLE001
+        route = ""
+    return {**ssh_tunnel.status(), "enabled": s.enabled, "route": route}
 
 
 @app.post("/api/ssh/start")

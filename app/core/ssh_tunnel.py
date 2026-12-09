@@ -261,6 +261,11 @@ def supervise(get_cfg, probe_db, interval: int = 15) -> None:
                     continue
                 if _ours_up():
                     delay = interval
+                elif not port_open(cfg.local_port) and _direct_ok(cfg.local_port):
+                    # RJ 2026-12-09: on the office network the SQL Server answers directly - no tunnel needed
+                    _set(state="direct", external=False, last_error="",
+                         note="Directly on the network - the SQL Server answers without a tunnel (not opening one).")
+                    delay = interval
                 elif port_open(cfg.local_port):
                     with _LOCK:
                         ours_listening = _SERVER is not None
@@ -297,6 +302,14 @@ def supervise(get_cfg, probe_db, interval: int = 15) -> None:
 
     _SUPERVISOR = threading.Thread(target=loop, name="ssh-tunnel-supervisor", daemon=True)
     _SUPERVISOR.start()
+
+
+def _direct_ok(port: int = 1433) -> bool:
+    try:
+        from app.core import net_route
+        return net_route.route(port)["route"] == "direct"
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def note_retry(msg: str) -> None:

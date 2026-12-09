@@ -245,3 +245,7 @@
 #bc-saved-menu { left: 0; right: auto; min-width: 380px; max-width: min(560px, 90vw); z-index: 60; }
 #bc-saved-menu .dropdown-item span { overflow: hidden; text-overflow: ellipsis; }
 .bc-rv-head { margin-top: 6px; font-size: 13px; padding: 3px 10px; }
+
+/* RJ 2026-12-09: Sanitary - TNB billed twice: pairs shaded alternately */
+#stt-table tr.stt-alt td { background: color-mix(in srgb, #f97316 5%, transparent); }
+#stt-table tr.stt-first td { border-top: 2px solid color-mix(in srgb, #f97316 35%, transparent); }

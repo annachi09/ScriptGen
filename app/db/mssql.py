@@ -94,10 +94,18 @@ def _connect(conn_cfg: ConnectionConfig):
 
 
 def _open(conn_cfg: ConnectionConfig):
+    # RJ 2026-12-09: localhost connection + no tunnel but the SQL Server answers directly (office network) -> go
+    # direct (app/core/net_route.py); tunnel up -> unchanged.
+    server, port = conn_cfg.server, conn_cfg.port
+    try:
+        from app.core import net_route
+        server, port, _route = net_route.resolve(conn_cfg.server, conn_cfg.port)
+    except Exception:  # noqa: BLE001 - never block a connection over the route probe
+        pass
     try:
         return pytds.connect(
-            server=conn_cfg.server,
-            port=conn_cfg.port,
+            server=server,
+            port=port,
             user=conn_cfg.username,
             password=conn_cfg.get_password(),
             database=conn_cfg.database or None,

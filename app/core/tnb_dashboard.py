@@ -502,3 +502,78 @@ def shape_continues_rows(rows: list[dict]) -> list[dict]:
         r["total_periods"] = int(num(r.get("rccs_periods"))) + r["new_periods_num"]
         r["in_other"] = int(num(r.get("new_in_other_rccs"))) > 0
     return rows
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# RJ 2026-12-09: "for tnb, always have the 3 field for 3 cases, selected account, transferred account, and default by
+# system (the one not yet provided how to detect)". One lookup shared by every RCCS-based TNB case (1, 2, 3, 6):
+#   Selected account    = GCCC_COMPLAINT_ATT TNBDESTACC (latest)
+#   Transferred account = where the RCCS's Debt Transfer (ACTI700308, latest) moved the money: negative TFGEN10027 on
+#                         the source within +-10 min of the action -> +same amount on the next ID_BILLs (<= +50) of
+#                         another account (same pair rule as case 1). Case 2 overrides it with its own per-bill pairs.
+#   Default by system   = not detectable yet - RJ to provide the rule (shown as "rule pending").
+# Staged like _stage_sql (#pos loaded once). Live 2026-12-09: 300 solved RCCS in 1.8 s (267 with a transfer pair,
+# all to the selected account).
+# ---------------------------------------------------------------------------------------------------------------
+def build_accounts_query(complaint_ids: list) -> str:
+    ids = sorted({int(i) for i in complaint_ids if str(i).strip().lstrip("-").isdigit()})
+    inserts = "".join(
+        "INSERT INTO #ids (ID_COMPLAINT) VALUES " + ", ".join(f"({i})" for i in ids[k:k + 1000]) + ";\n"
+        for k in range(0, len(ids), 1000))
+    return f"""
+SET NOCOUNT ON;
+IF OBJECT_ID('tempdb..#ids') IS NOT NULL DROP TABLE #ids;
+IF OBJECT_ID('tempdb..#acc') IS NOT NULL DROP TABLE #acc;
+IF OBJECT_ID('tempdb..#pos2') IS NOT NULL DROP TABLE #pos2;
+IF OBJECT_ID('tempdb..#trp') IS NOT NULL DROP TABLE #trp;
+CREATE TABLE #ids (ID_COMPLAINT bigint PRIMARY KEY);
+{inserts}
+-- selected account (TNBDESTACC) + the RCCS's latest Debt Transfer action
+SELECT c.ID_COMPLAINT, c.ID_ACCOUNT, sel.ATT_VALUE AS SELECTED_REFERENCE, dta.DT_AT INTO #acc
+FROM #ids i
+JOIN GCCC_COMPLAINT c WITH (NOLOCK) ON c.ID_COMPLAINT = i.ID_COMPLAINT
+OUTER APPLY (SELECT TOP 1 a.ATT_VALUE FROM GCCC_COMPLAINT_ATT a WITH (NOLOCK)
+             WHERE a.ID_COMPLAINT = c.ID_COMPLAINT AND a.COD_MASTER_ATTRIBUTE = '{DEST_ATTRIBUTE}' ORDER BY a.CREATE_DATE DESC) sel
+OUTER APPLY (SELECT TOP 1 p.ACTION_DATE_TS AS DT_AT FROM GCGT_WF_PACTIVITY p WITH (NOLOCK)
+             WHERE p.ID_OBJECT = c.ID_COMPLAINT AND p.COD_ACTION = '{ACTION_DEBT_TRANSFER}' ORDER BY p.CREATE_DATE DESC) dta;
+
+-- every positive transfer receipt, loaded once
+SELECT d.ID_BILL, d.ID_PAYMENT_FORM, d.TOTAL_AMOUNT INTO #pos2
+FROM GCCOM_BILL d WITH (NOLOCK) WHERE d.BILL_TYPE = '{BILL_TYPE_TRANSFER}' AND d.TOTAL_AMOUNT > 0;
+CREATE CLUSTERED INDEX ix_pos2 ON #pos2 (ID_BILL);
+
+-- transfer pairs created at the Debt Transfer (+-10 min): credit on the source -> +same amount on another account
+SELECT a.ID_COMPLAINT, -s.TOTAL_AMOUNT AS AMT, d.ID_PAYMENT_FORM AS TO_PF INTO #trp
+FROM #acc a
+JOIN GCCOM_BILL s WITH (NOLOCK) ON s.ID_PAYMENT_FORM = a.ID_ACCOUNT AND s.BILL_TYPE = '{BILL_TYPE_TRANSFER}' AND s.TOTAL_AMOUNT < 0
+ AND s.CREATE_DATE BETWEEN DATEADD(MINUTE, -10, a.DT_AT) AND DATEADD(MINUTE, 10, a.DT_AT)
+CROSS APPLY (SELECT TOP 1 d.ID_PAYMENT_FORM FROM #pos2 d WHERE d.ID_BILL > s.ID_BILL AND d.ID_BILL <= s.ID_BILL + 50
+               AND d.TOTAL_AMOUNT = -s.TOTAL_AMOUNT AND d.ID_PAYMENT_FORM <> s.ID_PAYMENT_FORM ORDER BY d.ID_BILL) d
+WHERE a.DT_AT IS NOT NULL;
+
+SELECT a.ID_COMPLAINT, a.SELECTED_REFERENCE, a.DT_AT, tr.TRANSFERRED_REFERENCES, tr.TRANSFERRED_AMOUNT
+FROM #acc a
+OUTER APPLY (SELECT STRING_AGG(z.REFERENCE, ', ') AS TRANSFERRED_REFERENCES, SUM(z.AMT) AS TRANSFERRED_AMOUNT
+             FROM (SELECT pf.REFERENCE, SUM(t.AMT) AS AMT FROM #trp t
+                   JOIN OUC_COMMON_ADMIN.GCCOM_PAYMENT_FORM pf WITH (NOLOCK) ON pf.ID_PAYMENT_FORM = t.TO_PF
+                   WHERE t.ID_COMPLAINT = a.ID_COMPLAINT GROUP BY pf.REFERENCE) z) tr;
+"""
+
+
+def apply_accounts(rows: list[dict], acc_rows: list[dict]) -> list[dict]:
+    """Adds acct_selected / acct_transferred / acct_transferred_amount / acct_dt_at / acct_default to each row
+    (matched on id_complaint). Keeps what a case already knows better (case 1 dest_reference, case 2 pairs)."""
+    by_id = {str(a.get("id_complaint")): a for a in acc_rows}
+    for r in rows:
+        a = by_id.get(str(r.get("id_complaint")), {})
+        r["acct_selected"] = a.get("selected_reference") or r.get("dest_reference") or ""
+        refs = r.get("actual_references")
+        if refs:   # case 2: the pairs of this bill's own transfer
+            r["acct_transferred"] = ", ".join(refs)
+            r["acct_transferred_amount"] = r.get("transferred_amount")
+        else:
+            r["acct_transferred"] = a.get("transferred_references") or ""
+            r["acct_transferred_amount"] = a.get("transferred_amount")
+        r["acct_dt_at"] = a.get("dt_at") or ""
+        r["acct_default"] = None   # RJ 2026-12-09: "default by system (the one not yet provided how to detect)"
+    return rows

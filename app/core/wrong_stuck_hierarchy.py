@@ -204,32 +204,33 @@ def build_wrong_stuck_query(id_billing_period: int | None = None) -> str:
     """All periods at once by default (RJ, 2026-09-25: "list all the items
     without providing the billing period, so initial search should not
     have any para"). RJ's per-period rule is kept by matching on the
-    period instead of hard-coding it: the billed primary (primary_mp) and
-    the service-190 item (itb1) must be in the SAME billing period as the
-    stuck secondary's own item - exactly what running RJ's query once per
-    period gave, just for every period in one pass. Passing
-    id_billing_period still narrows to one period."""
+    period instead of hard-coding it: the billed primary and the
+    service-190 item (itb1) must be in the SAME billing period as the
+    stuck secondary's own item. Passing id_billing_period still narrows to
+    one period.
+
+    RJ 2026-12-09 ("why we did not detect this is stuck hierarchy ITB
+    10485394-301" -> "yes change"): the billed primary no longer has to be on a
+    contract that is still Active / Pending termination / Suspended. 10485394-301's
+    main 10485385-301 was billed for period 10000000234 (ITB 1036202307) on
+    contract 758792, terminated the same day (move-out), so the old primary_mp
+    CTE (which carried that filter, as in RJ's original SQL) dropped it and the
+    secondary was never listed. The STUCK item keeps the live-contract filter;
+    the main only needs a Billed (STTOBILL07) item in the same period on ANY
+    contract of its sector supply. Live 2026-12-09 that added 4 items (periods
+    238 / 236). The query also starts from the stuck items now (~6,300 rows)
+    with a CROSS APPLY on the main's billed item: ~2 s instead of ~119 s (the
+    old shape without the filter timed out). MAIN_NISS / MAIN_ID_ITEM_TO_BILL /
+    MAIN_CS_STATUS show which billed item matched (a live contract preferred)."""
     stuck = format_sql_literal(ITB_STATUS_STUCK_IN_HIERARCHY)
     billed = format_sql_literal(ITB_STATUS_PRIMARY_BILLED)
     statuses = ", ".join(format_sql_literal(s) for s in CONTRACT_STATUSES)
     if id_billing_period is not None:
         bp = format_sql_literal(int(id_billing_period))
-        period_primary = f"\n      AND itb.ID_BILLING_PERIOD = {bp}"
         period_main = f"\n  AND itb.ID_BILLING_PERIOD = {bp}"
     else:
-        period_primary = ""
         period_main = ""
     return f"""
-WITH primary_mp AS (
-    SELECT DISTINCT mp.ID_MEASURING_POINT, itb.ID_BILLING_PERIOD
-    FROM GCCOM_ITEMS_TO_BILL itb
-    JOIN GCCOM_BILLING_SERVICE bs ON bs.ID_BILLING_SERVICE = itb.ID_BILLING_SERVICE
-    JOIN GCCOM_CONTRACTED_SERVICE cs ON cs.ID_CONTRACTED_SERVICE = bs.ID_CONTRACTED_SERVICE
-        AND cs.STATUS IN ({statuses})
-    JOIN GCCOM_SECTOR_SUPPLY ss ON ss.ID_SECTOR_SUPPLY = cs.ID_SECTOR_SUPPLY
-    JOIN GCGT_RE_MEASUREMENT_POINT mp ON mp.ID_SECTOR_SUPPLY = ss.ID_SECTOR_SUPPLY
-    WHERE itb.STATUS = {billed}{period_primary}
-)
 SELECT
     pf.REFERENCE AS REFERENCE,
     ss.NISS AS NISS,
@@ -238,21 +239,32 @@ SELECT
     itb.ID_BILLING_PERIOD AS ID_BILLING_PERIOD,
     bp.DESCRIPTION AS DESCRIPTION,
     itb1.ID_ITEM_TO_BILL AS ID_ITEM_TO_BILL_190,
-    itb1.STATUS AS STATUS_190
-FROM GCCOM_ITEMS_TO_BILL itb
-JOIN GCCOM_BILLING_SERVICE bs ON bs.ID_BILLING_SERVICE = itb.ID_BILLING_SERVICE
-JOIN GCCOM_CONTRACTED_SERVICE cs ON cs.ID_CONTRACTED_SERVICE = bs.ID_CONTRACTED_SERVICE
+    itb1.STATUS AS STATUS_190,
+    mb.MAIN_NISS AS MAIN_NISS,
+    mb.MAIN_ID_ITEM_TO_BILL AS MAIN_ID_ITEM_TO_BILL,
+    mb.MAIN_CS_STATUS AS MAIN_CS_STATUS
+FROM GCCOM_ITEMS_TO_BILL itb WITH (NOLOCK)
+JOIN GCCOM_BILLING_SERVICE bs WITH (NOLOCK) ON bs.ID_BILLING_SERVICE = itb.ID_BILLING_SERVICE
+JOIN GCCOM_CONTRACTED_SERVICE cs WITH (NOLOCK) ON cs.ID_CONTRACTED_SERVICE = bs.ID_CONTRACTED_SERVICE
     AND cs.STATUS IN ({statuses})
-JOIN GCCOM_SECTOR_SUPPLY ss ON ss.ID_SECTOR_SUPPLY = cs.ID_SECTOR_SUPPLY
-JOIN GCGT_RE_MEASUREMENT_POINT mp ON mp.ID_SECTOR_SUPPLY = ss.ID_SECTOR_SUPPLY
-JOIN primary_mp pmp ON pmp.ID_MEASURING_POINT = mp.ID_MAIN_MP
-    AND pmp.ID_BILLING_PERIOD = itb.ID_BILLING_PERIOD
-JOIN GCCOM_PAYMENT_FORM pf ON pf.ID_PAYMENT_FORM = cs.ID_PAYMENT_FORM
+JOIN GCCOM_SECTOR_SUPPLY ss WITH (NOLOCK) ON ss.ID_SECTOR_SUPPLY = cs.ID_SECTOR_SUPPLY
+JOIN GCGT_RE_MEASUREMENT_POINT mp WITH (NOLOCK) ON mp.ID_SECTOR_SUPPLY = ss.ID_SECTOR_SUPPLY
+CROSS APPLY (   -- the main MP's supply has a Billed item in the same period (any contract status)
+    SELECT TOP 1 mss.NISS AS MAIN_NISS, mitb.ID_ITEM_TO_BILL AS MAIN_ID_ITEM_TO_BILL, mcs.STATUS AS MAIN_CS_STATUS
+    FROM GCGT_RE_MEASUREMENT_POINT m WITH (NOLOCK)
+    JOIN GCCOM_SECTOR_SUPPLY mss WITH (NOLOCK) ON mss.ID_SECTOR_SUPPLY = m.ID_SECTOR_SUPPLY
+    JOIN GCCOM_CONTRACTED_SERVICE mcs WITH (NOLOCK) ON mcs.ID_SECTOR_SUPPLY = m.ID_SECTOR_SUPPLY
+    JOIN GCCOM_BILLING_SERVICE mbs WITH (NOLOCK) ON mbs.ID_CONTRACTED_SERVICE = mcs.ID_CONTRACTED_SERVICE
+    JOIN GCCOM_ITEMS_TO_BILL mitb WITH (NOLOCK) ON mitb.ID_BILLING_SERVICE = mbs.ID_BILLING_SERVICE
+        AND mitb.ID_BILLING_PERIOD = itb.ID_BILLING_PERIOD AND mitb.STATUS = {billed}
+    WHERE m.ID_MEASURING_POINT = mp.ID_MAIN_MP
+    ORDER BY CASE WHEN mcs.STATUS IN ({statuses}) THEN 0 ELSE 1 END, mitb.ID_ITEM_TO_BILL DESC) mb
+JOIN GCCOM_PAYMENT_FORM pf WITH (NOLOCK) ON pf.ID_PAYMENT_FORM = cs.ID_PAYMENT_FORM
 JOIN GCCOM_BILLING_PERIOD bp ON bp.ID_BILLING_PERIOD = itb.ID_BILLING_PERIOD
-LEFT JOIN GCCOM_CONTRACTED_SERVICE cs1 ON cs1.ID_PAYMENT_FORM = pf.ID_PAYMENT_FORM
+LEFT JOIN GCCOM_CONTRACTED_SERVICE cs1 WITH (NOLOCK) ON cs1.ID_PAYMENT_FORM = pf.ID_PAYMENT_FORM
     AND cs1.ID_OFFERED_SERVICE = {PARTNER_OFFERED_SERVICE}
-LEFT JOIN GCCOM_BILLING_SERVICE bs1 ON bs1.ID_CONTRACTED_SERVICE = cs1.ID_CONTRACTED_SERVICE
-LEFT JOIN GCCOM_ITEMS_TO_BILL itb1 ON itb1.ID_BILLING_SERVICE = bs1.ID_BILLING_SERVICE
+LEFT JOIN GCCOM_BILLING_SERVICE bs1 WITH (NOLOCK) ON bs1.ID_CONTRACTED_SERVICE = cs1.ID_CONTRACTED_SERVICE
+LEFT JOIN GCCOM_ITEMS_TO_BILL itb1 WITH (NOLOCK) ON itb1.ID_BILLING_SERVICE = bs1.ID_BILLING_SERVICE
     AND itb1.ID_BILLING_PERIOD = itb.ID_BILLING_PERIOD
 WHERE itb.STATUS = {stuck}{period_main}
 ORDER BY itb.ID_BILLING_PERIOD DESC, mp.ID_MAIN_MP DESC

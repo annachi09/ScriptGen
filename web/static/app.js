@@ -154,6 +154,7 @@ const SG_ENDPOINT_OWNER = [
   ["/api/temp-dashboard/duplicate-rccs", "tempdashboard", "duprccs"],
   ["/api/temp-dashboard/subsidy-missing-bill", "fixbillingcampaign", "subsidy"],   // RJ 2026-10-23: tab moved to FIX BILLING
   ["/api/reading-discrepancies/pending-validation", "readingdiscrepancies", "pending"],
+  ["/api/reading-discrepancies/active-reactive/", "readingdiscrepancies", "actreact"],   // RJ 2026-12-09 case 3 (before the catch-all below)
   ["/api/reading-discrepancies/", "readingdiscrepancies", "unbilled"],
   ["/api/fix-billing-campaign/subsidy-planned", "fixbillingcampaign", "planned"],
   ["/api/fix-billing-campaign/bfa-categories", "fixbillingcampaign", "bfacat"],   // RJ 2026-11-01
@@ -165,11 +166,13 @@ const SG_ENDPOINT_OWNER = [
   ["/api/sanitary-status/disc-charged/", "sanitarystatus", "disccharged"],   // RJ 2026-11-24 Sanitary Status
   ["/api/sanitary-status/water-terminated/", "sanitarystatus", "waterterm"],   // RJ 2026-12-06 Sanitary Status tab 2
   ["/api/sanitary-status/subsidy-mismatch/", "sanitarystatus", "subsidy"],   // RJ 2026-12-06 Sanitary tab 3 (critical)
-  ["/api/sanitary-status/subsidy-reverse/", "sanitarystatus", "subsidyrev"],   // RJ 2026-12-06 water not subsidized, sanitary subsidized (critical)
+  ["/api/sanitary-status/subsidy-reverse/", "sanitarystatus", "subsidyrev"],
+  ["/api/sanitary-status/tnb-twice/", "tnbdashboard", "sanitarytwice"],   // RJ 2026-12-09 moved to TNB Dashboard Case 7,   // RJ 2026-12-09 TNB sanitary billed twice   // RJ 2026-12-06 water not subsidized, sanitary subsidized (critical)
   ["/api/dunning/", "dunning", ""],   // RJ 2026-12-06 Dunning
   ["/api/tnb-dashboard/not-transferred/", "tnbdashboard", "nottransferred"],   // RJ 2026-11-25 TNB Dashboard
   ["/api/tnb-dashboard/cancelled-contract/", "tnbdashboard", "cancelled"],   // RJ 2026-11-25 TNB Dashboard tab 2
   ["/api/tnb-dashboard/wrong-destination/", "tnbdashboard", "wrongdest"],   // RJ 2026-11-26 TNB Dashboard case 2
+  ["/api/tnb-dashboard/only-cancelled/", "tnbdashboard", "onlycancelled"],   // RJ 2026-12-09 TNB Dashboard case 8
   ["/api/fix-billing-campaign/", "fixbillingcampaign", "campaign"],
   ["/api/pending-sr/", "pendingsr", ""],
   ["/api/rebilling-monitor/open", "rebillingmonitor", "open"],
@@ -308,12 +311,15 @@ const SG_SCAN_COUNTERS = [
   ["/api/sanitary-status/disc-charged/detect", "sanitarystatus_disccharged", (d) => d.count],   // RJ 2026-11-24
   ["/api/sanitary-status/water-terminated/detect", "sanitarystatus_waterterm", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-06
   ["/api/sanitary-status/subsidy-mismatch/detect", "sanitarystatus_subsidy", (d) => (d.searched?.length || !d.default_period ? null : d.account_count)],   // RJ 2026-12-06 (current period only)
+  ["/api/sanitary-status/tnb-twice/detect", "sanitarystatus_tnbtwice", (d) => (d.searched?.length ? null : d.open_pair_count)],   // RJ 2026-12-09
   ["/api/sanitary-status/subsidy-reverse/detect", "sanitarystatus_subsidyrev", (d) => (d.searched?.length || !d.default_period ? null : d.account_count)],   // RJ 2026-12-06 (current period only)
   // RJ 2026-12-06: only the default window (last 7 days, no search) is the Overview number
   ["/api/dunning/detect", "dunning_open", (d) => (d.searched?.length || !d.default_window ? null : d.totals?.open)],
   ["/api/tnb-dashboard/not-transferred/detect", "tnbdashboard_nottransferred", (d) => d.count],   // RJ 2026-11-25
   ["/api/tnb-dashboard/cancelled-contract/detect", "tnbdashboard_cancelled", (d) => d.only_cancelled_count],   // RJ 2026-11-25
   ["/api/tnb-dashboard/wrong-destination/detect", "tnbdashboard_wrongdest", (d) => d.count],   // RJ 2026-11-26
+  ["/api/tnb-dashboard/only-cancelled/detect", "tnbdashboard_onlycancelled", (d) => (d.searched?.length ? null : d.account_count)],   // RJ 2026-12-09
+  ["/api/reading-discrepancies/active-reactive/detect", "readingdiscrepancies_actreact", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-09
   ["/api/rebilling-monitor/offline-error/detect", "rebillingmonitor_offlineerr", (d) => d.complete],   // RJ 2026-11-26
   ["/api/rebilling-monitor/lacks-data/detect", "rebillingmonitor_lacksdata", (d) => d.count],   // RJ 2026-11-26
   ["/api/hierarchy-analysis/coupled-distribution/detect", "hierarchy_coupleddist", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-01
@@ -818,10 +824,22 @@ const OVERVIEW_CARDS = [
     page: "tnbdashboard", subAttr: "data-tnbd-sub", subValue: "wrongdest", group: "TNB Dashboard",
   },
   {
+    // RJ 2026-12-09: TNB Case 8 "Account with Only cancelled contracted service for each offered service" - headline = accounts
+    key: "tnbdashboard_onlycancelled", icon: "⚡", label: "Accounts with only cancelled contracts", color: "#38bdf8",
+    desc: "Accounts whose contracts of a service (electricity, water, sanitary, rate) are all cancelled - per sector supply, created / cancelled.",
+    page: "tnbdashboard", subAttr: "data-tnbd-sub", subValue: "onlycancelled", group: "TNB Dashboard",
+  },
+  {
     // RJ 2026-11-25: TNB Dashboard tab 2 - headline = RCCS whose only contracts on that service are Cancelled
     key: "tnbdashboard_cancelled", icon: "⚡", label: "TNB on cancelled contract", color: "#38bdf8",
     desc: "TNB RCCS whose account has only Cancelled contracts for that service.",
     page: "tnbdashboard", subAttr: "data-tnbd-sub", subValue: "cancelled", group: "TNB Dashboard",
+  },
+  {
+    // RJ 2026-12-09: "for the menu of sanitary, add a new case, TNB Sanitary billed twice, usually same date, same amount"
+    key: "sanitarystatus_tnbtwice", icon: "🧾", label: "TNB · Sanitary billed twice", color: "#38bdf8",
+    desc: "Sanitary sector supplies with two live TNB bills on the same date (usually same amount) - pairs not credited yet.",
+    page: "tnbdashboard", subAttr: "data-tnbd-sub", subValue: "sanitarytwice", group: "TNB Dashboard",
   },
   {
     // RJ 2026-12-06: Dunning - headline = disconnection work orders still open, generated in the last 7 days
@@ -868,6 +886,13 @@ const OVERVIEW_CARDS = [
     key: "readingdiscrepancies", icon: "🔍", label: "Reading Discrepancies", color: "#8b5cf6",
     desc: "Readings pending validation for more than 3 days (last 6 months).",
     page: "readingdiscrepancies", subAttr: "data-rdisc-sub", subValue: "pending", group: "Hierarchy & readings",
+  },
+  {
+    // RJ 2026-12-09: "Ele Active reactive reading, 1 is sent to bill, 1 anomalous for the same period and sector supply,
+    // same reading date. cycle reading" - headline = pairs
+    key: "readingdiscrepancies_actreact", icon: "⚡", label: "Active / reactive - sent to bill vs anomalous", color: "#8b5cf6",
+    desc: "Electricity cycle readings, same supply, period and date: one of active / reactive Sent to bill, the other Anomalous.",
+    page: "readingdiscrepancies", subAttr: "data-rdisc-sub", subValue: "actreact", group: "Hierarchy & readings",
   },
   {
     key: "fixbillingcampaign", icon: "💳", label: "FIX BILLING CAMPAIGN 2026", color: "#10b981",
@@ -6677,6 +6702,10 @@ const WSH_COLUMNS = [
   { key: "description", label: "Billing Period" },
   { key: "id_item_to_bill_190", label: "ID Item To Bill (service 190)" },
   { key: "status_190", label: "Status (service 190)" },
+  // RJ 2026-12-09: the main's billed item that matched - its contract can be terminated since (move-out), e.g. 10485394-301
+  { key: "main_niss", label: "Main NISS" },
+  { key: "main_id_item_to_bill", label: "Main Item To Bill (billed)" },
+  { key: "main_cs_status_name", label: "Main contract status" },
 ];
 let wshRows = [];
 let wshSortKey = null;
@@ -10996,7 +11025,7 @@ const HX_REFRESH = {
   rebillingmonitor: () => ({ btn: { tagged: "#rbm-detect-btn", offlineerr: "#rbx-detect-btn", lacksdata: "#rld-detect-btn" }[hxActiveSub("data-rbm-sub")] || "#rbo-detect-btn" }),
   pendingsr: () => ({ btn: "#psr-detect-btn" }),
   tempdashboard: () => ({ btn: ({ sanitary: "#tsan-detect-btn", wsstatus: "#tws-detect-btn", ddi: "#tddi-detect-btn", rccslist: "#trl-detect-btn", sanlbd: "#tslb-detect-btn", duprccs: "#tdr-detect-btn" })[hxActiveSub("data-tmpd-sub")] || "#tmpd-detect-btn" }),
-  readingdiscrepancies: () => ({ btn: hxActiveSub("data-rdisc-sub") === "unbilled" ? "#rdu-detect-btn" : "#rdisc-detect-btn" }),
+  readingdiscrepancies: () => ({ btn: ({ unbilled: "#rdu-detect-btn", actreact: "#rar-detect-btn" })[hxActiveSub("data-rdisc-sub")] || "#rdisc-detect-btn" }),   // RJ 2026-12-09 + case 3
   fixbillingcampaign: () => ({ btn: ({ planned: "#fsp-detect-btn", subsidy: "#tsub-detect-btn", bfacat: "#fbk-detect-btn", cancel: "#fbx-detect-btn" })[hxActiveSub("data-fbc-sub")] || "#fbc-detect-btn" }),   // RJ 2026-11-29: + Cancellation
   srquickfix: () => ({ btn: hxActiveSub("data-srq-sub") === "sanh2o" ? "#sh2o-detect-btn" : "#srq-detect-btn" }),
   sanitarystatus: () => ({ btn: ({ waterterm: "#sst2-detect-btn", subsidy: "#wbsub-detect-btn", subsidyrev: "#wbsr-detect-btn", highsan: "#usan-detect-btn", san0: "#wbsz-detect-btn" })[hxActiveSub("data-sst-sub")] || "#sst1-detect-btn" }),   // RJ 2026-11-24 / 12-06 tabs 2-3
@@ -11005,7 +11034,7 @@ const HX_REFRESH = {
   tnbdashboard: () => {
     const sub = hxActiveSub("data-tnbd-sub") || "summary";
     if (sub === "summary") return { fn: () => window.tnbDashboard?.scanAll() };
-    return { btn: { nottransferred: "#tnb1-detect-btn", wrongdest: "#tnb5-detect-btn", cancelled: "#tnb2-detect-btn", cycledisc: "#tcd-detect-btn", disctnb: "#dtnb-detect-btn" }[sub] };
+    return { btn: { nottransferred: "#tnb1-detect-btn", wrongdest: "#tnb5-detect-btn", cancelled: "#tnb2-detect-btn", cycledisc: "#tcd-detect-btn", disctnb: "#dtnb-detect-btn", continues: "#tnb6-detect-btn", sanitarytwice: "#stt-detect-btn", onlycancelled: "#tnb8-detect-btn" }[sub] };
   },
   reprocessefts: () => ({ btn: "#efts-find-btn" }),   // RJ 2026-11-23 (re-runs Find)
   mptools: () => ({ btn: "#mpt-detect-btn" }),   // RJ 2026-11-18 (re-runs the last scan)   // RJ 2026-11-09 / 11-17 SR Quick FIX
