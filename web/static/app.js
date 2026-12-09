@@ -174,7 +174,7 @@ const SG_ENDPOINT_OWNER = [
   ["/api/tnb-dashboard/wrong-destination/", "tnbdashboard", "wrongdest"],   // RJ 2026-11-26 TNB Dashboard case 2
   ["/api/tnb-dashboard/only-cancelled/", "tnbdashboard", "onlycancelled"],   // RJ 2026-12-09 TNB Dashboard case 8
   ["/api/fix-billing-campaign/", "fixbillingcampaign", "campaign"],
-  ["/api/pending-sr/", "pendingsr", ""],
+  ["/api/pending-sr/", "srquickfix", "pending"],   // RJ 2026-12-09 Pending SR merged into Service Requests (SR Quick Fix)
   ["/api/rebilling-monitor/open", "rebillingmonitor", "open"],
   ["/api/rebilling-monitor/detect", "rebillingmonitor", "tagged"],
   ["/api/rebilling-monitor/offline-error/", "rebillingmonitor", "offlineerr"],   // RJ 2026-11-26
@@ -749,7 +749,7 @@ const OVERVIEW_CARDS = [
     // RJ 2026-11-09: SR Quick FIX - system-wide sent-to-bill readings lower than previous
     key: "srquickfix_incbp", icon: "🛠️", label: "SR Incorrect Billing Period", color: "#ef4444",
     desc: "Accounts with sent-to-bill readings lower than previous and an Incorrect billing period anomaly on an unresolved SR.",
-    page: "srquickfix", subAttr: "data-srq-sub", subValue: "incbp", group: "SR Quick FIX",
+    page: "srquickfix", subAttr: "data-srq-sub", subValue: "incbp", group: "Service Requests",   // RJ 2026-12-09 merged menu
   },
   {
     // RJ 2026-11-18: MP Tools - input-driven (MP id / NISS), no count
@@ -860,9 +860,10 @@ const OVERVIEW_CARDS = [
     page: "sanitarystatus", subAttr: "data-sst-sub", subValue: "waterterm", group: "Sanitary",
   },
   {
+    // RJ 2026-12-09 "merge pending SR and SR QUICK FIX" - now the Pending SRs tab of Service Requests
     key: "pendingsr", icon: "🎫", label: "Pending Service Request", color: "#ec4899",
     desc: "Open SRs (employees 10000000620 / 10000008456) with a JIRA comment.",
-    page: "pendingsr", group: "Service Requests",
+    page: "srquickfix", subAttr: "data-srq-sub", subValue: "pending", group: "Service Requests",
   },
   {
     key: "rebillingmonitor", icon: "🔁", label: "Rebilling Monitor", color: "#0ea5e9",
@@ -11023,11 +11024,10 @@ const HX_REFRESH = {
   // Refresh bypasses the server cache (RJ 2026-10-07 cache).
   bulkchecker: () => ({ fn: () => bcRunSearch({ refresh: true }) }),
   rebillingmonitor: () => ({ btn: { tagged: "#rbm-detect-btn", offlineerr: "#rbx-detect-btn", lacksdata: "#rld-detect-btn" }[hxActiveSub("data-rbm-sub")] || "#rbo-detect-btn" }),
-  pendingsr: () => ({ btn: "#psr-detect-btn" }),
   tempdashboard: () => ({ btn: ({ sanitary: "#tsan-detect-btn", wsstatus: "#tws-detect-btn", ddi: "#tddi-detect-btn", rccslist: "#trl-detect-btn", sanlbd: "#tslb-detect-btn", duprccs: "#tdr-detect-btn" })[hxActiveSub("data-tmpd-sub")] || "#tmpd-detect-btn" }),
   readingdiscrepancies: () => ({ btn: ({ unbilled: "#rdu-detect-btn", actreact: "#rar-detect-btn" })[hxActiveSub("data-rdisc-sub")] || "#rdisc-detect-btn" }),   // RJ 2026-12-09 + case 3
   fixbillingcampaign: () => ({ btn: ({ planned: "#fsp-detect-btn", subsidy: "#tsub-detect-btn", bfacat: "#fbk-detect-btn", cancel: "#fbx-detect-btn" })[hxActiveSub("data-fbc-sub")] || "#fbc-detect-btn" }),   // RJ 2026-11-29: + Cancellation
-  srquickfix: () => ({ btn: hxActiveSub("data-srq-sub") === "sanh2o" ? "#sh2o-detect-btn" : "#srq-detect-btn" }),
+  srquickfix: () => ({ btn: ({ sanh2o: "#sh2o-detect-btn", pending: "#psr-detect-btn" })[hxActiveSub("data-srq-sub")] || "#srq-detect-btn" }),   // RJ 2026-12-09 + Pending SRs tab
   sanitarystatus: () => ({ btn: ({ waterterm: "#sst2-detect-btn", subsidy: "#wbsub-detect-btn", subsidyrev: "#wbsr-detect-btn", highsan: "#usan-detect-btn", san0: "#wbsz-detect-btn" })[hxActiveSub("data-sst-sub")] || "#sst1-detect-btn" }),   // RJ 2026-11-24 / 12-06 tabs 2-3
   dunning: () => ({ btn: "#dun-detect-btn" }),   // RJ 2026-12-06
   // RJ 2026-11-25: TNB Dashboard - Refresh on the Summary re-scans all 4 cases, on a case tab just that case
@@ -11092,19 +11092,20 @@ document.addEventListener("keydown", (e) => {
 // Reading Validation NISS, DIFF DATES single NISS / batch, Bulk Checker)
 // are left alone; Wrong Bill and Anomalies Statistics already auto-load.
 const HX_AUTO_PAGES = new Set(["hierarchy", "wrongstuckhierarchy", "doubleitb",
-  "wrongbilledconsumption", "billissuance", "incorrectbillingperiod", "dateanomaly", "rebillingmonitor", "pendingsr",
+  "wrongbilledconsumption", "billissuance", "incorrectbillingperiod", "dateanomaly", "rebillingmonitor", "srquickfix",   // RJ 2026-12-09 srquickfix: only its Pending SRs tab auto-loads (hxAutoTarget)
   "readingdiscrepancies", "fixbillingcampaign", "sanitarystatus", "dunning"]);
 const hxAutoLoaded = new Set();
 let hxAutoTimer = null;
 
 function hxAutoKey(page) {
-  const sub = { dateanomaly: "data-da-sub", wrongstuckhierarchy: "data-wsh-sub", billissuance: "data-biss-sub", rebillingmonitor: "data-rbm-sub", tnbdashboard: "data-tnbd-sub", hierarchy: "data-hier-sub", sanitarystatus: "data-sst-sub" }[page];
+  const sub = { dateanomaly: "data-da-sub", wrongstuckhierarchy: "data-wsh-sub", billissuance: "data-biss-sub", rebillingmonitor: "data-rbm-sub", tnbdashboard: "data-tnbd-sub", hierarchy: "data-hier-sub", sanitarystatus: "data-sst-sub", srquickfix: "data-srq-sub" }[page];
   return sub ? `${page}:${hxActiveSub(sub) || ""}` : page;
 }
 
 function hxAutoTarget(page) {
   if (!HX_AUTO_PAGES.has(page) || !HX_REFRESH[page]) return null;
   if (page === "dateanomaly" && hxActiveSub("data-da-sub") !== "detectall") return null;
+  if (page === "srquickfix" && hxActiveSub("data-srq-sub") !== "pending") return null;   // RJ 2026-12-09: the quick fixes stay manual, as before
   const t = HX_REFRESH[page]();
   return t && t.btn ? document.querySelector(t.btn) : null;
 }

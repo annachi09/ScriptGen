@@ -69,6 +69,14 @@ also get Windows notifications when ScriptGen is in the background.
 ## For RJ - publishing a new version
 Only a **GitHub Release** reaches the team; the twice-daily auto-commit keeps pushing to `main` without affecting them.
 
+**In the app (2026-12-09):** Settings → Updates → **🚀 Publish a new version for the team** (admins, your developer
+copy only). Pick the kind of release (first release / fix / new features / big change), check the notes (suggested from
+the work logs since the last release) and press **Publish**. It does the same as the script below, with live steps;
+the release itself is created with GitHub CLI, else with the GitHub login git already uses to push, else it gives
+you the GitHub page to click **Publish release**.
+
+Or from PowerShell:
+
 ```powershell
 cd C:\MISC_RMA\ClaudeDev\ScriptGen\ScriptGen
 powershell -ExecutionPolicy Bypass -File tools\make_release.ps1 -Version 1.1.0 -Notes "Reading Validation: Sanitary RITB/XML, guards"

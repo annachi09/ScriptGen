@@ -150,8 +150,8 @@
         <button class="nav-item" data-page="billingstats" title="Billing Statistics">
           <span class="nav-icon">💹</span><span class="nav-label">Billing Statistics</span>
         </button>
-        <button class="nav-item" data-page="srquickfix" title="SR Quick FIX"><!-- RJ 2026-11-09 -->
-          <span class="nav-icon">🛠️</span><span class="nav-label">SR Quick FIX</span>
+        <button class="nav-item" data-page="srquickfix" title="Service Requests - SR quick fixes + pending SRs"><!-- RJ 2026-11-09; 2026-12-09 merged with Pending Service Request -->
+          <span class="nav-icon">🛠️</span><span class="nav-label">Service Requests</span>
         </button>
         <button class="nav-item" data-page="mptools" title="MP Tools"><!-- RJ 2026-11-18 -->
           <span class="nav-icon">🔌</span><span class="nav-label">MP Tools</span>
@@ -176,9 +176,6 @@
         </button>
         <button class="nav-item" data-page="fixbillingcampaign" title="FIX BILLING CAMPAIGN 2026">
           <span class="nav-icon">💳</span><span class="nav-label">FIX BILLING CAMPAIGN 2026</span>
-        </button>
-        <button class="nav-item" data-page="pendingsr" title="Pending Service Request">
-          <span class="nav-icon">🎫</span><span class="nav-label">Pending Service Request</span>
         </button>
         <button class="nav-item" data-page="rebillingmonitor" title="Rebilling Monitor">
           <span class="nav-icon">🔁</span><span class="nav-label">Rebilling Monitor</span>
@@ -2428,38 +2425,6 @@
         </div>
       </section>
 
-      <!-- ===== Pending Service Request (RJ 2026-10-09) ===== -->
-      <section class="page" id="page-pendingsr">
-        <header class="page-header">
-          <h1>Pending Service Request</h1>
-          <p class="page-subtitle">Service requests of the responsible employees 10000000620 / 10000008456 that carry a JIRA comment and are not closed (status not SREQSTA207 / 003 / 004 / 203).</p>
-        </header>
-        <div class="card">
-          <div class="card-header">
-            <h2>Pending SRs with a JIRA</h2>
-            <div class="card-header-actions">
-              <button type="button" class="btn btn-pill" id="psr-detect-btn">🔍 Scan</button>
-              <button type="button" class="btn btn-pill" id="psr-copy-btn" disabled title="Copy the SR codes (one per line)">📋 Copy SR codes</button>
-              <button type="button" class="btn btn-pill" id="psr-export-btn" disabled>⬇ Export CSV</button>
-            </div>
-          </div>
-          <div class="hint-text" id="psr-summary">Click Scan to load.</div>
-          <div class="kpi-row" id="psr-kpi-row" style="margin:14px 0 4px;"></div>
-          <div class="key-panel-row" id="psr-filter-row" hidden>
-            <label class="field-label">Search</label>
-            <input id="psr-filter-search" class="text-input text-input-sm" placeholder="SR code, Jira, NISS, comment…" style="width:240px;" />
-            <label class="field-label" title="Rows older than this are flagged">Old after (days)</label>
-            <input id="psr-old-days" class="text-input text-input-sm" type="number" min="0" value="30" style="width:70px;" />
-          </div>
-          <div class="hint-text" id="psr-filtered-count"></div>
-          <div class="grid-wrap" style="margin-top:10px;">
-            <table class="data-grid" id="psr-table">
-              <thead><tr></tr></thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
 
       <!-- ===== Rebilling Monitor (RJ 2026-10-09) ===== -->
       <section class="page" id="page-rebillingmonitor">
@@ -4544,12 +4509,13 @@
            "create new menu, SR Quick FIX. on the first tab, lets add SR INCORRECT BILLING PERIOD" -->
       <section class="page" id="page-srquickfix">
         <header class="page-header">
-          <h1>SR Quick FIX</h1>
-          <p class="page-subtitle">Quick correction scripts for service requests. Scripts are shown only - never executed.</p>
+          <h1>Service Requests</h1>
+          <p class="page-subtitle">Quick correction scripts for service requests (shown only - never executed) and the pending SRs with a JIRA comment.</p>
         </header>
         <nav class="da-subnav" aria-label="SR Quick FIX functions">
           <button type="button" class="da-subnav-btn is-active" data-srq-sub="incbp">SR Incorrect Billing Period</button>
           <button type="button" class="da-subnav-btn" data-srq-sub="sanh2o">Sanitary Anomaly - H2O Pending</button><!-- RJ 2026-11-17 -->
+          <button type="button" class="da-subnav-btn" data-srq-sub="pending" title="Open SRs of employees 10000000620 / 10000008456 with a JIRA comment">Pending SRs (JIRA)</button><!-- RJ 2026-12-09 was its own menu -->
         </nav>
 
         <!-- RJ 2026-11-17: tab 2 - SANITARY ANOMALY - H2O Pending (srq_sanh2o.js) -->
@@ -4688,6 +4654,36 @@
             </div>
           </div>
         </div>
+              <!-- RJ 2026-12-09 "merge pending SR and SR QUICK FIX": was the Pending Service Request menu (app.js psr*, same ids) -->
+        <div class="da-subpage" data-srq-sub="pending">
+        <p class="page-subtitle" style="margin:-6px 0 14px;">Service requests of the responsible employees 10000000620 / 10000008456 that carry a JIRA comment and are not closed (status not SREQSTA207 / 003 / 004 / 203).</p>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Pending SRs with a JIRA</h2>
+            <div class="card-header-actions">
+              <button type="button" class="btn btn-pill" id="psr-detect-btn">🔍 Scan</button>
+              <button type="button" class="btn btn-pill" id="psr-copy-btn" disabled title="Copy the SR codes (one per line)">📋 Copy SR codes</button>
+              <button type="button" class="btn btn-pill" id="psr-export-btn" disabled>⬇ Export CSV</button>
+            </div>
+          </div>
+          <div class="hint-text" id="psr-summary">Click Scan to load.</div>
+          <div class="kpi-row" id="psr-kpi-row" style="margin:14px 0 4px;"></div>
+          <div class="key-panel-row" id="psr-filter-row" hidden>
+            <label class="field-label">Search</label>
+            <input id="psr-filter-search" class="text-input text-input-sm" placeholder="SR code, Jira, NISS, comment…" style="width:240px;" />
+            <label class="field-label" title="Rows older than this are flagged">Old after (days)</label>
+            <input id="psr-old-days" class="text-input text-input-sm" type="number" min="0" value="30" style="width:70px;" />
+          </div>
+          <div class="hint-text" id="psr-filtered-count"></div>
+          <div class="grid-wrap" style="margin-top:10px;">
+            <table class="data-grid" id="psr-table">
+              <thead><tr></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        </div><!-- /pending -->
       </section>
 
       <!-- ===== Billing Statistics page (RJ 2026-11-04) - rendered by billingstats.js =====
@@ -4888,6 +4884,48 @@
             <div class="generate-row"><button type="button" class="btn btn-primary" id="upd-save-btn">Save</button><span class="hint-text" id="upd-save-result"></span></div>
           </div>
 
+          <!-- RJ 2026-12-09: "i want to be able to publish in the app itself, add it in settings" (publish.js, web/app_publish.py).
+               Admins, developer copy (git folder) only - a teammate's ScriptGen.bat install never shows it. -->
+          <div class="set-fieldset" id="pub-box" hidden>
+            <div class="set-legend">🚀 Publish a new version for the team</div>
+            <p class="hint-text">From this developer copy: saves the version number, commits everything, tags it, pushes to GitHub and creates the
+              GitHub release. Teammates get it the next time they start <b>ScriptGen.bat</b> (or with <b>Update now</b> above in their copy).
+              Their own <code>data</code> folder (logins, connection, history) is never part of it.</p>
+            <div class="upd-versions" id="pub-facts"></div>
+            <p class="hint-text" id="pub-warn" hidden></p>
+            <details id="pub-changes-box"><summary class="hint-text" id="pub-changes-sum">Files in this release</summary><div class="pub-changes" id="pub-changes"></div></details>
+            <div class="form-grid" style="margin-top:10px">
+              <div><label class="field-label" for="pub-kind">Kind of release</label>
+                <select id="pub-kind" class="text-input"></select></div>
+              <div><label class="field-label" for="pub-version">New version</label>
+                <input id="pub-version" class="text-input" placeholder="1.1.0" autocomplete="off" /></div>
+            </div>
+            <!-- RJ 2026-12-09: "i want to set limited functionality/menu available for them, add it in the publish" -->
+            <div class="pub-menus-box">
+              <div class="pub-menus-head">
+                <span class="field-label" style="margin:0">Menus the team gets</span>
+                <span class="hint-text" id="pub-menus-count"></span>
+                <button type="button" class="btn btn-pill-sm" id="pub-menus-all">All</button>
+                <button type="button" class="btn btn-pill-sm" id="pub-menus-none">Only the basics</button>
+              </div>
+              <div class="pub-menus" id="pub-menus"></div>
+              <p class="hint-text" style="margin:6px 0 0">Shipped with the release and enforced in every team copy for <b>every user, their admin too</b>: an unticked menu
+                is gone from the sidebar, the Overview and their Menu access panel, and its server calls are refused. Overview and Settings always ship.
+                Your own copy is never limited. Changing the list later = publish again.</p>
+            </div>
+            <div style="margin-top:10px">
+              <label class="field-label" for="pub-notes" style="display:block;margin-bottom:4px">Release notes - "what's new", shown to the team in their Updates panel</label>
+              <textarea id="pub-notes" class="text-input" rows="8" placeholder="- What changed" style="display:block;width:100%;box-sizing:border-box;min-height:150px;resize:vertical"></textarea>
+            </div>
+            <div class="generate-row">
+              <button type="button" class="btn btn-secondary" id="pub-suggest-btn" title="Titles of the work logs written since the last release (else the commit messages)">↻ Suggest from work logs</button>
+              <button type="button" class="btn btn-primary" id="pub-go-btn">🚀 Publish</button>
+              <span class="hint-text" id="pub-result"></span>
+            </div>
+            <ol class="pub-steps" id="pub-steps" hidden></ol>
+            <div class="pub-done" id="pub-done" hidden></div>
+          </div>
+
           <div class="set-legend" style="margin-top:14px">Update log</div>
           <div class="table-wrap"><table class="data-table" id="upd-log"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>From</th><th>To</th><th>Result</th></tr></thead><tbody></tbody></table></div>
         </div>
@@ -4898,6 +4936,22 @@
           .upd-notes{white-space:pre-wrap;max-height:220px;overflow:auto;font-size:.85em;margin:6px 0}
           .upd-users{display:flex;flex-wrap:wrap;gap:6px 18px}
           .upd-users label{display:flex;align-items:center;gap:6px;cursor:pointer}
+          /* RJ 2026-12-09 Publish */
+          .pub-changes{max-height:200px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;margin:6px 0;padding:6px 10px;border:1px solid var(--card-border);border-radius:8px}
+          .pub-changes span{display:inline-block;min-width:22px;font-weight:700;color:var(--text-secondary)}
+          .pub-steps{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+          .pub-steps li{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border:1px solid var(--card-border);border-radius:10px}
+          .pub-steps li b{min-width:150px}
+          .pub-steps li .hint-text{word-break:break-word}
+          .pub-steps li[data-s="running"]{border-color:var(--accent)}
+          .pub-steps li[data-s="failed"]{border-color:#ef4444}
+          .pub-done{margin-top:12px;padding:12px 14px;border-radius:10px;border:1px solid #22c55e;background:color-mix(in srgb,#22c55e 8%,transparent)}
+          .pub-done.is-manual{border-color:#f59e0b;background:color-mix(in srgb,#f59e0b 8%,transparent)}
+          .pub-menus-box{margin-top:12px;padding:10px 12px;border:1px solid var(--card-border);border-radius:10px}
+          .pub-menus-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+          .pub-menus{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px 14px}
+          .pub-menus label{display:flex;align-items:center;gap:7px;cursor:pointer;font-size:13px;padding:2px 0}
+          .pub-menus label.is-always{opacity:.7;cursor:default}
         </style>
 
         <div id="admin-settings-section" hidden>
@@ -5206,6 +5260,7 @@
   <script src="/queryhints.js"></script>
   <script src="/sg-motion.js"></script><!-- RJ 2026-12-06 animated KPIs (count-up, rise-in) -->
   <script src="/scriptimpact.js"></script><!-- RJ 2026-12-06 expected rows on every generated script -->
+  <script src="/publish.js"></script><!-- RJ 2026-12-09 Settings > Updates > Publish a new version -->
   <script src="/sg-taskbar.js"></script><!-- RJ 2026-12-09 taskbar of opened menus + Windows-style hover preview (last: reads navx icons / names) -->
 </body>
 </html>

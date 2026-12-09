@@ -259,6 +259,24 @@ async def _capture_query_used(request, call_next):
     return response
 
 
+# RJ 2026-12-09: "i want to set limited functionality/menu available for them, add it in the publish" - in a team copy
+# (ScriptGen.bat install) the API routes of a menu left out of the release answer 403, whoever calls them
+# (web/menu_access.py release_limit / blocked_by_release; the developer copy is never limited).
+@app.middleware("http")
+async def _release_menu_gate(request, call_next):
+    path = request.url.path
+    if path.startswith("/api/"):
+        try:
+            blocked = menu_access.blocked_by_release(path)
+        except Exception:  # noqa: BLE001 - a broken release file must never take the app down
+            blocked = None
+        if blocked:
+            from starlette.responses import JSONResponse as _JSONResponse
+            return _JSONResponse(status_code=403, content={
+                "detail": f"'{menu_access.MENU_LABELS.get(blocked, blocked)}' is not part of this ScriptGen release."})
+    return await call_next(request)
+
+
 @app.get("/api/query-log")
 def query_log(request: Request, path: str = ""):
     """Last SQL statement(s) run for `path` by this browser session (all paths if empty)."""
@@ -372,8 +390,10 @@ def get_menu_access(user: str = Depends(require_admin)):
     menu id/label list so the frontend's admin panel can render checkboxes
     without hardcoding the menu list twice (see MENU_LABELS)."""
     store = menu_access.MenuAccessStore.load()
+    limit = menu_access.release_limit()   # RJ 2026-12-09: a team copy only lists the menus its release ships
     return {
-        "menus": [{"id": m, "label": menu_access.MENU_LABELS[m]} for m in menu_access.MENU_IDS],
+        "menus": [{"id": m, "label": menu_access.MENU_LABELS[m]} for m in menu_access.MENU_IDS if not limit or m in limit],
+        "release_limited": bool(limit),
         "access": store.access,
         "admin_required_menu": menu_access.ADMIN_REQUIRED_MENU,
     }
@@ -687,6 +707,35 @@ def updates_settings(body: UpdateAccessRequest, admin: str = Depends(require_adm
         known = {u.username for u in WebUserStore.load().list_users()}
         users = [u for u in body.users if u in known]
     return app_updates.save_access(users=users, auto=auto)
+
+
+# RJ 2026-12-09: "i want to be able to publish in the app itself, add it in settings" - Settings > Updates > Publish a new
+# version (admins, developer copy only). web/app_publish.py = tools/make_release.ps1 as a background job + live steps.
+class PublishRequest(BaseModel):
+    version: str
+    notes: str = ""
+    menus: Optional[list[str]] = None   # RJ 2026-12-09: menus the team copies may show (None = all)
+
+
+@app.get("/api/updates/publish/info")
+def updates_publish_info(admin: str = Depends(require_admin)):
+    from web import app_publish
+    return app_publish.info()
+
+
+@app.post("/api/updates/publish")
+def updates_publish(body: PublishRequest, admin: str = Depends(require_admin)):
+    from web import app_publish
+    try:
+        return app_publish.start(admin, body.version, body.notes, body.menus)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@app.get("/api/updates/publish/job")
+def updates_publish_job(admin: str = Depends(require_admin)):
+    from web import app_publish
+    return app_publish.job_state()
 
 
 # ---------------------------------------------------------------------

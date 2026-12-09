@@ -54,7 +54,7 @@ from web.auth import ROLES, ROLE_ADMIN
 # these ARE the ids used everywhere (server config, the admin panel, and
 # the frontend's own nav-item lookup), so there's exactly one place
 # (here) that has to change if a page is ever added/renamed/removed.
-MENU_IDS = ("overview", "workspace", "script", "history", "dashboard", "ai", "dateanomaly", "hierarchy", "readingvalidation", "wrongstuckhierarchy", "doubleitb", "wrongbill", "wrongbilledconsumption", "billissuance", "incorrectbillingperiod", "bulkchecker", "anomalystats", "rebillingmonitor", "pendingsr", "tempdashboard", "readingdiscrepancies", "fixbillingcampaign", "billingstats", "srquickfix", "mptools", "reprocessefts", "sanitarystatus", "tnbdashboard", "dunning", "documentation", "tools", "settings")
+MENU_IDS = ("overview", "workspace", "script", "history", "dashboard", "ai", "dateanomaly", "hierarchy", "readingvalidation", "wrongstuckhierarchy", "doubleitb", "wrongbill", "wrongbilledconsumption", "billissuance", "incorrectbillingperiod", "bulkchecker", "anomalystats", "rebillingmonitor", "tempdashboard", "readingdiscrepancies", "fixbillingcampaign", "billingstats", "srquickfix", "mptools", "reprocessefts", "sanitarystatus", "tnbdashboard", "dunning", "documentation", "tools", "settings")
 
 MENU_LABELS = {
     "overview": "Overview",
@@ -76,12 +76,11 @@ MENU_LABELS = {
     "bulkchecker": "Bulk Checker",
     "anomalystats": "Anomaly Statistics",
     "rebillingmonitor": "Rebilling Monitor",
-    "pendingsr": "Pending Service Requests",
     "tempdashboard": "Temp Dashboard",
     "readingdiscrepancies": "Reading Discrepancies",  # RJ 2026-10-13
     "fixbillingcampaign": "Fix Billing Campaign 2026",  # RJ 2026-10-18
     "billingstats": "Billing Statistics",  # RJ 2026-11-04
-    "srquickfix": "SR Quick Fix",  # RJ 2026-11-09
+    "srquickfix": "Service Requests",  # RJ 2026-11-09; 2026-12-09 "merge pending SR and SR QUICK FIX" (pendingsr is its Pending SRs tab now)
     "mptools": "MP Tools",  # RJ 2026-11-18
     "reprocessefts": "Reprocess EFTS",  # RJ 2026-11-23 (admin only)
     "sanitarystatus": "Sanitary",  # RJ 2026-11-24; renamed 2026-12-06 ("rename sanitary status to Sanitary")
@@ -143,6 +142,122 @@ MENU_IDS_ADDED_BEFORE_TRACKING = ("tnbcycledisc", "wrongstuckhierarchy", "discon
 # this tuple never needs to grow again.
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Release menu limit (RJ 2026-12-09): "i want to set limited functionality/menu available for them, add it in the
+# publish". Settings > Updates > Publish writes release_menus.json (app root, committed WITH the release). A team copy
+# (ScriptGen.bat install = no .git folder) applies it on top of its own role config for EVERY user, its admin too:
+# menus not in the release are gone from the sidebar, the Overview, the Menu access panel - and their API routes answer
+# 403 (server.py _release_menu_gate, owner = app.js SG_ENDPOINT_OWNER). RJ's developer copy (git folder) ignores it.
+# No file / {"all": true} = no limit. Overview + Settings always ship (home page; connection / password / updates).
+# ---------------------------------------------------------------------------------------------------------------
+import os as _os
+import re as _re
+from pathlib import Path as _Path
+
+RELEASE_FILE_NAME = "release_menus.json"
+ALWAYS_IN_RELEASE = ("overview", "settings")
+# app.js still names a few endpoints after menus merged since (TNB) - they belong to the merged menu now
+LEGACY_MENU_OWNER = {"tnbcycledisc": "tnbdashboard", "disconnectiontnb": "tnbdashboard", "pendingsr": "srquickfix"}
+# endpoints owned by one menu but read by others (a pick-list) - never blocked
+SHARED_API_PATHS = ("/api/wrong-billed-consumption/billing-periods", "/api/reading-discrepancies/periods")
+_release_cache: dict = {"mtime": None, "menus": None}
+_owner_cache: dict = {"mtime": None, "map": []}
+
+
+def _app_root() -> _Path:
+    from app.utils.paths import get_app_dir
+    return _Path(get_app_dir())
+
+
+def release_file() -> _Path:
+    return _app_root() / RELEASE_FILE_NAME
+
+
+def read_release_menus() -> list[str] | None:
+    """The menu list saved in release_menus.json (None = all menus / no file). Cached on the file's mtime."""
+    p = release_file()
+    try:
+        mt = p.stat().st_mtime
+    except OSError:
+        _release_cache.update(mtime=None, menus=None)
+        return None
+    if _release_cache["mtime"] != mt:
+        menus = None
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if not raw.get("all") and isinstance(raw.get("menus"), list):
+                menus = [m for m in MENU_IDS if m in raw["menus"] or m in ALWAYS_IN_RELEASE]
+        except (OSError, ValueError):
+            menus = None
+        _release_cache.update(mtime=mt, menus=menus)
+    return list(_release_cache["menus"]) if _release_cache["menus"] is not None else None
+
+
+def is_dev_copy() -> bool:
+    return (_app_root() / ".git").exists()
+
+
+def release_limit() -> list[str] | None:
+    """The menus this copy may show at all - None = no limit (developer copy, no file, or 'all')."""
+    if is_dev_copy():
+        return None
+    return read_release_menus()
+
+
+def write_release_menus(menus: list[str] | None, by: str = "") -> dict:
+    """Saved by Publish right before the commit. None / every menu = {"all": true}."""
+    import datetime as _dt
+    chosen = None if menus is None else [m for m in MENU_IDS if m in menus or m in ALWAYS_IN_RELEASE]
+    if chosen is not None and len(chosen) == len(MENU_IDS):
+        chosen = None
+    raw = {"all": chosen is None, "menus": chosen if chosen is not None else list(MENU_IDS),
+           "labels": {m: MENU_LABELS.get(m, m) for m in (chosen or MENU_IDS)},
+           "set_by": by, "set_at": _dt.datetime.now().strftime("%Y-%m-%d %H:%M")}
+    release_file().write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    return raw
+
+
+def endpoint_owner_map() -> list[tuple[str, str]]:
+    """(api prefix, menu id) pairs from web/static/app.js SG_ENDPOINT_OWNER (the 'Query used' map), longest first."""
+    p = _app_root() / "web" / "static" / "app.js"
+    try:
+        mt = p.stat().st_mtime
+    except OSError:
+        return []
+    if _owner_cache["mtime"] != mt:
+        try:
+            txt = p.read_text(encoding="utf-8", errors="replace")
+            start = txt.find("const SG_ENDPOINT_OWNER")
+            end = txt.find("\n];", start)
+            block = txt[start:end] if start >= 0 else ""
+            pairs = []
+            for prefix, owner in _re.findall(r'\[\s*"(/api/[^"]+)"\s*,\s*"([a-z0-9]+)"', block):
+                owner = LEGACY_MENU_OWNER.get(owner, owner)
+                if owner in MENU_IDS:
+                    pairs.append((prefix, owner))
+            pairs.sort(key=lambda x: -len(x[0]))
+            _owner_cache.update(mtime=mt, map=pairs)
+        except OSError:
+            _owner_cache.update(mtime=mt, map=[])
+    return list(_owner_cache["map"])
+
+
+def blocked_by_release(path: str) -> str | None:
+    """The menu id that makes this API path unavailable in this copy, or None."""
+    limit = release_limit()
+    if not limit or not path.startswith("/api/") or path.startswith(SHARED_API_PATHS):
+        return None
+    if path.startswith("/api/overview/count/"):
+        key = path.rsplit("/", 1)[-1]
+        page = key if key in MENU_IDS else key.split("_", 1)[0]
+        page = LEGACY_MENU_OWNER.get(page, page)
+        return page if page in MENU_IDS and page not in limit else None
+    for prefix, owner in endpoint_owner_map():
+        if path.startswith(prefix):
+            return owner if owner not in limit else None
+    return None
+
+
 def default_access() -> dict[str, list[str]]:
     """Every role sees every menu - today's behavior, and what a fresh
     install (no saved file) returns."""
@@ -193,10 +308,17 @@ class MenuAccessStore:
         for role in ROLES:
             if ALWAYS_VISIBLE_MENU not in data[role]:
                 data[role].append(ALWAYS_VISIBLE_MENU)
+        # RJ 2026-12-09: the release limit sits on top of every role, the local admin too (team copies only)
+        limit = release_limit()
+        if limit:
+            data = {role: [m for m in data[role] if m in limit] for role in ROLES}
         return cls(access=_strip_admin_only(data))
 
     def save(self) -> None:
-        raw = {"access": self.access, "known_ids": list(MENU_IDS)}
+        # known_ids = the menus the admin could actually see and tick - a menu a LATER release adds back then counts
+        # as new and shows up for every role, instead of looking like one the admin unticked (RJ 2026-12-09)
+        limit = release_limit()
+        raw = {"access": self.access, "known_ids": [m for m in MENU_IDS if not limit or m in limit]}
         get_menu_access_path().write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
     def allowed_for_role(self, role: str) -> list[str]:
@@ -222,7 +344,8 @@ def set_access(new_access: dict[str, list[str]]) -> MenuAccessStore:
         unknown = [m for m in ids if m not in MENU_IDS]
         if unknown:
             raise ValueError(f"Unknown menu id(s) for role '{role}': {', '.join(unknown)}")
-        cleaned[role] = list(dict.fromkeys(ids))  # dedupe, preserve order
+        limit = release_limit()   # RJ 2026-12-09: menus outside this release can't be ticked back on
+        cleaned[role] = [m for m in dict.fromkeys(ids) if not limit or m in limit]  # dedupe, preserve order
     for role in ROLES:
         if ALWAYS_VISIBLE_MENU not in cleaned[role]:
             cleaned[role].append(ALWAYS_VISIBLE_MENU)

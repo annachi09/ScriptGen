@@ -43,7 +43,7 @@
     incorrectbillingperiod: "Incorrect Billing Period", bulkchecker: "Bulk Checker", anomalystats: "Anomaly Statistics",
     rebillingmonitor: "Rebilling Monitor", pendingsr: "Pending Service Requests", tempdashboard: "Temp Dashboard",
     readingdiscrepancies: "Reading Discrepancies", fixbillingcampaign: "Fix Billing Campaign 2026",
-    billingstats: "Billing Statistics", srquickfix: "SR Quick Fix", mptools: "MP Tools", reprocessefts: "Reprocess EFTS", sanitarystatus: "Sanitary", tnbdashboard: "TNB Dashboard",
+    billingstats: "Billing Statistics", srquickfix: "Service Requests",   /* RJ 2026-12-09 merged with Pending Service Requests */ mptools: "MP Tools", reprocessefts: "Reprocess EFTS", sanitarystatus: "Sanitary", tnbdashboard: "TNB Dashboard",
     dunning: "Dunning",   // RJ 2026-12-06
     documentation: "Documentation", tools: "Tools", settings: "Settings",
   };
@@ -68,7 +68,7 @@
     bulkchecker: "Paste many accounts or NISS and see contracts, bills, readings and meters in one table.",
     anomalystats: "Charts of open billing and reading anomalies by type, status and age.",
     billingstats: "Bills issued per period, type and status, with fixed-billing and signal breakdowns.",
-    srquickfix: "Quick fixes for service-request cases: incorrect billing period, sanitary anomaly with water pending.",
+    srquickfix: "Service requests: quick fixes (incorrect billing period, sanitary anomaly with water pending) and pending SRs with a JIRA comment.",
     mptools: "Measuring point tools - re-activate an inactive MP and release its calculated readings.",
     tnbdashboard: "Every TNB case in one place: summary, debt not transferred, cancelled contracts, cycle vs disconnection, TNB disconnections.",
     dunning: "Disconnection work orders for non-payment (CSD): last 7 days graph, open vs resolved, debt, details.",
