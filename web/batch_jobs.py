@@ -58,6 +58,12 @@ STATUS_CANCELLED = "cancelled"
 STATUS_FAILED = "failed"  # batch-wide failure before any NISS could be processed (e.g. bad connection)
 
 
+# RJ 2026-12-10 ("DIFF DATES batch times out on larger NISS lists"): NISS per multi-NISS round trip. Small enough that
+# one query stays quick through the tunnel, big enough to cut ~6 queries per NISS down to ~6 per 20.
+CHUNK_SIZE = 20
+_IN_SLICE = 900  # ids per IN (...) list
+
+
 def _col(row: dict, name: str):
     """Case-insensitive dict lookup - mirrors the identical helper in
     web/server.py and app/ui/main_window.py (same reasoning: pytds
@@ -93,6 +99,11 @@ class BatchJob:
     # item per second processed".
     started_at_utc: Optional[str] = None
     finished_at_utc: Optional[str] = None
+    # RJ 2026-12-10: live progress detail for the game-style bar. `phase` is a short human label of what the job is
+    # doing right now; chunk_* tell how many multi-NISS round trips are done (the batched path).
+    phase: str = ""
+    chunk_index: int = 0
+    chunk_total: int = 0
 
     @property
     def niss_total(self) -> int:
@@ -105,6 +116,9 @@ class BatchJob:
             "created_at_utc": self.created_at_utc,
             "started_at_utc": self.started_at_utc,
             "finished_at_utc": self.finished_at_utc,
+            "phase": self.phase,
+            "chunk_index": self.chunk_index,
+            "chunk_total": self.chunk_total,
             "niss_total": self.niss_total,
             "threshold": self.threshold,
             "program": self.program,
@@ -210,15 +224,7 @@ def _run_batch(job: BatchJob, conn_cfg: ConnectionConfig, internal_db_path: str)
             reading_has_audit = "update_program" in {c.lower() for c in reading_cols}
             item_has_audit = "update_program" in {c.lower() for c in item_cols}
 
-            for niss in job.niss_list:
-                if job.cancel_requested:
-                    job.status = STATUS_CANCELLED
-                    break
-
-                result = _process_one_niss(
-                    conn_cfg, niss, job.threshold, job.program, reading_has_audit, item_has_audit,
-                    lowest_billing_period_only=job.lowest_billing_period_only,
-                )
+            def record(niss: str, result: date_anomaly.BatchNissResult) -> None:
                 results.append(result)
                 job.processed += 1
                 job.results.append({
@@ -283,6 +289,39 @@ def _run_batch(job: BatchJob, conn_cfg: ConnectionConfig, internal_db_path: str)
                         )
                     except Exception:
                         pass
+
+            chunks = [job.niss_list[k:k + CHUNK_SIZE] for k in range(0, len(job.niss_list), CHUNK_SIZE)]
+            job.chunk_total = len(chunks)
+            for ci, chunk in enumerate(chunks):
+                if job.cancel_requested:
+                    job.status = STATUS_CANCELLED
+                    break
+                job.chunk_index = ci
+                job.phase = f"Round trip {ci + 1} of {len(chunks)} - {len(chunk)} NISS at once"
+                try:
+                    chunk_results = _process_chunk(
+                        conn_cfg, chunk, job.threshold, job.program, reading_has_audit, item_has_audit,
+                        lowest_billing_period_only=job.lowest_billing_period_only,
+                        on_phase=lambda t, ci=ci: setattr(job, "phase", f"Round trip {ci + 1} of {len(chunks)} - {t}"),
+                    )
+                except mssql.ConnectionError_:
+                    # The multi-NISS path failed (timeout / too-big result). Fall back to the proven one-by-one path
+                    # for just this chunk so one heavy chunk never fails the whole job.
+                    job.phase = f"Round trip {ci + 1} of {len(chunks)} - retrying one NISS at a time"
+                    chunk_results = []
+                    for niss in chunk:
+                        if job.cancel_requested:
+                            break
+                        chunk_results.append(_process_one_niss(
+                            conn_cfg, niss, job.threshold, job.program, reading_has_audit, item_has_audit,
+                            lowest_billing_period_only=job.lowest_billing_period_only,
+                        ))
+                for niss, result in zip(chunk, chunk_results):
+                    record(niss, result)
+                job.chunk_index = ci + 1
+                if job.cancel_requested and len(chunk_results) < len(chunk):
+                    job.status = STATUS_CANCELLED
+                    break
             else:
                 # Loop finished without hitting the cancel `break` above.
                 job.status = STATUS_DONE
@@ -293,6 +332,7 @@ def _run_batch(job: BatchJob, conn_cfg: ConnectionConfig, internal_db_path: str)
         job.error = str(exc)
         job.status = STATUS_FAILED
 
+    job.phase = ""
     job.combined_sql = date_anomaly.build_batch_script(results, program=job.program, clean=job.clean)
     job.finished_at_utc = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
@@ -453,3 +493,157 @@ def _process_one_niss(
         explanation=script.explanation,
         warnings=script.warnings, sql_text=script.sql_text,
     )
+
+
+def _nkey(v: Any) -> str:
+    return str(v if v is not None else "").strip().upper()
+
+
+def _dicts(result: Any) -> list[dict]:
+    return [dict(zip(result.columns, r)) for r in result.rows]
+
+
+def _run_in_slices(conn_cfg: ConnectionConfig, builder, ids: list) -> list[dict]:
+    """Run an id-list lookup builder over `ids` in slices of _IN_SLICE (SQL Server limits huge IN lists)."""
+    out: list[dict] = []
+    for k in range(0, len(ids), _IN_SLICE):
+        sql = builder(ids[k:k + _IN_SLICE])
+        if sql:
+            out.extend(_dicts(mssql.run_query(conn_cfg, sql)))
+    return out
+
+
+def _process_chunk(
+    conn_cfg: ConnectionConfig, nisses: list[str], threshold: int, program: str,
+    reading_has_audit: bool, item_has_audit: bool, lowest_billing_period_only: bool = False,
+    on_phase=None,
+) -> list[date_anomaly.BatchNissResult]:
+    """RJ 2026-12-10: the whole Detect -> Resolve -> Generate pass for MANY NISS with one query per step instead of
+    one per NISS per step. Same rules and the same build_correction_script call as _process_one_niss; only the data
+    fetching is batched, then split back per NISS. Returns one result per entry of `nisses`, in order. Raises
+    mssql.ConnectionError_ if any batched query fails (the caller falls back to the one-by-one path)."""
+    def phase(t: str) -> None:
+        if on_phase:
+            on_phase(t)
+
+    unique: list[str] = []
+    seen_keys: set = set()
+    for n in nisses:
+        k = _nkey(n)
+        if k not in seen_keys:
+            seen_keys.add(k)
+            unique.append(n)
+
+    phase("finding anomalous readings")
+    detect_rows = _dicts(mssql.run_query(conn_cfg, date_anomaly.build_detect_query_multi(unique, threshold)))
+    rows_by: dict[str, list[dict]] = {}
+    for r in detect_rows:
+        rows_by.setdefault(_nkey(_col(r, "SG_NISS")), []).append(r)
+    for k, lst in rows_by.items():
+        # build_detect_query orders by ID_BILLING_PERIOD DESC; the multi query leaves the sort to us (cheaper)
+        lst.sort(key=lambda r: (_col(r, "ID_BILLING_PERIOD") is not None, _col(r, "ID_BILLING_PERIOD")), reverse=True)
+
+    with_rows = [n for n in unique if rows_by.get(_nkey(n))]
+    correct_by: dict[str, dict] = {}
+    if with_rows:
+        phase("finding the correct reading dates")
+        for r in _dicts(mssql.run_query(conn_cfg, date_anomaly.build_correct_date_query_multi(with_rows, threshold))):
+            correct_by[_nkey(_col(r, "SG_NISS"))] = r
+
+    # Union of reading ids across the NISS that can proceed, then one lookup per step.
+    scoped_by: dict[str, list[dict]] = {}
+    for n in with_rows:
+        k = _nkey(n)
+        if k not in correct_by:
+            continue
+        rows = rows_by[k]
+        scoped_by[k] = date_anomaly.lowest_billing_period_rows(rows) if lowest_billing_period_only else rows
+    all_reading_ids = sorted({_col(r, "ID_READING") for lst in scoped_by.values() for r in lst}, key=str)
+
+    phase("finding items to bill")
+    reading_to_items: dict[Any, list[Any]] = {}
+    for row in _run_in_slices(conn_cfg, date_anomaly.build_item_to_bill_query, all_reading_ids):
+        item_id = _col(row, "ID_ITEM_TO_BILL")
+        if item_id is None:
+            continue
+        lst = reading_to_items.setdefault(_col(row, "ID_READING"), [])
+        if item_id not in lst:
+            lst.append(item_id)
+    all_item_ids = sorted({v for ids in reading_to_items.values() for v in ids}, key=str)
+
+    phase("resolving XML links")
+    item_to_xml_all: dict = {}
+    for row in _run_in_slices(conn_cfg, date_anomaly.build_item_xml_id_query, all_item_ids):
+        xv = _col(row, "ID_XML")
+        if xv is not None:
+            item_to_xml_all[_col(row, "ID_ITEM_TO_BILL")] = xv
+    xml_rows_all: dict = {}
+    real_xmls = sorted({v for v in item_to_xml_all.values()}, key=str)
+    for row in _run_in_slices(conn_cfg, date_anomaly.build_xml_lookup_query, real_xmls):
+        xml_rows_all[_col(row, "ID_XML")] = _col(row, date_anomaly.XML_TO_BILL_COLUMN)
+
+    phase("checking item statuses")
+    anomalous_all: set = set()
+    for row in _run_in_slices(conn_cfg, date_anomaly.build_anomalous_query, all_item_ids):
+        v = _col(row, "ID_ITEM_TO_BILL")
+        if v is not None:
+            anomalous_all.add(v)
+    status_all: set = set()
+    for row in _run_in_slices(conn_cfg, date_anomaly.build_item_status_query, all_item_ids):
+        v = _col(row, "ID_ITEM_TO_BILL")
+        if v is not None:
+            status_all.add(v)
+
+    phase("building scripts")
+    by_key: dict[str, date_anomaly.BatchNissResult] = {}
+    for n in unique:
+        k = _nkey(n)
+        rows = rows_by.get(k)
+        if not rows:
+            by_key[k] = date_anomaly.BatchNissResult(niss=n, status=date_anomaly.STATUS_NO_ANOMALIES)
+            continue
+        crow = correct_by.get(k)
+        if crow is None:
+            by_key[k] = date_anomaly.BatchNissResult(
+                niss=n, status=date_anomaly.STATUS_ERROR,
+                error="Anomalous readings found, but no correctly-billed (7000STSRED) reading exists above "
+                      "the billing period floor to source the correct date from.",
+            )
+            continue
+        scoped_rows = scoped_by[k]
+        id_readings = [_col(r, "ID_READING") for r in scoped_rows]
+        orphan_ids = [
+            _col(r, "ID_READING") for r in scoped_rows
+            if _col(r, "READING_TYPE") == date_anomaly.READING_TYPE_ORPHAN_USAGE
+            and _col(r, "READ_STATUS") == date_anomaly.READ_STATUS_ANOMALY
+        ]
+        item_map: dict[Any, list[Any]] = {rid: list(reading_to_items[rid]) for rid in id_readings if rid in reading_to_items}
+        item_ids = sorted({v for ids in item_map.values() for v in ids}, key=str)
+        item_to_xml = {i: item_to_xml_all[i] for i in item_ids if i in item_to_xml_all}
+        xml_rows = {x: xml_rows_all[x] for x in {v for v in item_to_xml.values()} if x in xml_rows_all}
+        script = date_anomaly.build_correction_script(
+            niss=n, threshold=threshold, correct_date=_col(crow, "READING_DATE"),
+            correct_date_source_reading=_col(crow, "ID_READING"),
+            anomaly_id_readings=id_readings, item_to_bill_map=item_map, xml_rows=xml_rows,
+            item_to_xml_map=item_to_xml,
+            anomalous_item_ids=[i for i in item_ids if i in anomalous_all],
+            item_status_ids=[i for i in item_ids if i in status_all],
+            orphan_usage_id_readings=orphan_ids,
+            billing_period_count=len({_col(r, "ID_BILLING_PERIOD") for r in rows}),
+            scoped_to_lowest_period=lowest_billing_period_only,
+            reading_has_audit_cols=reading_has_audit, item_has_audit_cols=item_has_audit,
+            program=program,
+        )
+        by_key[k] = date_anomaly.BatchNissResult(
+            niss=n, status=date_anomaly.STATUS_OK,
+            reading_count=script.reading_count, item_count=script.item_count, xml_count=script.xml_count,
+            anomalous_count=script.anomalous_count, item_status_count=script.item_status_count,
+            orphan_reading_count=script.orphan_reading_count, billing_period_count=script.billing_period_count,
+            scoped_to_lowest_period=script.scoped_to_lowest_period, explanation=script.explanation,
+            warnings=script.warnings, sql_text=script.sql_text,
+        )
+    out: list[date_anomaly.BatchNissResult] = []
+    for n in nisses:
+        r = by_key[_nkey(n)]
+        out.append(r if r.niss == n else date_anomaly.BatchNissResult(**{**r.__dict__, "niss": n}))
+    return out

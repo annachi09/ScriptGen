@@ -54,7 +54,7 @@ from web.auth import ROLES, ROLE_ADMIN
 # these ARE the ids used everywhere (server config, the admin panel, and
 # the frontend's own nav-item lookup), so there's exactly one place
 # (here) that has to change if a page is ever added/renamed/removed.
-MENU_IDS = ("overview", "workspace", "script", "history", "dashboard", "ai", "dateanomaly", "hierarchy", "readingvalidation", "wrongstuckhierarchy", "doubleitb", "wrongbill", "wrongbilledconsumption", "billissuance", "incorrectbillingperiod", "bulkchecker", "anomalystats", "rebillingmonitor", "tempdashboard", "readingdiscrepancies", "fixbillingcampaign", "billingstats", "srquickfix", "mptools", "reprocessefts", "sanitarystatus", "tnbdashboard", "dunning", "documentation", "tools", "settings")
+MENU_IDS = ("overview", "workspace", "script", "history", "dashboard", "ai", "dateanomaly", "hierarchy", "readingvalidation", "readingshub", "wrongstuckhierarchy", "doubleitb", "wrongbill", "wrongbilledconsumption", "billissuance", "pendingbills", "incorrectbillingperiod", "bulkchecker", "anomalystats", "rebillingmonitor", "tempdashboard", "readingdiscrepancies", "fixbillingcampaign", "billingstats", "srquickfix", "mptools", "reprocessefts", "sanitarystatus", "tnbdashboard", "dunning", "documentation", "oucknowledge", "tools", "settings")
 
 MENU_LABELS = {
     "overview": "Overview",
@@ -67,6 +67,7 @@ MENU_LABELS = {
     "dateanomaly": "Diff Dates Anomalies",
     "hierarchy": "Hierarchy Analysis",
     "readingvalidation": "Reading Validation",
+    "readingshub": "Readings Hub",  # RJ 2026-12-10
     "wrongstuckhierarchy": "Stuck Hierarchy ITBs",
     "doubleitb": "Double ITBs",
     "wrongbill": "Wrong Bills",
@@ -86,7 +87,9 @@ MENU_LABELS = {
     "sanitarystatus": "Sanitary",  # RJ 2026-11-24; renamed 2026-12-06 ("rename sanitary status to Sanitary")
     "tnbdashboard": "TNB Dashboard",  # RJ 2026-11-25 (also holds the former TNB Cycle & Disconnection / TNB Disconnections menus)
     "dunning": "Dunning",  # RJ 2026-12-06
+    "pendingbills": "Pending Bills",  # RJ 2026-12-10
     "documentation": "Documentation",
+    "oucknowledge": "All About OUC",  # RJ 2026-12-10
     "tools": "Tools",
     "settings": "Settings",
 }

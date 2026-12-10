@@ -5,6 +5,9 @@
    the files that go in, GitHub CLI state; pick patch / minor / major (or type a version), notes suggested from the
    work logs; Publish -> POST /api/updates/publish, then polls /api/updates/publish/job for the live steps
    (check, VERSION, commit, tag, push, release). Server side: web/app_publish.py.
+   RJ 2026-12-10 ("2 sections, the main cool description and credits of the app, then the updates added for the
+   revision"): a live preview of the full release text under the notes - Section 1 = docs/release_about.md
+   (info.about), Section 2 = "What's new in vX.Y.Z" + the notes. Same layout as web/release_text.compose_body().
    ===================================================================== */
 (function () {
   const el = (id) => document.getElementById(id);
@@ -13,6 +16,28 @@
   const esc = (s) => (typeof escapeHtml === "function" ? escapeHtml(String(s ?? "")) : String(s ?? ""));
   const ICON = { running: "⏳", done: "✅", failed: "❌", manual: "👉" };
   let info = null, poll = null, loading = false;
+
+  // ---- Release text preview (RJ 2026-12-10) ----
+  function previewBox() {
+    let d = el("pub-preview");
+    if (d || !el("pub-notes")) return d;
+    d = document.createElement("details");
+    d.id = "pub-preview";
+    d.style.margin = "8px 0 0";
+    d.innerHTML = `<summary class="field-label" style="cursor:pointer">👁 Preview the release text (About + credits, then What's new)</summary>
+      <pre id="pub-preview-text" class="hint-text" style="white-space:pre-wrap;max-height:320px;overflow:auto;margin:6px 0 0;padding:10px;border-radius:10px;background:rgba(127,127,127,.08)"></pre>
+      <small class="hint-text">Section 1 comes from docs/release_about.md (edit the wording there). The team's Updates panel shows only the What's new part.</small>`;
+    el("pub-notes").insertAdjacentElement("afterend", d);
+    return d;
+  }
+  function paintPreview() {
+    const d = previewBox();
+    if (!d) return;
+    const v = (el("pub-version")?.value || "").trim().replace(/^v/i, "") || "x.y.z";
+    const day = new Date().toISOString().slice(0, 10);
+    const notes = (el("pub-notes")?.value || "").trim() || "- Maintenance release.";
+    el("pub-preview-text").textContent = `${(info?.about || "").trim()}\n\n---\n\n## 🆕 What's new in v${v} · ${day}\n\n${notes}`;
+  }
 
   function paintFacts(i) {
     const fact = (label, val) => `<div><span class="field-label">${esc(label)}</span><b>${val}</b></div>`;
@@ -100,6 +125,7 @@
       if (!el("pub-version").value || !el("pub-kind").options.length) paintVersions(i.versions);
       if (!el("pub-notes").value.trim()) el("pub-notes").value = i.notes || "";
       paintJob(i.job);
+      paintPreview();
       if (i.job?.running) watch();
     } catch (_) { box.hidden = true; /* not an admin / old server */ }
     finally { loading = false; }
@@ -111,7 +137,7 @@
     el("pub-kind").value = [...el("pub-kind").options].some((o) => o.value === v) ? v : "";
   });
   el("pub-suggest-btn").addEventListener("click", async () => {
-    try { const i = await api("/api/updates/publish/info", { quiet: true }); el("pub-notes").value = i.notes || ""; showToast(i.notes ? "Notes filled from the work logs." : "No work logs or commits since the last release."); }
+    try { const i = await api("/api/updates/publish/info", { quiet: true }); el("pub-notes").value = i.notes || ""; paintPreview(); showToast(i.notes ? "Notes filled from the work logs." : "No work logs or commits since the last release."); }
     catch (err) { showToast(err.message, true); }
   });
   el("pub-go-btn").addEventListener("click", async () => {
@@ -132,6 +158,8 @@
     } catch (err) { el("pub-result").textContent = `⚠ ${err.message}`; showToast(err.message, true); el("pub-go-btn").disabled = false; }
   });
 
+  ["pub-notes", "pub-version"].forEach((id) => el(id)?.addEventListener("input", paintPreview));
+  el("pub-kind")?.addEventListener("change", paintPreview);
   el("pub-menus").addEventListener("change", countMenus);
   el("pub-menus-all").addEventListener("click", () => { el("pub-menus").querySelectorAll("input").forEach((c) => { c.checked = true; }); countMenus(); });
   el("pub-menus-none").addEventListener("click", () => { el("pub-menus").querySelectorAll("input:not(:disabled)").forEach((c) => { c.checked = false; }); countMenus(); });

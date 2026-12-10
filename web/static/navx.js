@@ -25,11 +25,13 @@
   ];
   const SPACE_OF = {
     billissuance: "billing", incorrectbillingperiod: "billing", doubleitb: "billing", wrongbill: "billing",
+    pendingbills: "billing",   // RJ 2026-12-10
     wrongbilledconsumption: "billing", fixbillingcampaign: "billing", rebillingmonitor: "billing",
     pendingsr: "billing", srquickfix: "billing",
-    dateanomaly: "readings", hierarchy: "readings", readingvalidation: "readings",
+    dateanomaly: "readings", hierarchy: "readings", readingvalidation: "readings", readingshub: "readings",
     wrongstuckhierarchy: "readings", readingdiscrepancies: "readings",
     mptools: "readings", bulkchecker: "readings",
+    oucknowledge: "tools",
     dashboard: "stats", anomalystats: "stats", billingstats: "stats", tempdashboard: "stats",
   };
   // RJ 2026-11-18: "rename the menus with same format of upper and lower case, best practice" -
@@ -37,7 +39,7 @@
   const MENU_NAMES = {
     overview: "Overview", workspace: "Workspace", script: "Script", history: "History", dashboard: "Dashboard",
     ai: "AI Assist", dateanomaly: "Diff Dates Anomalies", hierarchy: "Hierarchy Analysis",
-    readingvalidation: "Reading Validation",
+    readingvalidation: "Reading Validation", readingshub: "Readings Hub",
     wrongstuckhierarchy: "Stuck Hierarchy ITBs", doubleitb: "Double ITBs",
     wrongbill: "Wrong Bills", wrongbilledconsumption: "Wrong Billed Consumption", billissuance: "Bill Issuance Validator",
     incorrectbillingperiod: "Incorrect Billing Period", bulkchecker: "Bulk Checker", anomalystats: "Anomaly Statistics",
@@ -45,7 +47,8 @@
     readingdiscrepancies: "Reading Discrepancies", fixbillingcampaign: "Fix Billing Campaign 2026",
     billingstats: "Billing Statistics", srquickfix: "Service Requests",   /* RJ 2026-12-09 merged with Pending Service Requests */ mptools: "MP Tools", reprocessefts: "Reprocess EFTS", sanitarystatus: "Sanitary", tnbdashboard: "TNB Dashboard",
     dunning: "Dunning",   // RJ 2026-12-06
-    documentation: "Documentation", tools: "Tools", settings: "Settings",
+    pendingbills: "Pending Bills",   // RJ 2026-12-10
+    documentation: "Documentation", oucknowledge: "All About OUC", tools: "Tools", settings: "Settings",
   };
   // RJ 2026-11-18: "when i hover on the menu, add a small description of what it is doing, make it user
   // friendly" - one plain-language line per menu, shown in a hover card next to the sidebar.
@@ -58,6 +61,7 @@
     ai: "Ask the AI to write, explain or speed up a SQL query.",
     dateanomaly: "Readings whose dates don't match their billing period - find them and build the full correction script.",
     hierarchy: "Primary / secondary hierarchies with a pending primary - see each secondary's readings and usage.",
+    readingshub: "Look up a NISS or account, pending validation (> 3 days) with a live count, accounts & readings - all reading work in one place.",
     readingvalidation: "Look up a NISS or account's readings, fix values, dates, type or status and get update + rollback.",
     wrongstuckhierarchy: "Items to bill stuck in hierarchy while the primary is already billed - release them to Pending.",
     doubleitb: "Supplies with two items to bill in the same period - spot the duplicate and cancel it safely.",
@@ -72,6 +76,7 @@
     mptools: "Measuring point tools - re-activate an inactive MP and release its calculated readings.",
     tnbdashboard: "Every TNB case in one place: summary, debt not transferred, cancelled contracts, cycle vs disconnection, TNB disconnections.",
     dunning: "Disconnection work orders for non-payment (CSD): last 7 days graph, open vs resolved, debt, details.",
+    pendingbills: "Which Water / Electricity service has no bill, per billing period, and why (reading, item to bill, anomaly) - plus the bills with no notice.",   // RJ 2026-12-10
     sanitarystatus: "Sanitary dashboards: disconnected premise still charged, sanitary on with water terminated, subsidized water with non-subsidized sanitary.",
     reprocessefts: "Re-send EFTS input messages to the EFTS service through the SSH tunnel and see each result (admin).",
     tempdashboard: "Working board: accounts and readings, sanitary status not matching water.",
@@ -79,6 +84,7 @@
     fixbillingcampaign: "Fix Billing Campaign 2026 requests: who qualifies, bank / no bank, wallet payment day.",
     pendingsr: "Open service requests by type and status, oldest first.",
     rebillingmonitor: "Open rebillings, the ones ScriptGen tagged, and rebillings complete whose End Massive Rebilling action is stuck - follow them until they're billed.",
+    oucknowledge: "How OUC / EWA works: statuses, anomaly rules, batches, error codes and terms - searchable, and checked against the database lookup tables.",
     documentation: "User guide, technical notes and the query library behind every page.",
     tools: "Handy utilities and housekeeping helpers.",
     settings: "Database connection, built-in SSH tunnel, AI, e-mail alerts, users and menu access - all in one place.",
@@ -95,6 +101,7 @@
     ai: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
     dateanomaly: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="m14 14-4 4M10 14l4 4"/>',
     hierarchy: '<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3M12 12V8"/>',
+    readingshub: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="m9 10 2 2 4-4"/>',
     readingvalidation: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
     wrongstuckhierarchy: '<path d="m12 2 10 5-10 5L2 7Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
     doubleitb: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
@@ -109,6 +116,7 @@
     mptools: '<path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
     tnbdashboard: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/><path d="M17 17h4m-2-2 2 2-2 2"/>',
     dunning: '<path d="M12 2v6"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/><rect x="5" y="8" width="14" height="8" rx="2"/><path d="M9 12h6"/>',
+    pendingbills: '<path d="M5 22h14M5 2h14"/><path d="M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22"/><path d="M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2"/>',   // RJ 2026-12-10 hourglass
     sanitarystatus: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/><path d="m4 4 16 16"/>',
     reprocessefts: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
     tempdashboard: '<path d="M10 2v7.5a2 2 0 0 1-.2.9L4.7 20.6a1 1 0 0 0 .9 1.4h12.8a1 1 0 0 0 .9-1.4l-5.1-10.2a2 2 0 0 1-.2-.9V2M8.5 2h7M7 16h10"/>',
@@ -116,6 +124,7 @@
     fixbillingcampaign: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
     pendingsr: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2M13 17v2M13 11v2"/>',
     rebillingmonitor: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+    oucknowledge: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
     documentation: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
     tools: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
     settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
@@ -192,13 +201,13 @@
   ];
   const GROUP_OF = {
     anomalystats: "monitor", billingstats: "monitor", rebillingmonitor: "monitor", pendingsr: "monitor", tempdashboard: "monitor", sanitarystatus: "monitor", tnbdashboard: "monitor", dunning: "monitor",
-    billissuance: "billing", doubleitb: "billing", wrongbill: "billing", wrongbilledconsumption: "billing",
+    billissuance: "billing", pendingbills: "billing", doubleitb: "billing", wrongbill: "billing", wrongbilledconsumption: "billing",
     incorrectbillingperiod: "billing", fixbillingcampaign: "billing",
-    dateanomaly: "readings", readingvalidation: "readings", hierarchy: "readings", wrongstuckhierarchy: "readings",
+    readingshub: "readings", dateanomaly: "readings", readingvalidation: "readings", hierarchy: "readings", wrongstuckhierarchy: "readings",
     readingdiscrepancies: "readings",
     srquickfix: "quick", mptools: "quick", reprocessefts: "quick",
     bulkchecker: "lookup", workspace: "lookup", script: "lookup", ai: "lookup",
-    history: "admin", dashboard: "admin", documentation: "admin", tools: "admin", settings: "admin",
+    history: "admin", dashboard: "admin", documentation: "admin", oucknowledge: "admin", tools: "admin", settings: "admin",
   };
   void SPACE_OF;
   const groupOf = (p) => GROUP_OF[p] || "admin";

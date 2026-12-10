@@ -216,13 +216,17 @@ def _done_today(db: str, key: str, run_date: str) -> bool:
     return row is not None
 
 
-def build_digest(results: list[tuple[str, Optional[int], str]], run_date: str) -> tuple[str, str]:
+def build_digest(results: list[tuple[str, Optional[int], str]], run_date: str, breaches: Optional[list] = None) -> tuple[str, str]:
     """results: (label, count or None, error). Returns (subject, body)."""
     hits = [(l, n) for l, n, e in results if n]
     errs = [(l, e) for l, n, e in results if n is None and e]
     total = sum(n for _, n in hits)
     subject = f"[ScriptGen] Daily digest {run_date}: {total} case(s) in {len(hits)} area(s)"
+    if breaches:   # RJ 2026-12-10: per-case thresholds (web/thresholds.py)
+        subject = f"[ScriptGen] ALERT - {len(breaches)} threshold(s) breached - Daily digest {run_date}: {total} case(s)"
     lines = ["Hello RJ,", "", f"ScriptGen morning digest for {run_date}. Only areas with cases are listed.", ""]
+    if breaches:
+        lines += ["THRESHOLD ALERTS:"] + [f"  !! {b['label']}: {b['count']:,} ({b['reason']})" for b in breaches] + [""]
     if hits:
         w = max(len(l) for l, _ in hits)
         lines += [f"  {l.ljust(w)}  {n:>6,}" for l, n in sorted(hits, key=lambda x: -x[1])]
@@ -266,7 +270,7 @@ def _esc(s) -> str:
     return _h.escape(str(s if s is not None else ""))
 
 
-def build_digest_html(results: list[tuple], run_date: str, app_url: str = "http://127.0.0.1:8420/") -> str:
+def build_digest_html(results: list[tuple], run_date: str, app_url: str = "http://127.0.0.1:8420/", breaches: Optional[list] = None) -> str:
     """results: (key, label, count or None, error)."""
     hits = [r for r in results if r[2]]
     clear = [r for r in results if r[2] == 0]
@@ -323,6 +327,13 @@ def build_digest_html(results: list[tuple], run_date: str, app_url: str = "http:
                     f'style="background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;"><tr><td style="padding:12px 16px;{font}'
                     f'font-size:13px;color:#92400e;"><b>⚠ Could not be counted</b> (tunnel down or query timeout)<ul style="margin:6px 0 0 18px;padding:0;">{lis}</ul>'
                     f'</td></tr></table></td></tr>')
+    breach_html = ""
+    if breaches:   # RJ 2026-12-10: per-case thresholds
+        lis = "".join(f'<li style="margin:3px 0;"><b>{_esc(b["label"])}</b>: {b["count"]:,} - {_esc(b["reason"])}</li>' for b in breaches)
+        breach_html = (f'<tr><td style="padding-bottom:10px;"><table width="100%" cellpadding="0" cellspacing="0" '
+                       f'style="background:#fef2f2;border:2px solid #ef4444;border-radius:10px;"><tr><td style="padding:12px 16px;{font}'
+                       f'font-size:14px;color:#991b1b;"><b>🚨 {len(breaches)} threshold alert(s)</b>'
+                       f'<ul style="margin:6px 0 0 18px;padding:0;">{lis}</ul></td></tr></table></td></tr>')
     return f"""<!doctype html><html><body style="margin:0;padding:0;background:#f1f5f9;">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;"><tr><td align="center" style="padding:24px 12px;">
 <table width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;">
@@ -337,7 +348,7 @@ def build_digest_html(results: list[tuple], run_date: str, app_url: str = "http:
       {kpi(len(hits), "Areas with cases", "#f59e0b" if hits else "#10b981")}
       {kpi(len(clear), "Areas all clear", "#10b981")}
     </tr></table>
-    <table width="100%" cellpadding="0" cellspacing="0">{sections}{clear_html}{err_html}
+    <table width="100%" cellpadding="0" cellspacing="0">{breach_html}{sections}{clear_html}{err_html}
       <tr><td align="center" style="padding:24px 0 6px;"><a href="{_esc(app_url)}" style="display:inline-block;background:#6366f1;color:#ffffff;
         text-decoration:none;font-weight:700;padding:11px 26px;border-radius:999px;{font}font-size:14px;">Open ScriptGen Overview →</a></td></tr>
     </table>
@@ -369,15 +380,20 @@ def run_daily_digest(force: bool = False) -> dict:
     if not hits and not force:
         log_attempt(db, DIGEST_KEY, today, "no_cases", 0, "Nothing to report.")
         return {"status": "no_cases", "results": results}
-    subject, body = build_digest(results, today)
-    html = build_digest_html(keyed, today)
+    try:
+        from web import thresholds as _thr
+        breaches = _thr.evaluate(keyed)
+    except Exception:  # noqa: BLE001 - thresholds are an extra, never a reason to lose the digest
+        breaches = []
+    subject, body = build_digest(results, today, breaches)
+    html = build_digest_html(keyed, today, breaches=breaches)
     try:
         send_email(cfg.email, subject, body, html=html)
     except Exception as exc:  # noqa: BLE001
         log_attempt(db, DIGEST_KEY, today, "error", hits, f"E-mail failed: {exc}")
         return {"status": "error", "detail": f"E-mail failed: {exc}", "results": results}
     log_attempt(db, DIGEST_KEY, today, "sent", hits, "Sent to " + ", ".join(cfg.email.recipients))
-    return {"status": "sent", "areas": hits, "results": results}
+    return {"status": "sent", "areas": hits, "results": results, "breaches": len(breaches)}
 
 
 # -------------------------------------------------------------- scheduler

@@ -12,7 +12,7 @@ icons and the active bar.
 |---|---|---|
 | (top) | indigo | Overview |
 | Monitor (read only) | sky `#38bdf8` | Anomaly Statistics, Billing Statistics, Temp Dashboard, Pending Service Requests, Rebilling Monitor, Sanitary Status, TNB Dashboard (Summary + 4 TNB cases, incl. the former TNB Cycle & Disconnection / TNB Disconnections menus), Dunning (2026-12-06) |
-| Billing fixes | amber `#f59e0b` | Bill Issuance Validator, Double ITBs, Wrong Bills, Wrong Billed Consumption, Incorrect Billing Period, Fix Billing Campaign 2026 |
+| Billing fixes | amber `#f59e0b` | Bill Issuance Validator, Pending Bills (2026-12-10), Double ITBs, Wrong Bills, Wrong Billed Consumption, Incorrect Billing Period, Fix Billing Campaign 2026 |
 | Reading fixes | emerald `#34d399` | Diff Dates Anomalies, Hierarchy Analysis, Reading Validation, Stuck Hierarchy ITBs, Reading Discrepancies |
 | Quick fixes | violet `#a78bfa` | SR Quick Fix, MP Tools, Reprocess EFTS |
 | Lookup & SQL | indigo `#818cf8` | Workspace, Script, AI Assist, Bulk Checker |

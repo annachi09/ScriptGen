@@ -5750,3 +5750,138 @@ report query (CSD disconnection work orders for non-payment, `$P!{Date_From}` / 
   menu access `dunning`.
 - Live 2026-11-30..12-06: 640 work orders - 226 resolved (92.6 %), 396 cancelled, 9 interrupted, 9 open; 618 remote.
 - Python change - restart needed, then Ctrl+F5.
+
+### Bill Issuance Validator - ⟳ Refresh re-scans all 5 cases (RJ 2026-12-10)
+
+RJ: "bill issuance validator is not automatically refreshing the KPI cards when you press refresh, refresh should
+refresh all cases".
+
+- Cause: `HX_REFRESH.billissuance` (app.js) only clicked the ACTIVE case tab's Scan button; the other tabs kept the
+  rows / KPI cards of their last scan (each tab auto-scans only the first time it is opened).
+- `web/static/sg-biss-refresh.js` (new, loaded after app.js): replaces `HX_REFRESH.billissuance` with a function that
+  clicks every case's own Scan button one after another - the active tab first, then the rest in order - waiting for
+  each (`hxWaitIdle`). Sequential on purpose: Case 4 re-runs Cases 1-3 in its own query. The Refresh button shows
+  "Case n · i/5" while it runs. `hxRefreshPage` still snapshots / restores every filter on the page around the run.
+  Each refreshed tab is added to `hxAutoLoaded` so opening it later doesn't scan again.
+- Options considered: all 5 in parallel (faster, heaviest DB load) and per-tab count badges (not asked); RJ chose sequential.
+- Case 4 exclusion list: no change needed (no detection logic touched).
+- Static files only - no restart, Ctrl+F5.
+
+### Release text + README in two sections: About & credits, then What's new (RJ 2026-12-10)
+
+RJ: "i dont like the description of the scriptgen, i want it to have 2 sections, the main cool description and credits
+of the app, then the updates added for the revision" -> both the README page and the GitHub Release text -> option 1
+(one shared About text, What's new filled by Publish) -> "proceed".
+
+- `docs/release_about.md` (new): Section 1 - description + credits. The one place to edit the wording.
+- `web/release_text.py` (new): `compose_body` (Section 1, `---`, `<!-- sg:whats-new -->`, "## 🆕 What's new in vX.Y.Z ·
+  date" + notes), `whats_new_only` (Section 2 of a body; bodies without the marker unchanged), `update_readme`
+  (refreshes the `sg:about` and `sg:whats-new` marker blocks in README.md), and a CLI for make_release.ps1.
+- `web/app_publish.py`: new step "Release text" after Write VERSION - builds the body and updates README.md before the
+  release commit (so the README in each release shows that release); the GitHub Release uses the body. `info()` adds
+  `about` for the preview.
+- `web/app_updates.py`: `_whats_new()` - the team's Updates panel and the "What's new" popup show only Section 2.
+  Copies still on 1.1.0 show the full new text once (their old code), then the trimmed one after updating.
+- `web/static/publish.js`: "👁 Preview the release text" under the notes, live as notes / version change.
+- `tools/make_release.ps1`: same text via `python -m web.release_text` (.venv, runtime or PATH python).
+- README.md: banner + badges, then About (Section 1), What's new (v1.1.0 for now: the 6 notes of the real v1.1.0
+  release), then "📖 The details" (TL;DR ... Docs). The old bottom Credits section moved into Section 1.
+- Older releases (RJ: "yes update all" -> "commit it on the next publish" -> "i will publish and should update first and
+  2nd version"): Publish's new step "Older releases" (after the release is created) lists the repo's releases and
+  rewrites each one without the `sg:whats-new` marker via `release_text.upgrade_body` (About + its original notes as
+  What's new; an old title-only body for v1.0.0 becomes "First release of ScriptGen for the team."). `_github_api` =
+  GitHub CLI, else git's login. Never fails the publish (step shows 👉 skipped; tried again next time). Dry run with a
+  fake API: v1.1.0 + v1.0.0 rewritten, second run rewrites nothing.
+- Tested in the sandbox: py_compile; CLI on a copy (body + README for 1.2.0, exit 0); README re-render is idempotent;
+  `whats_new_only` on new and old bodies. Not yet: a real Publish.
+- Python change - restart needed, then Ctrl+F5.
+
+### Readings Hub - one menu for all reading work (RJ 2026-12-10)
+- Ask: "reading validation, reading discrepancies, pending validation, accounts and reading" in one place. Chosen: a new
+  launcher menu **Readings Hub** (group "Reading fixes"). RJ: no "Unbilled readings" card and no "Active / reactive" card.
+- Page = lookup box + 3 cards, no endpoint of its own (`web/static/sg-readings-hub.js` + `sg-readings-hub.css`):
+  - lookup box: type a NISS or account, **Search NISS** / **Search account** (Enter: dash or letters = NISS, plain digits =
+    account). It opens Reading Validation, fills `#rv-supply-input` / `#rv-account-input` and clicks that page's own Search.
+  - **Reading Validation** card (no count - it needs a typed input).
+  - **Pending validation > 3 days** card -> Reading Discrepancies tab "pending"; live count = the Overview counter
+    `readingdiscrepancies` (`/api/overview/count/readingdiscrepancies`, cached 10 min; header Refresh uses `?fresh=1`).
+  - **Accounts & readings** card -> Temp Dashboard tab "accounts" (no count).
+  - A card is hidden when its page is not visible to the user / not in the release (menu access still decides).
+- Header **Refresh** button = `HX_REFRESH.readingshub` (re-reads the count from the database); added by calling
+  `hxInstallRefreshButtons()` again from the module (it skips pages that already have the button).
+- New-menu checklist: `index.html` (nav item first in the readings group, page, css + js tags), `navx.js` (`MENU_NAMES`,
+  `MENU_DESC`, `ICONS`, `GROUP_OF`, `SPACE_OF`), `menu_access.py` (`MENU_IDS`, `MENU_LABELS`). Deviation: **no Overview
+  card** for the hub - it is a launcher, and its one number is already the Reading Discrepancies card.
+- Tested in the sandbox: `node --check` on both JS files, `py_compile` of `menu_access.py`, id present in every navx map,
+  page markup balanced. Not yet: a live click-through (needs a signed-in session).
+- Python change (menu_access.py) - restart needed, then Ctrl+F5. A team copy sees the hub only after the next Publish with
+  "Readings Hub" ticked in the menu checklist.
+
+### All About OUC menu (2026-12-10)
+RJ: "add a new menu 'All About OUC', you will learn it from this AI ... map them in your memory and database". The learning part is
+`docs/ouc_knowledge/*.md` (see its README for how far to trust it). This round adds the menu on top of those notes.
+- **`web/ouc_knowledge.py`** (new, all logic): parses the markdown (tables -> rows, bullets -> notes, ```sql blocks -> sql) into
+  entries `{module, section, kind, text, cells, head}`, cached by file mtime. `overview()`, `search(q, module, section)`
+  (all words must match; exact word scores higher), `verify(conn)`, `notemp_writers(conn)`.
+- **Read only DB use.** `verify` first asks `INFORMATION_SCHEMA` where each lookup table lives (schema-first rule; prefers
+  `OUC_COMMON_ADMIN`, then `OUC_ADMIN`), then `SELECT COD_DEVELOP, NAME_TYPE FROM <schema>.<table>` for the 13 tables in `LOOKUPS`
+  (fixed list, no user input in SQL). A missing table or other columns shows "not found" / the column list instead of an error.
+  The result also lists DB codes the notes do not mention. `notemp_writers` = `GCCOM_NOTICE_TMP` grouped by `COD_STATUS` /
+  `UPDATE_PROGRAM` / `UPDATE_USER` (answers "who sets 5000NOTEMP?"); only the columns that exist are used.
+- **Routes** (thin, in `server.py` before "Connection status"): `GET /api/ouc-knowledge/overview`, `GET .../search`,
+  `POST .../verify`, `POST .../notemp-writers`. Owner entry `["/api/ouc-knowledge/", "oucknowledge", ""]` in `SG_ENDPOINT_OWNER`
+  (app.js) so "Query used" is filed under this menu and a release without the menu blocks the API.
+- **UI** `web/static/sg-ouc-knowledge.js` + `.css`: search box, module / section chips, module cards + "How far to trust these
+  notes" on the home view, results grouped by section (tables, notes, SQL with Copy). After "Verify against DB" every code in
+  the notes gets its real description next to it (green), and each lookup table is shown with a "In notes" column and a
+  "Query used" button. Link "Ask CencoClaw" opens the site.
+- Checklist: `index.html` (nav item in the admin group before Documentation, page, css + js tags), `navx.js` (`MENU_NAMES`,
+  `MENU_DESC`, `ICONS`, `GROUP_OF` admin, `SPACE_OF` tools), `menu_access.py` (`MENU_IDS`, `MENU_LABELS`). Deviation: **no Overview
+  card** (knowledge page, like Documentation).
+- Tested in the sandbox: `py_compile` (server, menu_access, module), `node --check` (js, navx, app), parser on the real notes
+  (357 entries, 6 modules), search for a code / batch / term, `verify()` against a stubbed `run_query`. **Not yet:** a live run
+  (needs a signed-in session on the tunnel): press Verify and "Who sets NOTEMP?".
+- Python change - **restart needed**, then Ctrl+F5. A team copy sees the menu only after a Publish with "All About OUC" ticked.
+
+### 2026-12-10 - Pending Bills menu (Round 1: periods -> bills)
+RJ: "Create a new menu Pending bills Menu, inside we will show all pending bills, group by each billing period as main page,
+then can click the billing period and will show all accounts and bills, then i need explanation why it is still not billed ...
+we will build little by little ... use this query ... make a nice view dashboard, show first your design and plan". Design shown
+on a canvas (periods -> period bills -> account "why"), option B of 3 agreed ("go"): Round 1 = main page + period view, the bill's
+status as the first-level reason. Round 2 = deeper reason per bill, Round 3 = account view.
+- **Detection** = RJ's query (verbatim in `app/core/pending_bills.py` `RJ_DETECT_QUERY`): active account, bill with no notice, no
+  notice for the account in any later period. As written it timed out in the app (> 120 s, twice); the page runs an equivalent:
+  the account's latest noticed period once (`noticed` CTE) instead of the NOT EXISTS per bill. Equivalence reasoning in the module
+  header; checked on 1-January 2023 (both 0) and by matching totals. RJ's fixed cap `<= 10000000204` (Dec 2023) returns 0 today, so
+  it became a from / to window (default January .. last month; the current period is being billed - Dec 2026 had 189,288 bills).
+- **Trap:** `CONVERT(datetime, PERIOD_NAME)` = day = month number ('11-November 2026' -> 2026-11-11). Window bounds are whole
+  months: `>= 1st of from` and `< 1st of the month after to` (`ym_to_date_literal(next_month=True)`).
+- **Defaults (RJ OK'd):** 0007 cancelled / 0028 disputed-rebilled / 0010 claimed left out ("Include" tick box); Billing fixes section.
+- Files: `app/core/pending_bills.py` (SQL), `web/pending_bills.py` (logic, 15-min cache shared by page + Overview card),
+  `web/static/sg-pending-bills.js` + `.css` (page). Thin hooks: `server.py` routes `GET /api/pending-bills/periods`,
+  `POST .../summary`, `POST .../period/{id}`, `POST .../estimates`, `_ov_pendingbills` + `_OVERVIEW_COUNTERS["pendingbills"]` +
+  digest label; `app.js` `SG_ENDPOINT_OWNER`, `SG_SCAN_COUNTERS` (default window only), `OVERVIEW_CARDS`; `index.html` nav item (after
+  Bill Issuance), page, css + js tags; `navx.js` names / desc / icon / `GROUP_OF` billing; `menu_access.py` ids + label.
+- Live (page SQL via /api/query/run): Jan-Nov 2026 = **3,641 accounts, 9,767 bills** (= 10,032 - 265 no-notice-expected); Oct 1,198,
+  Nov 7,797. Summary 59 s; October detail 104 s -> 45 s after starting `noticed` at the opened period (same 1,198 rows).
+- Bill Issuance Validator detection unchanged -> Case 4 exclusions: no change needed.
+- **Restart needed** (Python). Live click-through after restart: see the log `ScriptGen\logs\2026-12-10_pending_bills.md`.
+
+### 2026-12-10 - Pending Bills Round 2: services with no bill (graph)
+RJ: "maybe better make like a graph for the main page, then the idea is to find the service without a bill, so tell how many
+service and which service has no bill and why no bill" + "check if there is reading for the service apply for water and ele only"
+-> design canvas updated (graph + why panel + services per period) -> "proceed".
+- Missing service = Water (19) / Electricity (1) contracted service (ESTSC00002 / 00007 / 00003, today's status) of an account with a
+  pending ESTFAC0015 bill in the period, with no GCCOM_BILL of its own (ID_CONTRACTED_SERVICE + period). Why = first match on its newest
+  TIPTL00003 / 00005 reading of the period and newest item to bill: STTOBILL09 hierarchy, STTOBILL00 ITB anomalous, no reading, 5000
+  anomalous, 1000 / 4000 not calculated, 7000 / 7001 billed no bill (gap), 8000 terminated, other. `app/core/pending_bills.py`
+  (`MISSING_REASONS`, `build_missing_services_summary_query` / `_detail_query`), `web/pending_bills.py` (`missing_services`,
+  `missing_services_detail`, own 15-min cache), routes `POST /api/pending-bills/services` and `.../services/{id}`.
+- Page: main tab "Services with no bill" (stacked bar per period by why or Water / Elec, "Why no bill" panel with fix-in links, table
+  by period), tab "Bills with no notice" = Round 1. Period view: tab Services (one row per service: account, NISS, service, reading,
+  item to bill, pending billing anomaly, why, fix in; filters; Export CSV) + tab Bills (Round 1). Overview card / digest now =
+  services with no bill (the page's headline), `SG_SCAN_COUNTERS` on `/api/pending-bills/services` (default window, no search).
+- Live with the page SQL: Jan-Nov 2026 = **1,202 services** (Water 843, Electricity 359): hierarchy 437, ITB anomalous 356, not
+  calculated 130, no reading 114, reading anomalous 97, billed no bill 43, terminated 18, other 7 - 12.5 s. October 2026 detail:
+  293 rows (112 / 86 / 45 / 24 / 19 / 7) - 11.7 s. index.html section replaced via a staged copy + mtime-guarded write.
+- **Restart needed**.

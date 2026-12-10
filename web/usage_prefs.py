@@ -107,3 +107,21 @@ def set_landing(username: str, mode: str, menu: str = "") -> dict:
         data[key] = rec
         _save_all(data)
     return landing
+
+
+def get_seen_version(username: str) -> str:
+    """The release version whose "What's new" this user has already seen ("" = never recorded)."""
+    with _LOCK:
+        rec = _load_all().get((username or "").lower(), {})
+    v = rec.get("seen_version")
+    return v if isinstance(v, str) and len(v) <= 40 else ""
+
+
+def set_seen_version(username: str, version: str) -> None:
+    key = (username or "").lower()
+    with _LOCK:
+        data = _load_all()
+        rec = data.get(key) or {}
+        rec["seen_version"] = (version or "")[:40]
+        data[key] = rec
+        _save_all(data)

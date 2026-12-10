@@ -123,6 +123,8 @@ function sgQueryKey(el) {
 // there, never under whatever page happened to be open when a slow / background / auto-
 // refresh call finished. [path prefix, page, tab or null (= the tab open at call time)].
 const SG_ENDPOINT_OWNER = [
+  ["/api/ouc-knowledge/", "oucknowledge", ""],   // RJ 2026-12-10 All About OUC
+  ["/api/pending-bills/", "pendingbills", ""],   // RJ 2026-12-10 Pending Bills
   ["/api/date-anomaly/detect-all", "dateanomaly", "detectall"],
   ["/api/date-anomaly/batch", "dateanomaly", "batch"],
   ["/api/date-anomaly/history", "dateanomaly", "history"],
@@ -315,6 +317,8 @@ const SG_SCAN_COUNTERS = [
   ["/api/sanitary-status/subsidy-reverse/detect", "sanitarystatus_subsidyrev", (d) => (d.searched?.length || !d.default_period ? null : d.account_count)],   // RJ 2026-12-06 (current period only)
   // RJ 2026-12-06: only the default window (last 7 days, no search) is the Overview number
   ["/api/dunning/detect", "dunning_open", (d) => (d.searched?.length || !d.default_window ? null : d.totals?.open)],
+  // RJ 2026-12-10: Pending Bills - the card = Water / Elec services with no bill (Round 2), page defaults only (default window, no search)
+  ["/api/pending-bills/services", "pendingbills", (d) => (d.searched?.length || !d.default_window ? null : d.total?.services)],
   ["/api/tnb-dashboard/not-transferred/detect", "tnbdashboard_nottransferred", (d) => d.count],   // RJ 2026-11-25
   ["/api/tnb-dashboard/cancelled-contract/detect", "tnbdashboard_cancelled", (d) => d.only_cancelled_count],   // RJ 2026-11-25
   ["/api/tnb-dashboard/wrong-destination/detect", "tnbdashboard_wrongdest", (d) => d.count],   // RJ 2026-11-26
@@ -359,6 +363,9 @@ async function api(path, options = {}) {
     try { data = await resp.json(); } catch (_) { /* no body */ }
     if (!resp.ok) {
       const message = (data && data.detail) || `Request failed (${resp.status})`;
+      // RJ 2026-12-10: sessions now end (idle timeout / sign out everywhere / account switched off) - go back to the
+      // login screen and say why, instead of leaving a dead app on screen with error toasts.
+      if (resp.status === 401 && !/^\/api\/(login|session|admin-reset|logout)/.test(path)) sgSessionLost(message);
       throw new Error(message);
     }
     sgSyncOverviewCount(path, data);   // RJ 2026-11-24
@@ -367,6 +374,16 @@ async function api(path, options = {}) {
     _apiInflight--;
     if (!options.quiet) sgLoader.end(_ldr, path);
   }
+}
+
+// RJ 2026-12-10: the server ended this session - back to the login screen with the reason
+function sgSessionLost(message) {
+  if (!$("#login-screen").hidden) return;
+  usageState.loadedFor = null;
+  usageState.landingApplied = false;
+  showLogin();
+  const box = $("#login-error");
+  if (box) { box.textContent = message || "You were signed out. Please log in again."; box.hidden = false; }
 }
 
 // ---------------- Auth ----------------
@@ -451,6 +468,7 @@ function applyRolePermissionsToUI() {
   applyMenuVisibilityToUI();
   favLoad();   // RJ 2026-11-18: this user's favorite menus
   usageLoad(); // RJ 2026-12-09: frequent menus + landing page
+  window.sgOpsOnLogin?.();   // RJ 2026-12-10: sg-ops.js - "What's new" popup
 }
 
 // ---- Favorite menus (RJ 2026-11-18): "i also want an option to add favorite menus and saved by user
@@ -664,7 +682,9 @@ $("#admin-reset-send").addEventListener("click", async () => {
     const r = await api("/api/admin-reset/start", { method: "POST", body: {} });
     $("#admin-reset-info").textContent = (r.opened
       ? "The reset code was opened in Notepad on this PC. "
-      : `The reset code is in ${r.file} on the PC running ScriptGen. `) + `It is valid for ${r.minutes} minutes and can be used once.`;
+      : (r.file ? `The reset code is in ${r.file} on the PC running ScriptGen. `
+                : "The reset code was written on the PC that runs ScriptGen - ask whoever runs it to open data\\web_admin_password_reset.txt and read it to you. ")) +
+      `It is valid for ${r.minutes} minutes and can be used once.`;
     if (r.admins && r.admins.length) $("#admin-reset-user").value = r.admins[0];
     $("#admin-reset-step1").hidden = true;
     $("#admin-reset-step2").hidden = false;
@@ -961,6 +981,12 @@ const OVERVIEW_CARDS = [
     key: "dunning_open", icon: "🔌", label: "Dunning - disconnection WOs still open (7 days)", color: "#38bdf8",
     desc: "CSD disconnection work orders for non-payment generated in the last 7 days, not Resolved / Cancelled / Interrupted.",
     page: "dunning", group: "Dunning",
+  },
+  {
+    // RJ 2026-12-10: Pending Bills - headline = Water / Electricity services with no bill (Round 2), January .. last month
+    key: "pendingbills", icon: "⏳", label: "Pending Bills - services with no bill", color: "#f59e0b",
+    desc: "Water / Electricity services with no bill on accounts still waiting for their notice (0015), January up to last month - and why.",
+    page: "pendingbills", group: "Pending Bills",
   },
   {
     // RJ 2026-11-24: Sanitary Status tab 1 - headline = the page's row count
@@ -1727,6 +1753,7 @@ function renderHistory(entries) {
       <td>${e.statement_count}</td>
       <td>${e.warning_count || ""}</td>
       <td>${escapeHtml(e.source)}</td>
+      <td>${historyStateBadge(e)}</td>
       <td></td>
     `;
     const viewTd = tr.lastElementChild;
@@ -1736,8 +1763,63 @@ function renderHistory(entries) {
     viewBtn.textContent = "View";
     viewBtn.addEventListener("click", () => viewHistoryEntry(e.id));
     viewTd.appendChild(viewBtn);
+    if (state.role !== "viewer" && (state.role === "admin" || e.username === state.username)) {
+      const markBtn = document.createElement("button");
+      markBtn.type = "button";
+      markBtn.className = "btn btn-pill-sm";
+      markBtn.style.marginLeft = "6px";
+      markBtn.textContent = "Mark";
+      markBtn.title = "Record that you ran this script (applied / verified, rows affected)";
+      markBtn.addEventListener("click", () => markHistoryEntry(e));
+      viewTd.appendChild(markBtn);
+    }
     tbody.appendChild(tr);
   });
+}
+
+// RJ 2026-12-10: applied / verified audit trail (the person's own statement - ScriptGen never runs scripts)
+function historyStateBadge(e) {
+  if (!e.apply_state) return `<span class="hint-text">not marked</span>`;
+  const label = e.apply_state === "verified" ? "✔ Verified" : "▶ Applied";
+  const rows = e.rows_affected === null || e.rows_affected === undefined ? "" : ` · ${e.rows_affected} row(s)`;
+  const who = `${e.applied_by || ""} ${String(e.applied_at_utc || "").slice(0, 16).replace("T", " ")} UTC`;
+  const note = e.apply_note ? ` — ${e.apply_note}` : "";
+  return `<span title="${escapeHtml(who + note)}"><strong>${label}</strong>${escapeHtml(rows)}</span>`;
+}
+
+async function markHistoryEntry(e) {
+  const answer = window.prompt(
+    `Script #${e.id} - type  applied,  verified  or  clear  (current: ${e.apply_state || "not marked"}):`,
+    e.apply_state === "applied" ? "verified" : "applied");
+  if (answer === null) return;
+  const choice = answer.trim().toLowerCase();
+  if (!["applied", "verified", "clear"].includes(choice)) {
+    showToast("Type applied, verified or clear.", true);
+    return;
+  }
+  let rows = null;
+  let note = "";
+  if (choice !== "clear") {
+    const r = window.prompt("Rows affected (as SQL Server reported; leave empty if unknown):", e.rows_affected ?? "");
+    if (r === null) return;
+    if (r.trim() !== "") {
+      rows = Number(r.trim());
+      if (!Number.isInteger(rows) || rows < 0) { showToast("Rows affected must be a whole number.", true); return; }
+    }
+    const n = window.prompt("Optional note (ticket, environment...):", e.apply_note || "");
+    if (n === null) return;
+    note = n.trim();
+  }
+  try {
+    await api(`/api/history/${e.id}/apply-state`, {
+      method: "POST",
+      body: { state: choice === "clear" ? null : choice, rows_affected: rows, note },
+    });
+    showToast(choice === "clear" ? "Mark cleared." : `Marked ${choice}.`);
+    loadHistory();
+  } catch (err) {
+    showToast(err.message, true);
+  }
 }
 
 // RJ 2026-10-09: readable names for every script kind (app/db/script_history.py)
@@ -2617,6 +2699,7 @@ function daBatchRenderProgress(job) {
   if (!job.started_at_utc || job.niss_total === 0) {
     track.hidden = true;
     kpiRow.hidden = true;
+    $("#da-batch-progress-phase").hidden = true;
     return;
   }
   const pending = Math.max(job.niss_total - job.processed, 0);
@@ -2626,6 +2709,13 @@ function daBatchRenderProgress(job) {
 
   track.hidden = false;
   $("#da-batch-progress-fill").style.width = `${Math.min(percent, 100).toFixed(1)}%`;
+  const running = !DA_BATCH_TERMINAL_STATUSES.has(job.status);
+  track.classList.toggle("is-running", running);
+  track.classList.toggle("is-done", !running);
+  $("#da-batch-progress-pct").textContent = `${Math.floor(Math.min(percent, 100))}%  ·  ${job.processed} / ${job.niss_total}`;
+  const phaseEl = $("#da-batch-progress-phase");
+  phaseEl.hidden = !(running && job.phase);
+  phaseEl.textContent = job.phase ? `⚙ ${job.phase}` : "";
 
   kpiRow.hidden = false;
   const cards = [
@@ -2761,6 +2851,7 @@ async function daBatchStartRun({ niss_list, threshold, program, clean, lowest_bi
   daBatchSetRunningUI(true);
   $("#da-batch-summary").textContent = `Starting batch for ${niss_list.length} NISS…`;
   $("#da-batch-progress-track").hidden = true;
+  $("#da-batch-progress-phase").hidden = true;
   $("#da-batch-progress-kpi-row").hidden = true;
   document.querySelector("#da-batch-table tbody").innerHTML = "";
   $("#da-batch-output").textContent = "Running…";

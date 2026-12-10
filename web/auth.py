@@ -430,6 +430,16 @@ def start_admin_recovery() -> dict:
     (replacing any earlier one). Returns where it is and when it expires -
     never the code itself."""
     from datetime import timedelta
+    # RJ 2026-12-10: a request while a valid code (and its file) already exists reuses it instead of replacing it -
+    # otherwise anyone who can reach the login page could keep voiding the code the owner is about to type.
+    try:
+        live = json.loads(_recovery_state_path().read_text(encoding="utf-8"))
+        live_exp = datetime.fromisoformat(live["expires_utc"])
+        if datetime.now(timezone.utc) < live_exp and recovery_notice_path().exists():
+            return {"file": str(recovery_notice_path()), "expires_utc": live_exp.isoformat(),
+                    "minutes": max(1, int((live_exp - datetime.now(timezone.utc)).total_seconds() // 60)), "reused": True}
+    except (OSError, ValueError, KeyError):
+        pass
     code = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(8))
     shown = f"{code[:4]}-{code[4:]}"
     expires = datetime.now(timezone.utc) + timedelta(minutes=RECOVERY_MINUTES)

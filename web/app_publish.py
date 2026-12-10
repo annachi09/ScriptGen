@@ -18,12 +18,17 @@ Menus (RJ 2026-12-09 "i want to set limited functionality/menu available for the
 release carries release_menus.json - the menus team copies may show (see web/menu_access.py release_limit); written
 right before the commit. Notes are suggested from the work logs (the md files in ..\\logs changed since the last release, their titles) or, with
 no logs, from the commit subjects since the last tag.
+Release text (RJ 2026-12-10, "2 sections, the main cool description and credits of the app, then the updates added
+for the revision"): the GitHub Release body is web/release_text.compose_body() - Section 1 = docs/release_about.md
+(description + credits, one shared text), Section 2 = "What's new in vX.Y.Z" + the notes. README.md's About / What's
+new blocks are refreshed with the same text right before the commit, so the README always shows the latest release.
 The teammates' copies pick the release up on their next ScriptGen.bat start (or Settings > Updates > Update now).
 Logged in data/update_log.json (action "publish").
 """
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import os
 import re
 import shutil
@@ -33,7 +38,7 @@ import threading
 import time
 from pathlib import Path
 
-from web import app_updates, menu_access
+from web import app_updates, menu_access, release_text
 
 REPO = app_updates.REPO
 BRANCH = "main"
@@ -180,6 +185,7 @@ def info() -> dict:
             "secret_hits": _secret_hits([c["path"] for c in changes]),
             "versions": suggest_versions(current),
             "notes": suggest_notes(since),
+            "about": release_text.read_about(),   # RJ 2026-12-10: Section 1 of the release text, for the preview
             "gh": {"ok": gh_ok, "message": gh_msg},
             # RJ 2026-12-09 "limited functionality/menu available for them": the menus a release can ship + what the last
             # publish chose (release_menus.json; None = all)
@@ -265,6 +271,55 @@ def _create_release(tag: str, title: str, notes: str) -> dict:
     return {"how": "manual", "url": manual, "why": "; ".join(x for x in (gh_err, api_err) if x)}
 
 
+def _github_api(method: str, path: str, payload: dict | None = None):
+    """GitHub REST call with the same logins as _create_release: GitHub CLI first, else git's own login (read for this
+    call only, never stored). Raises RuntimeError when neither works."""
+    gh_ok, _ = _gh_state()
+    if gh_ok:
+        args = [shutil.which("gh"), "api", "-X", method, path, "-H", "Accept: application/vnd.github+json"]
+        if payload is not None:
+            args += ["--input", "-"]
+        cp = subprocess.run(args, capture_output=True, text=True, timeout=60, creationflags=_NO_WINDOW,
+                            input=json.dumps(payload) if payload is not None else None, encoding="utf-8", errors="replace")
+        if cp.returncode == 0:
+            return json.loads(cp.stdout) if cp.stdout.strip() else None
+    token = _credential_token()
+    if not token:
+        raise RuntimeError("no GitHub login (GitHub CLI or the git login) for the API")
+    try:
+        import requests
+        r = requests.request(method, f"https://api.github.com/{path}", json=payload, timeout=30,
+                             headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                                      "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ScriptGen-App"})
+        if r.status_code >= 300:
+            raise RuntimeError(f"GitHub API {r.status_code}: {r.text[:200]}")
+        return r.json() if r.text.strip() else None
+    finally:
+        token = None
+
+
+def _upgrade_older_releases(new_tag: str) -> list[str]:
+    """RJ 2026-12-10 ("i will publish and should update first and 2nd version"): rewrite every earlier release whose
+    text is not in the two-section format yet (About & credits, then What's new = its original notes). Releases that
+    already have the format are skipped, so each one is rewritten once. Returns the tags changed."""
+    changed: list[str] = []
+    for rel in _github_api("GET", f"repos/{REPO}/releases?per_page=100") or []:
+        tag = str(rel.get("tag_name") or "")
+        if not tag or tag == new_tag or rel.get("draft"):
+            continue
+        day = None
+        try:
+            day = _dt.datetime.fromisoformat(str(rel.get("published_at") or "").replace("Z", "+00:00")).astimezone().date()
+        except ValueError:
+            pass
+        body = release_text.upgrade_body(rel.get("body") or "", tag, day)
+        if body is None:
+            continue
+        _github_api("PATCH", f"repos/{REPO}/releases/{rel['id']}", {"body": body})
+        changed.append(tag)
+    return changed
+
+
 def _run(user: str, version: str, notes: str, menus: list[str] | None = None) -> None:
     current = app_updates.local_version()
     tag = f"v{version}"
@@ -289,6 +344,11 @@ def _run(user: str, version: str, notes: str, menus: list[str] | None = None) ->
         (_root() / "VERSION").write_text(version + "\n", encoding="ascii")
         _step("Write VERSION", "done", version)
 
+        _step("Release text")   # RJ 2026-12-10: Section 1 (about + credits) + Section 2 (what's new), README too
+        body = release_text.compose_body(version, notes)
+        readme_ok = release_text.update_readme(version, notes)
+        _step("Release text", "done", "About + What's new" + ("; README updated" if readme_ok else "; README markers missing - README left as is"))
+
         _step("Menus for the team")   # RJ 2026-12-09 - shipped in the release, enforced in every team copy
         if not hasattr(menu_access, "write_release_menus"):
             raise RuntimeError("ScriptGen must be restarted first (the menu settings code is newer than the running server).")
@@ -312,11 +372,17 @@ def _run(user: str, version: str, notes: str, menus: list[str] | None = None) ->
         _step("Push to GitHub", "done", f"{BRANCH} + {tag}")
 
         _step("Create the release")
-        rel = _create_release(tag, title, notes or title)
+        rel = _create_release(tag, title, body)
         if rel["how"] == "manual":
             _step("Create the release", "manual", "Tag pushed. Open GitHub and click 'Publish release'." + (f" ({rel.get('why')})" if rel.get("why") else ""))
         else:
             _step("Create the release", "done", f"{rel['how']}: {rel['url']}")
+        _step("Older releases")   # RJ 2026-12-10: bring v1.0.0 / v1.1.0 ... into the two-section text (once each)
+        try:
+            changed = _upgrade_older_releases(tag)
+            _step("Older releases", "done", ("rewritten: " + ", ".join(changed)) if changed else "all already in the new format")
+        except Exception as exc:  # noqa: BLE001 - never fails the publish; the next publish tries again
+            _step("Older releases", "manual", f"skipped - {exc} (tried again on the next publish)")
         with app_updates._LOCK:
             app_updates._CACHE["at"] = 0.0          # Settings > Updates shows the new "latest" at once
         with _JOB_LOCK:

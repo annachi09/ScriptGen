@@ -165,6 +165,16 @@ def _headers() -> dict:
     return h
 
 
+def _whats_new(body) -> str:
+    """RJ 2026-12-10: release bodies now start with the About + credits section (web/release_text.py); the in-app
+    Updates panel / What's new popup show only the "What's new" part. Older bodies pass through unchanged."""
+    try:
+        from web import release_text
+        return release_text.whats_new_only(body or "")
+    except Exception:  # noqa: BLE001 - never let the notes text break the update check
+        return body or ""
+
+
 def _fetch_latest() -> dict:
     import requests   # lazily - only needed here
     r = requests.get(f"https://api.github.com/repos/{REPO}/releases/latest", headers=_headers(), timeout=8)
@@ -173,8 +183,34 @@ def _fetch_latest() -> dict:
     r.raise_for_status()
     j = r.json()
     return {"latest": re.sub(r"^[vV]", "", str(j.get("tag_name") or "")).strip() or None,
-            "url": j.get("html_url") or RELEASES_PAGE, "notes": (j.get("body") or "")[:4000],
+            "url": j.get("html_url") or RELEASES_PAGE, "notes": _whats_new(j.get("body"))[:4000],
             "published_at": j.get("published_at"), "zipball_url": j.get("zipball_url"), "error": None}
+
+
+_NOTES_CACHE: dict = {}
+
+
+def release_notes(version: str) -> dict:
+    """RJ 2026-12-10 ("What's new"): GitHub release notes of one version (cached for the process). Never raises."""
+    version = re.sub(r"^[vV]", "", (version or "").strip())
+    if not version:
+        return {"version": "", "notes": "", "url": RELEASES_PAGE}
+    if version in _NOTES_CACHE:
+        return _NOTES_CACHE[version]
+    out = {"version": version, "notes": "", "url": RELEASES_PAGE}
+    try:
+        import requests
+        for tag in (f"v{version}", version):
+            r = requests.get(f"https://api.github.com/repos/{REPO}/releases/tags/{tag}", headers=_headers(), timeout=8)
+            if r.status_code == 200:
+                j = r.json()
+                out.update(notes=_whats_new(j.get("body"))[:4000], url=j.get("html_url") or RELEASES_PAGE,
+                           published_at=j.get("published_at"))
+                _NOTES_CACHE[version] = out
+                break
+    except Exception:  # noqa: BLE001 - offline: just no notes this time
+        pass
+    return out
 
 
 def check(force: bool = False) -> dict:

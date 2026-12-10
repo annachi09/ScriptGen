@@ -847,14 +847,28 @@ button { font-family: inherit; }
    percentage, with item per second processed"). Plain CSS width
    transition, no library - same minimal-dependency spirit as the rest
    of this app's UI. */
+/* RJ 2026-12-10: "prominent game-style loading bar ... not the current thin line" - a tall, chunky bar with the
+   percentage on it and a "what is it doing now" line under it. Stripes only move while the job is running. */
 .da-batch-progress-track {
-  width: 100%; height: 6px; border-radius: var(--radius-pill);
-  background: var(--card-border); overflow: hidden; margin: 6px 0 10px;
+  position: relative; width: 100%; height: 34px; border-radius: 10px;
+  background: var(--card-border); overflow: hidden; margin: 8px 0 4px;
+  border: 2px solid var(--card-border); box-shadow: inset 0 2px 4px rgba(0,0,0,.18);
 }
 .da-batch-progress-fill {
-  height: 100%; background: var(--accent); border-radius: var(--radius-pill);
-  transition: width 0.4s ease; width: 0%;
+  height: 100%; width: 0%; border-radius: 8px 0 0 8px; transition: width 0.5s ease;
+  background-color: var(--accent);
+  background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.22) 0 12px, rgba(255,255,255,0) 12px 24px);
+  background-size: 34px 34px; box-shadow: inset 0 -6px 8px rgba(0,0,0,.15), inset 0 4px 6px rgba(255,255,255,.2);
 }
+.da-batch-progress-track.is-running .da-batch-progress-fill { animation: da-batch-stripes 0.9s linear infinite; }
+@keyframes da-batch-stripes { from { background-position: 0 0; } to { background-position: 34px 0; } }
+.da-batch-progress-track.is-done .da-batch-progress-fill { background-image: none; }
+.da-batch-progress-pct {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 1rem; letter-spacing: .04em; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.65);
+}
+.da-batch-progress-phase { font-size: .85rem; opacity: .8; margin: 0 0 10px; }
+@media (prefers-reduced-motion: reduce) { .da-batch-progress-track.is-running .da-batch-progress-fill { animation: none; } }
 
 .kpi-card-clickable {
   cursor: pointer;

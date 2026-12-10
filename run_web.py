@@ -46,7 +46,8 @@ import time
 import urllib.request
 import webbrowser
 
-BIND_HOST = "0.0.0.0"   # listen on every interface - allows LAN teammates in
+# RJ 2026-12-10: SCRIPTGEN_BIND_HOST=127.0.0.1 keeps ScriptGen reachable from this PC only (no LAN teammates).
+BIND_HOST = os.environ.get("SCRIPTGEN_BIND_HOST") or "0.0.0.0"   # default: every interface - allows LAN teammates in
 CHECK_HOST = "127.0.0.1"  # this machine's own loopback - for the busy-port check + auto-opened tab
 PORT = 8420
 
@@ -170,6 +171,12 @@ def main() -> None:
     if os.environ.get("SCRIPTGEN_NO_BROWSER") != "1":
         webbrowser.open(url)
     print(f"ScriptGen is running at {url}")
+    if BIND_HOST not in ("127.0.0.1", "localhost", "::1"):
+        print(
+            "SECURITY: the server is open to your whole network - anyone who can reach this PC can see the login\n"
+            "          page. Logins are throttled (5 wrong tries => locked 5 min) and sessions expire when idle,\n"
+            "          but use strong passwords. To allow only this PC: set SCRIPTGEN_BIND_HOST=127.0.0.1 before starting."
+        )
     if lan_url:
         print(f"A teammate on the same network can also reach it at: {lan_url}")
         print(

@@ -11,6 +11,10 @@
 <!-- RJ 2026-11-04 Billing Statistics -->
   <link rel="stylesheet" href="/navx.css" /><!-- RJ 2026-11-18 new sidebar + tab cards -->
   <link rel="stylesheet" href="/sg-theme.css" />
+  <link rel="stylesheet" href="/sg-ops.css" /><!-- RJ 2026-12-10 -->
+  <link rel="stylesheet" href="/sg-ouc-knowledge.css" /><!-- RJ 2026-12-10 All About OUC -->
+  <link rel="stylesheet" href="/sg-readings-hub.css" /><!-- RJ 2026-12-10 Readings Hub -->
+  <link rel="stylesheet" href="/sg-pending-bills.css" /><!-- RJ 2026-12-10 Pending Bills -->
   <link rel="stylesheet" href="/sg-taskbar.css" /><!-- RJ 2026-12-09 taskbar of opened menus -->
   <link rel="stylesheet" href="/sg-motion.css" /><!-- RJ 2026-12-06 share cards (no more gauges) + KPI motion --><!-- RJ 2026-11-27 uniform Billing Statistics look on every page (loaded last) -->
 </head>
@@ -144,6 +148,9 @@
         <button class="nav-item" data-page="ai" title="AI Assist">
           <span class="nav-icon">🤖</span><span class="nav-label">AI Assist</span>
         </button>
+        <button class="nav-item" data-page="readingshub" title="Readings Hub"><!-- RJ 2026-12-10 -->
+          <span class="nav-icon">📚</span><span class="nav-label">Readings Hub</span>
+        </button>
         <button class="nav-item" data-page="dateanomaly" title="DIFF DATES Anomaly">
           <span class="nav-icon">🩹</span><span class="nav-label">DIFF DATES Anomaly</span>
         </button>
@@ -167,6 +174,9 @@
         </button>
         <button class="nav-item" data-page="billissuance" title="Bill Issuance Validator">
           <span class="nav-icon">🧾</span><span class="nav-label">Bill Issuance Validator</span>
+        </button>
+        <button class="nav-item" data-page="pendingbills" title="Pending Bills"><!-- RJ 2026-12-10 -->
+          <span class="nav-icon">⏳</span><span class="nav-label">Pending Bills</span>
         </button>
         <button class="nav-item" data-page="incorrectbillingperiod" title="Incorrect Billing Period">
           <span class="nav-icon">📆</span><span class="nav-label">Incorrect Billing Period</span>
@@ -209,6 +219,9 @@
         </button>
         <button class="nav-item" data-page="rebillingmonitor" title="Rebilling Monitor">
           <span class="nav-icon">🔁</span><span class="nav-label">Rebilling Monitor</span>
+        </button>
+        <button class="nav-item" data-page="oucknowledge" title="All About OUC"><!-- RJ 2026-12-10 -->
+          <span class="nav-icon">🧠</span><span class="nav-label">All About OUC</span>
         </button>
         <button class="nav-item" data-page="documentation" title="Documentation">
           <span class="nav-icon">📚</span><span class="nav-label">Documentation</span>
@@ -377,7 +390,7 @@
       <section class="page" id="page-history">
         <header class="page-header">
           <h1>History</h1>
-          <p class="page-subtitle">Every script generated here or in the desktop app on this machine — a record of what was generated, not of anything actually run.</p>
+          <p class="page-subtitle">Every script generated here or in the desktop app on this machine — ScriptGen never runs a script itself, so after you run one in SSMS use Mark to record it as applied or verified, with the rows affected.</p>
         </header>
 
         <div class="card">
@@ -392,7 +405,7 @@
           </div>
           <div class="grid-wrap">
             <table class="data-grid" id="history-table">
-              <thead><tr><th>When (UTC)</th><th>User</th><th>Kind</th><th>Table</th><th>Statements</th><th>Warnings</th><th>From</th><th></th></tr></thead>
+              <thead><tr><th>When (UTC)</th><th>User</th><th>Kind</th><th>Table</th><th>Statements</th><th>Warnings</th><th>From</th><th>Run status</th><th></th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -655,7 +668,9 @@
           <div class="hint-text" id="da-batch-summary"></div>
           <div class="da-batch-progress-track" id="da-batch-progress-track" hidden>
             <div class="da-batch-progress-fill" id="da-batch-progress-fill"></div>
+            <div class="da-batch-progress-pct" id="da-batch-progress-pct">0%</div>
           </div>
+          <div class="da-batch-progress-phase" id="da-batch-progress-phase" hidden></div>
           <div class="kpi-row kpi-row-compact" id="da-batch-progress-kpi-row" hidden></div>
           <div class="grid-wrap">
             <table class="data-grid" id="da-batch-table">
@@ -1017,6 +1032,257 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- ===== Readings Hub (RJ 2026-12-10) - sg-readings-hub.js - no endpoint of its own =====
+           "reading validation, reading discrepancies, pending validation, accounts and reading" in one menu -->
+      <section class="page" id="page-readingshub">
+        <header class="page-header">
+          <div>
+            <h1>Readings Hub</h1>
+            <p class="page-subtitle">Everything about readings in one place: look up a NISS or account, see what is pending validation, open the accounts &amp; readings board.</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="card-header"><h2>Look up readings</h2></div>
+          <div class="rhub-lookup">
+            <input id="rhub-q" class="text-input" placeholder="NISS (e.g. 10008283-301) or account number" autocomplete="off" />
+            <button type="button" class="btn btn-primary" id="rhub-niss-btn">▶ Search NISS</button>
+            <button type="button" class="btn btn-pill" id="rhub-acct-btn">🔎 Search account</button>
+          </div>
+          <p class="rhub-hint">Opens Reading Validation with this value already searched. Enter alone picks NISS when the value has a dash or letters, account when it is only digits.</p>
+        </div>
+
+        <div class="rhub-cards">
+          <button type="button" class="rhub-card" data-rhub-go="readingvalidation">
+            <span class="rhub-card-top"><span class="rhub-ico">📏</span><span class="rhub-title">Reading Validation</span></span>
+            <span class="rhub-desc">Every reading of one supply: fix values, dates, type or status and get the update + rollback.</span>
+            <span class="rhub-open">Open →</span>
+          </button>
+          <button type="button" class="rhub-card" data-rhub-go="readingdiscrepancies|data-rdisc-sub|pending">
+            <span class="rhub-card-top"><span class="rhub-ico">🔍</span><span class="rhub-title">Pending validation &gt; 3 days</span></span>
+            <span class="rhub-count" id="rhub-count-pending">…</span>
+            <span class="rhub-note" id="rhub-count-note"></span>
+            <span class="rhub-desc">Readings waiting for validation for more than 3 days (last 6 months). Header Refresh updates the number.</span>
+            <span class="rhub-open">Open →</span>
+          </button>
+          <button type="button" class="rhub-card" data-rhub-go="tempdashboard|data-tmpd-sub|accounts">
+            <span class="rhub-card-top"><span class="rhub-ico">🗒️</span><span class="rhub-title">Accounts &amp; readings</span></span>
+            <span class="rhub-desc">Temp Dashboard: which accounts have an electricity / water reading and which have none.</span>
+            <span class="rhub-open">Open →</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ===== Pending Bills (RJ 2026-12-10) - sg-pending-bills.js - web/pending_bills.py + app/core/pending_bills.py =====
+           "show all pending bills, group by each billing period as main page, then can click the billing period ... why it is still not billed" -->
+      <section class="page" id="page-pendingbills">
+        <header class="page-header">
+          <div>
+            <h1>Pending Bills</h1>
+            <p class="page-subtitle">Which Water / Electricity service has no bill, in which billing period, and why - for active accounts still waiting for their notice. Read only.</p>
+          </div>
+        </header>
+        <div class="biss-info-banner">
+          ℹ️ A bill is <strong>pending</strong> when its account is active (1000PFOSTS), the bill has no notice (no GCCB_NOTICE_BILL /
+          GCCB_NOTICE) and the account has had no notice in any later billing period - RJ's detection query, run in a faster form that
+          gives the same result ("Query used"; header of app/core/pending_bills.py). The window defaults to January up to last month: the
+          current period is still being billed. Bills that need no notice (0007 cancelled, 0028 disputed and rebilled, 0010 claimed) are
+          left out unless ticked. First reason = the bill's own status: <strong>0015</strong> waiting for the other services of the account,
+          <strong>0012</strong> dispatched but the notice was not built (see its notice temp row), <strong>0008</strong> generated but never
+          dispatched. <strong>Services with no bill</strong> (RJ 2026-12-10): for accounts waiting at 0015, each Water / Electricity service
+          with no bill of its own in the period, and why - first match on its reading and item to bill of that period: item to bill
+          STTOBILL09 = waiting for hierarchy, STTOBILL00 = item to bill anomalous, no reading, reading 5000 anomalous, 1000 / 4000 not
+          calculated, 7000 billed but no bill (data gap), 8000 terminated. Click a bar or a period for the services.
+        </div>
+
+        <div id="pbl-main">
+          <div class="card">
+            <div class="card-header"><h2>Window</h2>
+              <div class="card-header-actions"><span class="hint-text" id="pbl-meta">Not scanned yet</span></div>
+            </div>
+            <div class="pbl-window">
+              <label>Periods from <select id="pbl-from" class="text-input text-input-sm"></select></label>
+              <label>to <select id="pbl-to" class="text-input text-input-sm"></select></label>
+              <label class="pbl-check"><input type="checkbox" id="pbl-include-nonotice"> Include bills that need no notice (0007 / 0028 / 0010)</label>
+            </div>
+            <!-- Find block (UI standard block 2) - Search | Detect all (sgStd.find) -->
+            <div class="sg-find" data-sg-find="pbl" id="pbl-find" style="margin-top:10px;">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search">🔎 Search</button>
+                <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search" hidden>
+                <textarea id="pbl-find-input" class="text-input sg-find-input" rows="2" placeholder="Account numbers (REFERENCE) - one per line or comma separated (in the window above)"></textarea>
+                <div class="sg-find-side">
+                  <button type="button" class="btn btn-pill sg-find-go" id="pbl-find-btn">🔎 Search</button>
+                  <span class="sg-find-count" id="pbl-find-count">Enter = search</span>
+                </div>
+              </div>
+              <div class="sg-find-pane" data-pane="all">
+                <p class="sg-find-desc">Every active account with a pending bill in the window. Takes up to ~1 minute; the result is kept 15 minutes (Refresh = rescan).</p>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="pendingbills-detect-btn">⚡ Detect all</button></div>
+              </div>
+            </div>
+          </div>
+          <div id="pbl-kpis"></div>
+
+          <!-- RJ 2026-12-10 Round 2: services with no bill first, Round 1 bill view as the second tab -->
+          <div class="pbl-tabs" role="tablist">
+            <button type="button" class="is-active" data-pbl-mtab="svc">Services with no bill</button>
+            <button type="button" data-pbl-mtab="bills">Bills with no notice</button>
+          </div>
+
+          <div id="pbl-msvc">
+            <div class="pbl-graph-row">
+              <div class="card pbl-chart-card">
+                <div class="pbl-toolbar">
+                  <div><h3>Services with no bill, by billing period</h3><span class="pbl-count" id="pbl-chart-filter"></span></div>
+                  <div class="pbl-seg" role="group" aria-label="Stack the bars by">
+                    <button type="button" class="is-active" data-pbl-chart-mode="why">By why</button>
+                    <button type="button" data-pbl-chart-mode="svc">Water / Elec</button>
+                  </div>
+                </div>
+                <div class="pbl-chart" id="pbl-chart"><span class="hint-text">Press Detect all.</span></div>
+                <div class="pbl-legend" id="pbl-chart-legend"></div>
+                <p class="pbl-note">Water and Electricity services (active, suspended or terminating) of accounts whose bill waits at 0015, with no bill of
+                  their own in the period. A service missing in 3 periods counts 3 times.</p>
+              </div>
+              <div class="card pbl-why-card">
+                <h3>Why no bill</h3>
+                <span class="pbl-count">From the service's reading and item to bill in that period · click to filter</span>
+                <div class="pbl-why-list" id="pbl-why"></div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="pbl-toolbar">
+                <div><h3>By billing period</h3><span class="pbl-count" id="pbl-svc-periods-count"></span></div>
+                <div class="pbl-tools">
+                  <input type="search" id="pbl-svc-period-search" class="text-input" placeholder="Search period…" aria-label="Search period">
+                  <button type="button" class="btn-pill-sm" id="pbl-svc-periods-export">Export CSV</button>
+                </div>
+              </div>
+              <div class="grid-wrap">
+                <table class="data-grid" id="pbl-svc-periods-table">
+                  <thead><tr><th>Billing period</th><th class="num">Services, no bill</th><th class="num">Water</th><th class="num">Electricity</th><th>Top reason</th><th class="num">Open</th></tr></thead>
+                  <tbody id="pbl-svc-periods-body"><tr><td colspan="6" class="hint-text">Press Detect all.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div id="pbl-mbills" hidden>
+          <div id="pbl-bill-kpis"></div>
+          <div class="card">
+            <div class="pbl-toolbar"><h3>Why still not issued</h3><span class="pbl-count">click a reason to filter the periods</span></div>
+            <div class="pbl-chips" id="pbl-chips"></div>
+            <p class="pbl-note" id="pbl-excluded-note"></p>
+          </div>
+
+          <div class="card">
+            <div class="pbl-toolbar">
+              <div><h3>By billing period</h3><span class="pbl-count" id="pbl-periods-count"></span></div>
+              <div class="pbl-tools">
+                <input type="search" id="pbl-period-search" class="text-input" placeholder="Search period…" aria-label="Search period">
+                <button type="button" class="btn-pill-sm" id="pbl-periods-export">Export CSV</button>
+              </div>
+            </div>
+            <div class="grid-wrap">
+              <table class="data-grid" id="pbl-periods-table">
+                <thead><tr><th>Billing period</th><th class="num">Accounts</th><th class="num">Bills</th><th>Why (mix by bill status)</th><th>Top reason</th><th class="num">Open</th></tr></thead>
+                <tbody id="pbl-periods-body"><tr><td colspan="6" class="hint-text">Press Detect all.</td></tr></tbody>
+                <tfoot id="pbl-periods-foot"></tfoot>
+              </table>
+            </div>
+          </div>
+          </div>
+        </div>
+
+        <div id="pbl-detail" hidden>
+          <div class="card">
+            <div class="pbl-detail-head">
+              <div>
+                <button type="button" class="btn-pill-sm" id="pbl-back">← All periods</button>
+                <h2 id="pbl-detail-title"></h2>
+                <span class="pbl-count" id="pbl-detail-sub"></span>
+              </div>
+              <div class="pbl-nav">
+                <button type="button" class="btn-pill-sm" id="pbl-prev">‹ Previous period</button>
+                <button type="button" class="btn-pill-sm" id="pbl-next">Next period ›</button>
+              </div>
+            </div>
+            <div class="pbl-tabs" role="tablist">
+              <button type="button" class="is-active" data-pbl-dtab="svc">Services with no bill · <span id="pbl-dtab-svc-n">…</span></button>
+              <button type="button" data-pbl-dtab="bills">Bills with no notice · <span id="pbl-dtab-bills-n">…</span></button>
+            </div>
+            <div id="pbl-dsvc">
+              <div id="pbl-sdetail-kpis"></div>
+              <div class="pbl-filters">
+                <input type="search" id="pbl-sf-search" class="text-input" placeholder="Accounts / NISS (paste many)…" aria-label="Search accounts or NISS">
+                <select id="pbl-sf-service" class="text-input" aria-label="Service"><option value="">Water + Electricity</option><option>Water</option><option>Electricity</option></select>
+                <select id="pbl-sf-reason" class="text-input" aria-label="Why"></select>
+                <button type="button" class="btn-pill-sm" id="pbl-sf-clear">Clear filters</button>
+                <span class="pbl-count" id="pbl-sdetail-count"></span>
+                <span style="flex:1"></span>
+                <button type="button" class="btn-pill-sm" id="pbl-sdetail-export">Export CSV</button>
+              </div>
+              <div class="grid-wrap">
+                <table class="data-grid" id="pbl-sdetail-table">
+                  <thead><tr><th><input type="checkbox" id="pbl-sdetail-all" aria-label="Select all"></th><th>Account / NISS</th><th>Service</th><th>Reading in the period</th><th>Item to bill</th><th>Billing anomaly</th><th>Why no bill</th><th>Fix in</th></tr></thead>
+                  <tbody id="pbl-sdetail-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div id="pbl-dbills" hidden>
+            <div id="pbl-detail-kpis"></div>
+            <div class="pbl-filters">
+              <input type="search" id="pbl-f-search" class="text-input" placeholder="Accounts / bill ids (paste many)…" aria-label="Search accounts or bills">
+              <select id="pbl-f-service" class="text-input" aria-label="Service"></select>
+              <select id="pbl-f-status" class="text-input" aria-label="Bill status"></select>
+              <button type="button" class="btn-pill-sm" id="pbl-f-clear">Clear filters</button>
+              <span class="pbl-count" id="pbl-detail-count"></span>
+              <span style="flex:1"></span>
+              <button type="button" class="btn-pill-sm" id="pbl-est-btn">Load Elec / Water estimates</button>
+              <button type="button" class="btn-pill-sm" id="pbl-detail-export">Export CSV</button>
+            </div>
+            <div class="grid-wrap">
+              <table class="data-grid" id="pbl-detail-table">
+                <thead><tr><th><input type="checkbox" id="pbl-detail-all" aria-label="Select all"></th><th>Account</th><th>Service</th><th>Bill</th><th>Bill status</th><th>Notice tmp</th><th class="num">Amount</th><th>Created</th><th class="num">Elec / Water est.</th><th>Why not issued</th></tr></thead>
+                <tbody id="pbl-detail-body"></tbody>
+              </table>
+            </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== All About OUC (RJ 2026-12-10) - sg-ouc-knowledge.js - web/ouc_knowledge.py =====
+           notes learned from CencoClaw (Minsait AI) in docs/ouc_knowledge/*.md; "Verify against DB" reads the lookup tables (read only) -->
+      <section class="page" id="page-oucknowledge">
+        <header class="page-header">
+          <div>
+            <h1>All About OUC</h1>
+            <p class="page-subtitle">How OUC / EWA works - statuses, anomaly rules, batches, error codes and terms. Search a code or a word; press Verify to check the codes against the database.</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="ouckb-bar">
+            <input id="ouckb-q" class="text-input" placeholder="Search: a code (0012, 9000STSRED), a batch (INCMSSGD10), an error (BI…), a term (ITB, NISS)…" autocomplete="off" />
+            <button type="button" class="btn btn-pill" id="ouckb-clear">✕ Clear</button>
+            <button type="button" class="btn btn-primary" id="ouckb-verify-btn" title="Read only: reads the lookup tables (COD_DEVELOP / NAME_TYPE)">✔ Verify against DB</button>
+            <button type="button" class="btn btn-pill" id="ouckb-writers-btn" title="Read only: GCCOM_NOTICE_TMP grouped by status / program / user">🔍 Who sets NOTEMP?</button>
+            <a class="btn btn-pill" href="https://cencoclaw.cencoapps.com/" target="_blank" rel="noopener">💬 Ask CencoClaw ↗</a>
+          </div>
+          <div class="ouckb-chips" id="ouckb-mod-chips"></div>
+          <div class="ouckb-chips" id="ouckb-sec-chips"></div>
+        </div>
+
+        <div id="ouckb-verify" hidden></div>
+        <div id="ouckb-writers" hidden></div>
+        <div id="ouckb-home"><p class="ouckb-note">Loading…</p></div>
+        <div id="ouckb-results" hidden></div>
       </section>
 
       <!-- ===== Reading Validation/Modif page ===== -->
@@ -4857,15 +5123,19 @@
           <button type="button" class="set-nav-btn is-active" data-set="account"><span class="set-ico">👤</span><span><b>My account</b><small>Password, role</small></span></button>
           <button type="button" class="set-nav-btn" data-set="updates"><span class="set-ico">⬆️</span><span><b>Updates</b><small>Version, update, roll back</small></span></button>
           <button type="button" class="set-nav-btn" data-set="startup"><span class="set-ico">🚀</span><span><b>Startup</b><small>Landing page, frequent menus</small></span></button>
+          <button type="button" class="set-nav-btn" data-set="diagnostics"><span class="set-ico">🩺</span><span><b>Diagnostics</b><small>One file to send when something breaks</small></span></button>
           <div class="set-nav-group" data-admin>Connectivity</div>
           <button type="button" class="set-nav-btn" data-set="connections" data-admin><span class="set-ico">🗄️</span><span><b>Database</b><small>SQL Server connections</small></span></button>
           <button type="button" class="set-nav-btn" data-set="ssh" data-admin><span class="set-ico">🔐</span><span><b>SSH tunnel</b><small>Built-in, no MobaXterm</small></span></button>
+          <button type="button" class="set-nav-btn" data-set="share" data-admin><span class="set-ico">📤</span><span><b>Share setup</b><small>Export / import connections</small></span></button>
           <div class="set-nav-group" data-admin>Services</div>
           <button type="button" class="set-nav-btn" data-set="ai" data-admin><span class="set-ico">✨</span><span><b>AI Assist</b><small>Gemini model and key</small></span></button>
           <button type="button" class="set-nav-btn" data-set="email" data-admin><span class="set-ico">✉️</span><span><b>E-mail alerts</b><small>SMTP, daily digest</small></span></button>
           <div class="set-nav-group" data-admin>Access</div>
           <button type="button" class="set-nav-btn" data-set="users" data-admin><span class="set-ico">👥</span><span><b>Users</b><small>Accounts and roles</small></span></button>
           <button type="button" class="set-nav-btn" data-set="access" data-admin><span class="set-ico">🧭</span><span><b>Menu access</b><small>Pages per role</small></span></button>
+          <button type="button" class="set-nav-btn" data-set="thresholds" data-admin><span class="set-ico">🚨</span><span><b>Digest thresholds</b><small>Alert when a case count is too high</small></span></button>
+          <button type="button" class="set-nav-btn" data-set="security" data-admin><span class="set-ico">🛡️</span><span><b>Security</b><small>Sessions, sign out everyone</small></span></button>
         </nav>
         <div class="set-body">
 
@@ -4880,6 +5150,11 @@
           <div class="generate-row">
             <button type="submit" form="change-password-form" class="btn btn-primary">Change Password</button>
             <span class="hint-text" id="cp-result"></span>
+          </div>
+          <div class="ops-sep"></div>
+          <div class="generate-row">
+            <button type="button" class="btn btn-secondary" id="signout-others-btn">Sign out my other sessions</button>
+            <span class="hint-text" id="signout-others-result">Ends every other browser / PC you are signed in on. This one stays signed in.</span>
           </div>
         </div>
 
@@ -4906,6 +5181,72 @@
             <button type="button" class="btn btn-primary" id="landing-save-btn">Save</button>
             <span class="hint-text" id="landing-result"></span>
           </div>
+        </div>
+
+        <!-- RJ 2026-12-10 (sg-ops.js): Diagnostics, Share setup, Security -->
+        <div class="card set-panel" data-set="diagnostics">
+          <div class="card-header"><h2>🩺 Diagnostics</h2></div>
+          <p class="hint-text">Something not working? Create one text file with the version, how ScriptGen is running, the connection check and the latest log lines, and send it to whoever maintains ScriptGen. <b>It never contains passwords, keys or data.</b></p>
+          <div class="generate-row">
+            <button type="button" class="btn btn-primary" id="diag-run-btn">Create diagnostics</button>
+            <button type="button" class="btn btn-secondary" id="diag-download-btn" hidden>Download .txt</button>
+            <button type="button" class="btn btn-secondary" id="diag-copy-btn" hidden>Copy</button>
+            <span class="hint-text" id="diag-result"></span>
+          </div>
+          <textarea id="diag-text" class="text-input ops-mono" rows="16" readonly hidden></textarea>
+        </div>
+
+        <div class="card set-panel" data-set="share">
+          <div class="card-header"><h2>📤 Share connection setup</h2></div>
+          <p class="hint-text">A copy downloaded from GitHub has no database password or tunnel settings. Export yours into one file protected by a passphrase; your teammate imports it here. Send the passphrase <b>separately</b> from the file (call or chat, not the same message).</p>
+          <div class="ops-two">
+            <div class="ops-box">
+              <h3>Export from this copy</h3>
+              <label class="field-label" for="share-exp-pass">Passphrase (min 8 characters)</label>
+              <input id="share-exp-pass" class="text-input" type="password" autocomplete="new-password" />
+              <label class="ops-check"><input type="checkbox" id="share-exp-ssh" checked /> Include the SSH tunnel settings</label>
+              <label class="ops-check"><input type="checkbox" id="share-exp-ai" /> Include the AI (Gemini) key</label>
+              <div class="generate-row"><button type="button" class="btn btn-primary" id="share-exp-btn">Create setup file</button><span class="hint-text" id="share-exp-result"></span></div>
+            </div>
+            <div class="ops-box">
+              <h3>Import into this copy</h3>
+              <label class="field-label" for="share-imp-file">Setup file (.sgconn)</label>
+              <input id="share-imp-file" class="text-input" type="file" accept=".sgconn,.json,application/json" />
+              <label class="field-label" for="share-imp-pass">Passphrase</label>
+              <input id="share-imp-pass" class="text-input" type="password" autocomplete="off" />
+              <div class="generate-row"><button type="button" class="btn btn-secondary" id="share-imp-check">Check file</button><span class="hint-text" id="share-imp-result"></span></div>
+              <div id="share-imp-preview" hidden>
+                <div id="share-imp-list" class="ops-list"></div>
+                <label class="ops-check"><input type="checkbox" id="share-imp-ssh" checked /> Import the SSH tunnel settings</label>
+                <label class="ops-check" id="share-imp-ai-wrap" hidden><input type="checkbox" id="share-imp-ai" /> Import the AI key</label>
+                <label class="ops-check"><input type="checkbox" id="share-imp-active" checked /> Use the file's active connection</label>
+                <div class="generate-row"><button type="button" class="btn btn-primary" id="share-imp-apply">Import now</button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card set-panel" data-set="thresholds">
+          <div class="card-header"><h2>🚨 Digest thresholds</h2></div>
+          <p class="hint-text">Optional per-case alerts for the daily e-mail digest. When a case reaches its number, or grows by the "rise" number since the previous digest, the e-mail gets a red alert block and "ALERT" in the subject. Leave a box empty for no rule.</p>
+          <div class="grid-wrap"><table class="data-grid" id="thr-table"><thead><tr><th>Case</th><th>Alert at or above</th><th>Alert when up by</th></tr></thead><tbody></tbody></table></div>
+          <div class="generate-row"><button type="button" class="btn btn-primary" id="thr-save">Save thresholds</button><span class="hint-text" id="thr-result"></span></div>
+        </div>
+
+        <div class="card set-panel" data-set="security">
+          <div class="card-header"><h2>🛡️ Security</h2></div>
+          <div class="ops-note" id="sec-lan" hidden></div>
+          <div class="form-grid">
+            <div>
+              <label class="field-label" for="sec-idle">Sign users out after this many minutes without use</label>
+              <input id="sec-idle" class="text-input" type="number" min="0" max="10080" step="5" />
+              <span class="hint-text">0 = never. Default 480 (8 hours). Pages that refresh themselves count as use.</span>
+            </div>
+          </div>
+          <div class="generate-row"><button type="button" class="btn btn-primary" id="sec-save">Save</button><span class="hint-text" id="sec-result"></span></div>
+          <div class="ops-sep"></div>
+          <p class="hint-text">Wrong passwords are throttled automatically: 5 failures from one PC for one user (or 20 from one PC) lock that PC out for 5 minutes, doubling each time up to 30 minutes. Restarting ScriptGen clears the locks.</p>
+          <div class="generate-row"><button type="button" class="btn btn-secondary" id="sec-signout-all">Sign out everyone else</button><span class="hint-text" id="sec-signout-result">Ends every session except yours - use it if a password may have leaked.</span></div>
         </div>
 
         <!-- RJ 2026-12-04 Settings > Updates (updates.js): versions for everyone; Update now / Roll back for admins and
@@ -5310,6 +5651,17 @@
   <script src="/efts.js"></script><!-- RJ 2026-11-23 Reprocess EFTS (admin only) -->
   <script src="/navx.js"></script><!-- RJ 2026-11-18 new sidebar (search + favorite tiles + spaces) and tab cards -->
   <script src="/srq_sanh2o.js"></script><!-- RJ 2026-11-17 SR Quick FIX - Sanitary Anomaly - H2O Pending -->
+  <div id="whatsnew-modal" class="ops-modal" hidden role="dialog" aria-modal="true" aria-labelledby="wn-title">
+    <div class="ops-modal-card">
+      <h2 id="wn-title">✨ What's new in ScriptGen <span id="wn-ver"></span></h2>
+      <p class="hint-text" id="wn-from"></p>
+      <div id="wn-notes" class="ops-notes"></div>
+      <div class="generate-row">
+        <button type="button" class="btn btn-primary" id="wn-close">Got it</button>
+        <a class="btn btn-secondary" id="wn-link" href="#" target="_blank" rel="noopener">Open on GitHub</a>
+      </div>
+    </div>
+  </div>
   <script src="/docs-content.js"></script>
   <script src="/docs-queries.js"></script>
   <script src="/docs.js"></script>
@@ -5317,6 +5669,12 @@
   <script src="/sg-motion.js"></script><!-- RJ 2026-12-06 animated KPIs (count-up, rise-in) -->
   <script src="/scriptimpact.js"></script><!-- RJ 2026-12-06 expected rows on every generated script -->
   <script src="/publish.js"></script><!-- RJ 2026-12-09 Settings > Updates > Publish a new version -->
+  <script src="/sg-thresholds.js"></script><!-- RJ 2026-12-10 digest thresholds -->
+  <script src="/sg-ops.js"></script><!-- RJ 2026-12-10 Diagnostics, Share setup, Security, What's new -->
+  <script src="/sg-ouc-knowledge.js"></script><!-- RJ 2026-12-10 All About OUC: searchable notes on how OUC / EWA works -->
+  <script src="/sg-readings-hub.js"></script><!-- RJ 2026-12-10 Readings Hub: one menu for reading validation / pending validation / accounts & readings -->
+  <script src="/sg-pending-bills.js"></script><!-- RJ 2026-12-10 Pending Bills: pending bills by billing period -> bills -> why not issued -->
+  <script src="/sg-biss-refresh.js"></script><!-- RJ 2026-12-10 Bill Issuance: Refresh re-scans all 5 cases -->
   <script src="/sg-taskbar.js"></script><!-- RJ 2026-12-09 taskbar of opened menus + Windows-style hover preview (last: reads navx icons / names) -->
 </body>
 </html>

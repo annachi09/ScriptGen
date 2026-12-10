@@ -4,6 +4,34 @@ Read this before touching anything in this repo. It documents how RJ actually
 works, not generic best practice — deviate from it and the round will need
 redoing.
 
+## Standing rule: the workflow for every change (RJ, 2026-12-10)
+
+"make it a habit to follow a workflow, plan, brainstorm, investigate, confirm and implement. or something similar
+which is established". This is the established Explore -> Plan -> Code -> Verify loop, with a brainstorm step and an
+explicit sign-off from RJ before any code. Use it for every change, big or small. Only the size of each step changes.
+
+1. **Understand.** Restate the ask in one or two lines: what changes, which menu or module, and what "done" looks
+   like. If RJ's message holds several asks, list them in his order.
+2. **Investigate (read-only).** Read the module's dated comments, `docs/db_schema_reference.md` and the related logs.
+   Pull RJ's real accounts / NISS live and find the real cause. Measure how widespread it is. Try to disprove the
+   obvious explanation (see "Investigate live" below). No code edits in this step.
+3. **Brainstorm.** Give 2-3 ways to do it, each with its trade-off (risk, speed, files touched, effect on Overview
+   cards / Case 4 exclusions / other menus). Recommend one. If there's only one sensible way, say so in a line.
+4. **Plan.** For the chosen option: the files to change (new code in its own module), the SQL or logic change, how it
+   will be verified live (which accounts, which before/after counts), and whether a restart will be needed.
+5. **Confirm.** Show RJ the findings + options + plan and **wait for his OK before editing code**. Read-only
+   investigation (step 2) needs no OK. If he already said exactly what to build, steps 3-4 can be one short message,
+   but still wait for the OK.
+6. **Implement.** Only what was agreed. If something new comes up mid-way that changes the plan, stop and go back to
+   step 5 rather than widening the change silently.
+7. **Verify.** Live: real before/after counts, with the actual output shown (Guardrails: evidence, not claims). Plus
+   `tools/smoke_check.py` when Python or the static files changed.
+8. **Document + hand over.** Module / JS header comment, DEVELOPMENT_NOTES section, log in `ScriptGen\logs\`,
+   and `docs/memory/` (see "Documentation convention"), then the **Restart needed** / **Ctrl+F5** line.
+
+Scale: a one-line fix is a short message covering steps 1-5 and then the change. A big change (more than ~5 files
+or a new menu) is the point to suggest `/harness`, which runs the same loop with separate plan / build / review roles.
+
 ## The standing habit: review the OUC schema first
 
 Before writing a query, a filter, or a status/type constant that touches any
@@ -105,20 +133,32 @@ opt-in only: `/harness` (`.claude/skills/harness/`), Opus plans + reviews, Sonne
 
 ## Documentation convention
 
-Every round that changes real behavior gets three write-ups, in order:
+Every round that changes real behavior gets these write-ups, in order:
 1. A dated comment block in the `app/core/*.py` module itself (RJ's own
    words quoted where he gave one), explaining the business rule and why —
    this is the primary record, since the next round's investigation starts
-   by reading it.
-2. A dated `## ...` section appended to `README.md`.
-3. A dated round entry appended to this project's local memory file
-   (`scriptgen_architecture.md`, NOT `mcp__memory` — a separate, project-
-   local file-based memory system), plus an updated one-line pointer in
-   `MEMORY.md`.
+   by reading it. (Front-end-only rounds: the header comment of the new
+   `web/static/sg-<feature>.js` / page JS file instead.)
+2. A dated `### ...` section appended to `docs/DEVELOPMENT_NOTES.md`. Since
+   2026-12-09 `README.md` is the GitHub landing page - don't append round
+   sections to it.
+3. A dated log file `ScriptGen\logs\<yyyy-mm-dd>_<topic>.md` (outer folder,
+   per the workspace CLAUDE.md).
+4. **Memory (RJ 2026-12-10: "do this for all future")** - the project memory
+   lives in the repo at `docs/memory/`: a dated round entry at the top of the
+   round record in `docs/memory/scriptgen_architecture.md`, a one-line entry
+   under "Rounds" in `docs/memory/MEMORY.md`, and the "Open items" /
+   "Lessons" lists kept current. Not `mcp__memory`, and not Claude's own
+   `.claude` folder (sessions can't reach it - that is how the old memory
+   was lost).
 
-Skip none of the three, even for a "just a query fix" round — the module
+Skip none of them, even for a "just a query fix" round — the module
 comment in particular is what keeps the next round from re-discovering the
 same bug from scratch.
+
+**Start of every session:** read `docs/memory/MEMORY.md` (and
+`scriptgen_architecture.md` when the task touches an area listed there)
+before investigating.
 
 ## Bill Issuance Validator: Case 4 "Unclassified" must reflect every case change
 
@@ -152,3 +192,21 @@ faithfully first, confirm the semantics live, and only then optimize. He
 also drops real account numbers/IDs as the actual spec for a bug fix — those
 are test cases to live-verify against, not illustrative examples to
 paraphrase.
+
+## Standing rule: new code goes in its own module (RJ, 2026-12-10)
+
+`web/server.py` (~8,000 lines) and `web/static/app.js` (~14,600 lines) are too big to keep growing. When RJ
+approved "implement all" on the improvement list, the agreed approach for splitting them was **not** a big-bang
+rewrite but this rule: **new features go in their own file, not into those two.**
+
+- Back end: a new `web/<feature>.py` holding the logic (see `web/security.py`, `web/conn_share.py`,
+  `web/diagnostics.py`, `web/thresholds.py`, `web/usage_prefs.py`); `server.py` only gets the thin route that calls it.
+- Front end: a new `web/static/sg-<feature>.js` (+ `.css`) loaded from `index.html` after `app.js`
+  (see `sg-ops.js`, `sg-thresholds.js`); `app.js` only gets a hook when it genuinely has to.
+- When touching an old area anyway, it is fine to move that piece out - but never as a separate risky refactor.
+
+## Tools
+
+- `python tools/smoke_check.py` - no-database sanity pass (SQL builders parse, endpoint-owner prefixes match routes,
+  static files exist, everything compiles). Not a unit-test suite; RJ's standing rule is live-checking, so this is
+  only the quick "did I break something obvious" step.

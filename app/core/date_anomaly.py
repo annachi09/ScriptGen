@@ -487,6 +487,57 @@ def build_correct_date_query(niss: str, threshold: int, sector_supply_table: str
     )
 
 
+def build_detect_query_multi(nisses: Iterable[str], threshold: int, sector_supply_table: str = SECTOR_SUPPLY_TABLE) -> str:
+    """
+    RJ 2026-12-10 (batch speed): build_detect_query for MANY NISS in one round trip - the same rows per NISS, plus
+    ss.NISS AS SG_NISS so the caller can split them back. No ORDER BY on purpose (a sort over the whole combined
+    result is what made big queries slow elsewhere in this app); the caller sorts each NISS's rows by
+    ID_BILLING_PERIOD DESC in Python, which is the order build_detect_query returns.
+    """
+    reading_tbl = _qualified(READING_SCHEMA, READING_TABLE)
+    reading_type_lookup = _qualified(READING_SCHEMA, READING_TYPE_LOOKUP_TABLE)
+    cycle_type_list = ", ".join(format_sql_literal(t) for t in CYCLE_READING_TYPES)
+    niss_list = ", ".join(format_sql_literal(n) for n in nisses)
+    return (
+        f"SELECT ss.NISS AS SG_NISS, r.*, rt.{READING_TYPE_LOOKUP_DESC_COLUMN} AS READING_TYPE_DESC,\n"
+        f"  CASE WHEN r.{READING_TYPE_COLUMN} IN ({cycle_type_list}) THEN 1 ELSE 0 END AS IS_CYCLE_READING\n"
+        f"FROM {reading_tbl} r\n"
+        f"JOIN {sector_supply_table} ss ON ss.ID_SECTOR_SUPPLY = r.ID_SECTOR_SUPPLY\n"
+        f"LEFT JOIN {reading_type_lookup} rt ON rt.{READING_TYPE_LOOKUP_KEY_COLUMN} = r.{READING_TYPE_COLUMN}\n"
+        f"WHERE ss.NISS IN ({niss_list})\n"
+        f"  AND r.ID_BILLING_PERIOD > {format_sql_literal(threshold)}\n"
+        f"  AND r.READING_TYPE <> {format_sql_literal(READING_TYPE_EXCLUDED)}\n"
+        f"  AND r.READ_STATUS = {format_sql_literal(READ_STATUS_ANOMALY)};"
+    )
+
+
+def build_correct_date_query_multi(
+    nisses: Iterable[str], threshold: int, sector_supply_table: str = SECTOR_SUPPLY_TABLE,
+) -> str:
+    """
+    RJ 2026-12-10 (batch speed): build_correct_date_query for MANY NISS - ROW_NUMBER() per NISS picks the same single
+    reading (same ORDER BY: READING_DATE DESC, ID_BILLING_PERIOD DESC, ID_READING DESC - see that function's docstring
+    for why) instead of one TOP 1 query per NISS. One row per NISS that has a correctly-billed reading.
+    """
+    reading_tbl = _qualified(READING_SCHEMA, READING_TABLE)
+    niss_list = ", ".join(format_sql_literal(n) for n in nisses)
+    return (
+        f"SELECT x.SG_NISS, x.ID_READING, x.ID_BILLING_PERIOD, x.READING_DATE\n"
+        f"FROM (\n"
+        f"  SELECT ss.NISS AS SG_NISS, r.ID_READING, r.ID_BILLING_PERIOD, r.READING_DATE,\n"
+        f"    ROW_NUMBER() OVER (PARTITION BY ss.NISS\n"
+        f"      ORDER BY r.READING_DATE DESC, r.ID_BILLING_PERIOD DESC, r.ID_READING DESC) AS RN\n"
+        f"  FROM {reading_tbl} r\n"
+        f"  JOIN {sector_supply_table} ss ON ss.ID_SECTOR_SUPPLY = r.ID_SECTOR_SUPPLY\n"
+        f"  WHERE ss.NISS IN ({niss_list})\n"
+        f"    AND r.ID_BILLING_PERIOD > {format_sql_literal(threshold)}\n"
+        f"    AND r.READING_TYPE <> {format_sql_literal(READING_TYPE_EXCLUDED)}\n"
+        f"    AND r.READ_STATUS = {format_sql_literal(READ_STATUS_BILLED)}\n"
+        f") x\n"
+        f"WHERE x.RN = 1;"
+    )
+
+
 def build_item_to_bill_query(id_readings: Iterable[Any]) -> Optional[str]:
     """Maps each anomalous ID_READING to its ID_ITEM_TO_BILL via
     GCCOM_READINGS_ITEMSTOBILL. Returns None if id_readings is empty -

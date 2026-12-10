@@ -16,18 +16,63 @@
 ![scripts](https://img.shields.io/badge/scripts-generated%2C%20never%20executed-e879f9?style=flat-square)
 ![made by](https://img.shields.io/badge/crafted%20by-RJ-f97316?style=flat-square)
 
-**A local web app that hunts billing anomalies in a SQL Server database and turns them into review-ready, guarded SQL scripts.**
-
+[About](#about) ·
+[What's new](#whats-new) ·
 [Quick start](#-quick-start) ·
 [Features](#-what-it-does) ·
 [Architecture](#-architecture) ·
 [Safety](#-safety-model) ·
-[Releases](#-shipping-releases) ·
-[Credits](#-credits)
+[Releases](#-shipping-releases)
 
 </div>
 
 ---
+
+<a id="about"></a>
+<!-- sg:about:start -->
+## 🛠️ ScriptGen · the billing-ops cockpit
+
+**Hunts billing and reading anomalies in the OUC database, shows the exact query behind every number, and writes the
+fix as a guarded, review-ready SQL script with its rollback.** It only reads - people run the scripts.
+
+- 🔎 **25+ detection menus** - TNB, Sanitary, Wrong Bills, Bill Issuance, Reading fixes, Dunning and more
+- 📊 **Live dashboards and critical alerts** - an Overview card per menu, daily digest, tunnel / database watchdog
+- 🛠️ **Fix scripts you can trust** - every `UPDATE` guarded on its old value, rollback included, expected rows counted
+- 🚀 **Zero install, self-updating** - double-click `ScriptGen.bat`; new versions arrive on their own
+
+### 🏆 Credits
+
+**Crafted by RJ** ([@annachi09](https://github.com/annachi09)) - creator and maintainer. Designed, built and runs
+ScriptGen end to end: the case logic, the SQL, the dashboards and the release pipeline, turning day-to-day billing
+operations knowledge into a tool the whole team uses.
+
+<sub>Built on [FastAPI](https://fastapi.tiangolo.com) · [Uvicorn](https://www.uvicorn.org) ·
+[python-tds](https://github.com/denisenkom/pytds) · [Paramiko](https://www.paramiko.org) ·
+[openpyxl](https://openpyxl.readthedocs.io) · [sqlparse](https://github.com/andialbrecht/sqlparse) ·
+[Google Gemini API](https://ai.google.dev)</sub>
+<!-- sg:about:end -->
+
+---
+
+<a id="whats-new"></a>
+<!-- sg:whats-new:start -->
+## 🆕 What's new in v1.1.0 · 2026-12-10
+
+- Pending SR merged into SR Quick Fix -> "Service Requests"
+- Taskbar of opened menus + hover preview
+- GitHub landing page (README) redesign
+- Forgotten admin password reset
+- Downloaded release copy can't connect to the DB
+- Learned frequent menus + own landing page
+
+<sub>Every version: [Releases](https://github.com/annachi09/ScriptGen/releases)</sub>
+<!-- sg:whats-new:end -->
+
+<br/>
+
+---
+
+# 📖 The details
 
 ## ⚡ TL;DR
 
@@ -234,30 +279,6 @@ ScriptGen/
 | [docs/DEVELOPMENT_NOTES.md](docs/DEVELOPMENT_NOTES.md) | The full build log - every feature, fix and decision since day one |
 
 ---
-
-## 🏆 Credits
-
-<table>
-<tr>
-<td width="96" align="center">
-<img src="https://github.com/annachi09.png?size=160" width="80" alt="RJ"/>
-</td>
-<td>
-
-### RJ - creator & maintainer
-Designed, built and runs **ScriptGen** end to end: the case logic, the SQL, the dashboards and the release pipeline -
-turning day-to-day billing operations knowledge into a tool the whole team uses.
-
-[![GitHub](https://img.shields.io/badge/GitHub-annachi09-181717?style=flat-square&logo=github)](https://github.com/annachi09)
-
-</td>
-</tr>
-</table>
-
-**Built on the shoulders of:** [FastAPI](https://fastapi.tiangolo.com) ·
-[Uvicorn](https://www.uvicorn.org) · [python-tds](https://github.com/denisenkom/pytds) ·
-[Paramiko](https://www.paramiko.org) · [openpyxl](https://openpyxl.readthedocs.io) ·
-[sqlparse](https://github.com/andialbrecht/sqlparse) · [Google Gemini API](https://ai.google.dev).
 
 <div align="center">
 

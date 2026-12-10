@@ -1,0 +1,22 @@
+/* RJ 2026-12-10: Diagnostics, Share setup, Security, What's new (sg-ops.js) */
+.ops-sep { height: 1px; background: var(--border, #e5e7eb); margin: 14px 0; }
+.ops-mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.45; width: 100%; margin-top: 10px; white-space: pre; }
+.ops-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.ops-box { border: 1px solid var(--border, #e5e7eb); border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.ops-box h3 { margin: 0 0 2px; font-size: 14px; }
+.ops-check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.ops-check[hidden] { display: none; }
+.ops-list { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.ops-item { font-size: 12.5px; padding: 6px 9px; border-radius: 7px; background: rgba(99, 102, 241, .08); }
+.ops-note { margin: 0 0 12px; padding: 9px 12px; border-radius: 8px; font-size: 12.5px; background: rgba(245, 158, 11, .12); border: 1px solid rgba(245, 158, 11, .4); }
+.ops-note[hidden] { display: none; }
+.ops-modal { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: center; justify-content: center; background: rgba(15, 23, 42, .55); backdrop-filter: blur(3px); }
+.ops-modal[hidden] { display: none; }
+.ops-modal-card { width: min(560px, 92vw); max-height: 80vh; display: flex; flex-direction: column; gap: 8px; padding: 22px 24px; border-radius: 14px;
+  background: var(--surface, #fff); color: var(--text, #0f172a); box-shadow: 0 24px 60px rgba(0, 0, 0, .35); }
+.ops-modal-card h2 { margin: 0; font-size: 18px; }
+.ops-notes { overflow: auto; padding: 4px 2px; font-size: 13.5px; line-height: 1.55; }
+.ops-notes h4 { margin: 12px 0 4px; font-size: 13px; }
+.ops-notes p { margin: 4px 0; }
+.ops-notes ul { margin: 4px 0 4px 18px; padding: 0; }
+.ops-notes code { font-size: 12px; padding: 1px 5px; border-radius: 4px; background: rgba(99, 102, 241, .12); }

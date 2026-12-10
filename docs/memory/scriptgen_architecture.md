@@ -1,0 +1,110 @@
+# ScriptGen - architecture and round record
+
+Read with `MEMORY.md`. The standing rules on how RJ works are in `CLAUDE.md` (workflow, schema-first, live
+verification, restart line, Case 4 exclusions, own-module rule). This file is the "what is where, and what we
+learned" record.
+
+## What it is
+Local FastAPI + vanilla JS web app (port 8420) for the EWA billing operations team. Reads the OUC SQL Server database
+through a read-only login (tunnel or direct), detects billing / reading anomalies in 25+ menus and generates guarded
+UPDATE / INSERT scripts plus rollback. It never writes to the source DB. Version in `VERSION` (1.1.0 on 2026-12-10).
+Team copies install from GitHub Releases (`annachi09/ScriptGen`) with `ScriptGen.bat` and self-update.
+
+## Where things are
+| Piece | Where | Notes |
+|---|---|---|
+| Entry | `run_web.py` | uvicorn, no reload. Binds 0.0.0.0 (LAN teammates) unless `SCRIPTGEN_BIND_HOST`. |
+| API | `web/server.py` (~8k lines) | Routes, `_OVERVIEW_COUNTERS`, query capture ("ℹ Query used"). New features -> `web/<feature>.py`. |
+| SQL builders | `app/core/*.py` | One module per case. Build SQL text only; never execute. Dated comment blocks = primary record. |
+| DB access | `app/db/mssql.py` | python-tds, `run_query`, `reuse_connection`. Only server/desktop call it. |
+| Local store | `data/` (git-ignored) | users, sessions, config (encrypted secrets, DPAPI key), SQLite history / internal db. |
+| UI shell | `web/static/index.html`, `app.js` (~14.6k lines) | New pages/features -> own `web/static/<page>.js` / `sg-<feature>.js`. |
+| UI kit | `sg-std.js`, `sg-theme.css`, `navx.js` | 5-block page standard (`docs/UI_STANDARD.md`), menu groups/colours/icons. |
+| Refresh | app.js `HX_REFRESH`, `hxRefreshPage` | One ⟳ button per page; re-runs the scan, restores filters. |
+| Auto-load | app.js `HX_AUTO_PAGES`, `hxAutoLoaded` | First open of a page/tab clicks its Scan once. |
+| Top tab cards / Overview | app.js `OVERVIEW_CARDS`, `overviewLive`, `SG_SCAN_COUNTERS` | A page scan pushes its count to the cards only if listed in `SG_SCAN_COUNTERS` (exact path match). |
+| Access | `web/menu_access.py`, `release_menus.json` | Roles, per-user menus, release menu lock. |
+| Updates / publish | `web/app_updates.py`, `web/app_publish.py` | GitHub Releases, backup + rollback, exit code 75 = restart. |
+| Release text | `docs/release_about.md`, `web/release_text.py` | Section 1 About + credits (edit wording there), Section 2 What's new. Publish refreshes README marker blocks. |
+| Batch DIFF DATES | `web/batch_jobs.py` | 20 NISS per round trip (`CHUNK_SIZE`), per-NISS fallback. |
+| Schema cache | `docs/db_schema_reference.md` | Check before any GCCOM_/GCCB_/GCGT_ query. |
+| Tools | `tools/smoke_check.py` | No-DB sanity pass. Not a unit-test suite. |
+| Logs | `ScriptGen\logs\*.md` (outer folder) | One dated file per round. |
+
+## Standing decisions (short)
+- Scripts: plain statements only (no DECLARE / BEGIN / GO / transactions), guarded on the old value, audit columns
+  stamped, rollback guarded on the new value, plain `'...'` literals (no `N'...'`).
+- Every table shows "ℹ Query used"; every Overview card = the page's own headline number.
+- No unit tests by default; verify live via `/api/query/run` in a signed-in browser session.
+- Python change = restart; static-only = Ctrl+F5. `/api/server-info` (pid, started_at) confirms a restart.
+- Big changes (>~5 files / new menu) -> suggest `/harness`.
+
+## Lessons (things that bit us)
+- Overview / tab cards drift from the page when they count their own copy of a query -> always call the page's own
+  detect (2026-10-21, 2026-11-24).
+- A page scan doesn't update the top cards unless its endpoint is in `SG_SCAN_COUNTERS`; Bill Issuance Case 2 / 3
+  are still missing because their page params can differ from the Overview defaults (2026-11-24, open).
+- `N'...'` literals on varchar columns kill index seeks (implicit CONVERT) (2026-09-17).
+- `TOP 1` with ties needs full tiebreakers; READING_DATE before ID_BILLING_PERIOD for "most recent" (2026-09-14/15).
+- Case 4 (Unclassified) excludes Cases 1-3 by calling their builders; any change to 1-3 needs a Case 4 check.
+- Taskbar icons rendered as filled blobs: navx line icons only get stroke styles under `.sidebar` (2026-12-09).
+- Re-committing a file: use a fresh output filename (2026-12, from logs).
+- The browser tool can't fill the ScriptGen login (local http address) - RJ signs in himself in the browser pane.
+- `CONVERT(datetime, PERIOD_NAME)` gives day = month number ('11-November 2026' -> 2026-11-11): compare periods by whole
+  months (`>= 1st of from`, `< 1st of next month`), never `<= 'yyyymm01'` (2026-12-10, Pending Bills).
+- A correlated NOT EXISTS over all bills + notices per candidate bill times out in the app; compute the per-account MAX once
+  in a CTE and compare (2026-12-10, Pending Bills).
+
+## Round record (newest first)
+
+### 2026-12-10 - Pending Bills menu, Round 1
+RJ: "Create a new menu Pending bills ... group by each billing period ... click the billing period ... explanation why it is still
+not billed ... we will build little by little ... use this query ... show first your design and plan". Design canvas (3 screens) ->
+option B ("go"). Main page = one grouped scan (period x bill status, GROUPING SETS for right distinct counts), period view = its
+bills (service, status + why, newest NOTEMP row, amount, dates, estimates on request). RJ's query timed out (> 120 s) -> equivalent with
+a `noticed` CTE (latest noticed period per account). Defaults: January .. last month, 0007/0028/0010 left out, Billing fixes.
+Live: Jan-Nov 2026 = 3,641 accounts / 9,767 bills. 15-min server cache shared with the Overview card. Restart needed.
+
+### 2026-12-10 - Release text + README in two sections
+RJ: "i want it to have 2 sections, the main cool description and credits of the app, then the updates added for the
+revision" (README + GitHub Release text, option 1, "proceed"). One shared About text (`docs/release_about.md`);
+`web/release_text.py` composes body = About, `---`, `<!-- sg:whats-new -->`, "What's new in vX.Y.Z"; Publish adds a
+"Release text" step that also refreshes README's `sg:about` / `sg:whats-new` blocks before the commit; in-app notes
+show only the What's new part (`app_updates._whats_new`); preview in the Publish panel; make_release.ps1 uses the CLI.
+Older releases: RJ "i will publish and should update first and 2nd version" -> Publish step "Older releases" rewrites
+every release without the marker once (`release_text.upgrade_body`, `app_publish._upgrade_older_releases`). Restart needed.
+
+### 2026-12-10 - Memory moved into the repo
+RJ: "find the memory.md" -> not on the PC (no `.claude\projects` on this machine; Claude's own folders can't be
+shared with a session anyway) -> "ok go ahead, and do this for all future". Created `docs/memory/MEMORY.md` + this
+file, rebuilt from the logs; CLAUDE.md's documentation convention now points here.
+
+### 2026-12-10 - Bill Issuance Validator: Refresh re-scans all 5 cases
+RJ: "bill issuance validator is not automatically refreshing the KPI cards when you press refresh, refresh should
+refresh all cases". Cause: `HX_REFRESH.billissuance` only clicked the active tab's Scan. Fix (option 1 of 3, RJ: "go"):
+`web/static/sg-biss-refresh.js` replaces that entry with a sequential run of all 5 Scan buttons, active tab first,
+filters restored, tabs marked auto-loaded, button label "Case n · i/5". Sequential because Case 4 re-runs 1-3.
+Verified: file served, hook in place in the running app. Live full run pending sign-in. Follow-up found: Case 2 / 3
+scans still don't update the top tab cards (see Lessons).
+
+### 2026-12-10 - Workflow rule
+RJ: "make it a habit to follow a workflow, plan, brainstorm, investigate, confirm and implement". Added to CLAUDE.md:
+Understand -> Investigate (read-only) -> Brainstorm -> Plan -> Confirm (wait for OK) -> Implement -> Verify ->
+Document. Scales with size; big changes -> `/harness`.
+
+### 2026-12-10 - Earlier the same day (from logs)
+Smoke check + own-module rule; login throttling / idle timeout / sign-out-everywhere / LAN warning (`web/security.py`);
+DIFF DATES batch 20-NISS round trips + progress bar (stub-tested only); digest per-case thresholds; History
+applied / verified; rotating app log + diagnostics bundle; share connection setup + "What's new".
+
+### 2026-11-22 to 2026-12-09
+See the one-line list in `MEMORY.md` and the matching `ScriptGen\logs\<date>_<topic>.md` files for detail.
+
+### Before 2026-11-22
+`docs/DEVELOPMENT_NOTES.md` - the full build log from 2026-09.
+
+## OUC domain knowledge (2026-12-10)
+- Folder `docs/ouc_knowledge/` (README + readings / billing / payments / debt / customer_service / glossary). Source: CencoClaw (Minsait AI, project `ouc`) reading the real OUC repo; code-derived, labels from Java constants, not DB-verified.
+- Key facts that change how ScriptGen is read: reading `9000STSRED` = pending validation, cleared by `routesFinalizationByIds` (route RUSTA00016 -> 00005); NISS = `GCCOM_SECTOR_SUPPLY.NISS` (not the PK); bill 0008 -> 0012 (INCMSSGD10) -> 0005 (INCMSSGD15); retrying issuance = reset `GCCOM_NOTICE_TMP` to 1000NOTEMP; `5000NOTEMP` is never set by the code (open question); EWA = Bahrain Electricity and Water Authority.
+- Lessons: the CencoClaw chat drops answers if the browser pane is minimized; ask one topic per question (a 5-part question never returned); an old chat of the same tool guessed answers when its repo was empty.
+- **All About OUC menu (2026-12-10)**: `web/ouc_knowledge.py` parses `docs/ouc_knowledge/*.md` (cached by mtime) and serves search; "Verify against DB" reads 13 lookup tables (`COD_DEVELOP`/`NAME_TYPE`, schema found via `INFORMATION_SCHEMA`) and shows real descriptions beside each code; "Who sets NOTEMP?" groups `GCCOM_NOTICE_TMP`. Editing the notes updates the menu without a restart. Lookup tables named by CencoClaw but absent from `db_schema_reference.md` (`GCCOM_BILL_STATUS`, `GCGT_RE_ROUTE_STATUS`, ...) may not exist - the page says "not found" rather than failing.

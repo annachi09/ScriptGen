@@ -16,7 +16,7 @@
   const isAdmin = () => !el("admin-settings-section")?.hidden;
 
   function show(key) {
-    if (!isAdmin() && key !== "account" && key !== "updates" && key !== "startup") key = "account";   // Updates + Startup: everyone
+    if (!isAdmin() && key !== "account" && key !== "updates" && key !== "startup" && key !== "diagnostics") key = "account";   // Updates, Startup, Diagnostics: everyone
     current = key;
     try { localStorage.setItem("scriptgen_settings_tab", key); } catch (_) { /* ignore */ }
     page.querySelectorAll(".set-nav-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.set === key));

@@ -41,6 +41,20 @@ CREATE TABLE IF NOT EXISTS {_TABLE} (
 )
 """
 
+# RJ 2026-12-10 ("script applied/verified tracking"): ScriptGen still never runs a script, so whether one was run is
+# something the person TELLS us - marked by hand on the History page, with the rows-affected count SQL Server
+# reported. Added as nullable columns on the existing table (older databases are upgraded in _connect).
+STATE_APPLIED = "applied"
+STATE_VERIFIED = "verified"
+STATES = (STATE_APPLIED, STATE_VERIFIED)
+_EXTRA_COLUMNS = (
+    ("apply_state", "TEXT"),
+    ("applied_at_utc", "TEXT"),
+    ("applied_by", "TEXT"),
+    ("rows_affected", "INTEGER"),
+    ("apply_note", "TEXT"),
+)
+
 # "source" distinguishes which UI produced the entry - purely informational.
 SOURCE_DESKTOP = "desktop"
 SOURCE_WEB = "web"
@@ -87,13 +101,56 @@ class HistoryEntry:
     warning_count: int
     source: str
     sql_text: str
+    apply_state: str | None = None       # None = not marked, "applied", "verified"
+    applied_at_utc: str | None = None
+    applied_by: str | None = None
+    rows_affected: int | None = None
+    apply_note: str | None = None
+
+
+_ALL_COLS = (
+    "id, created_at_utc, username, kind, schema_name, table_name, program, statement_count, warning_count, "
+    "source, sql_text, apply_state, applied_at_utc, applied_by, rows_affected, apply_note"
+)
 
 
 def _connect(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
     conn.execute(_CREATE_SQL)
+    have = {r[1] for r in conn.execute(f"PRAGMA table_info({_TABLE})")}
+    for name, typ in _EXTRA_COLUMNS:
+        if name not in have:
+            conn.execute(f"ALTER TABLE {_TABLE} ADD COLUMN {name} {typ}")
     conn.commit()
     return conn
+
+
+def set_apply_state(
+    db_path: str, entry_id: int, state: str | None, username: str,
+    rows_affected: int | None = None, note: str = "",
+) -> HistoryEntry | None:
+    """Mark a generated script applied / verified (or clear the mark with state=None). Returns the updated entry,
+    or None when the id doesn't exist. `rows_affected` is what the person saw SQL Server report after running it."""
+    if state is not None and state not in STATES:
+        raise ValueError(f"state must be one of {STATES} or None")
+    conn = _connect(db_path)
+    try:
+        if state is None:
+            cur = conn.execute(
+                f"UPDATE {_TABLE} SET apply_state=NULL, applied_at_utc=NULL, applied_by=NULL, "
+                f"rows_affected=NULL, apply_note=NULL WHERE id=?", (entry_id,))
+        else:
+            cur = conn.execute(
+                f"UPDATE {_TABLE} SET apply_state=?, applied_at_utc=?, applied_by=?, rows_affected=?, apply_note=? "
+                f"WHERE id=?",
+                (state, datetime.now(timezone.utc).isoformat(), username or "unknown",
+                 rows_affected, (note or "")[:500], entry_id))
+        conn.commit()
+        if cur.rowcount == 0:
+            return None
+    finally:
+        conn.close()
+    return get_entry(db_path, entry_id)
 
 
 def record_script(
@@ -141,10 +198,7 @@ def list_history(db_path: str, limit: int = 100, username: str | None = None) ->
     admin/"team activity" view)."""
     conn = _connect(db_path)
     try:
-        sql = (
-            f"SELECT id, created_at_utc, username, kind, schema_name, table_name, "
-            f"program, statement_count, warning_count, source, sql_text FROM {_TABLE}"
-        )
+        sql = f"SELECT {_ALL_COLS} FROM {_TABLE}"
         params: tuple[Any, ...] = ()
         if username:
             sql += " WHERE username = ?"
@@ -161,9 +215,7 @@ def get_entry(db_path: str, entry_id: int) -> HistoryEntry | None:
     conn = _connect(db_path)
     try:
         cur = conn.execute(
-            f"SELECT id, created_at_utc, username, kind, schema_name, table_name, "
-            f"program, statement_count, warning_count, source, sql_text "
-            f"FROM {_TABLE} WHERE id = ?",
+            f"SELECT {_ALL_COLS} FROM {_TABLE} WHERE id = ?",
             (entry_id,),
         )
         row = cur.fetchone()

@@ -84,6 +84,9 @@ from web.auth import (
     consume_first_run_notice, get_session_secret,
 )
 from web import auth as _auth   # RJ 2026-12-09 forgotten admin password reset
+from web import applog as _applog, security as _sec   # RJ 2026-12-10 log file + login hardening
+_applog.setup()
+_slog = _applog.get("server")
 from web.session_store import sessions, QueryState, date_anomaly_sessions, DateAnomalyState
 from web import batch_jobs
 from web import wbc_jobs
@@ -152,7 +155,7 @@ def _stop_ssh_tunnel() -> None:
     try:
         ssh_tunnel.stop()
     except Exception:  # noqa: BLE001
-        pass
+        _slog.exception("stopping the SSH tunnel on shutdown failed")
 
 
 app.add_middleware(
@@ -310,6 +313,10 @@ def _current_web_user(request: Request) -> WebUser:
     if user is None or not user.active:
         request.session.clear()
         raise HTTPException(status_code=401, detail="Your account is no longer active. Please log in again.")
+    problem = _sec.session_problem(request.session, user.username)   # RJ 2026-12-10 idle timeout / sign out everywhere
+    if problem:
+        request.session.clear()
+        raise HTTPException(status_code=401, detail=problem)
     return user
 
 
@@ -348,12 +355,24 @@ def get_session_id(request: Request) -> str:
 
 @app.post("/api/login")
 def login(body: LoginRequest, request: Request):
+    # RJ 2026-12-10: throttle guessing - 5 failures per (IP, user) / 20 per IP in 15 min => locked 5 min, doubling
+    ip = request.client.host if request.client else "?"
+    k_user, k_ip = _sec.login_keys(ip, body.username)
+    left = _sec.locked_for(k_user, k_ip)
+    if left:
+        raise HTTPException(status_code=429, detail=_sec.retry_text(left), headers={"Retry-After": str(left)})
     store = WebUserStore.load()
     if not store.verify(body.username, body.password):
+        _slog.warning("failed login for '%s' from %s", body.username[:40], ip)
+        lock = max(_sec.record_failure(k_user, _sec.USER_LIMIT), _sec.record_failure(k_ip, _sec.IP_LIMIT, 600))
+        if lock:
+            raise HTTPException(status_code=429, detail=_sec.retry_text(lock), headers={"Retry-After": str(lock)})
         raise HTTPException(status_code=401, detail="Wrong username or password.")
+    _sec.clear(k_user)
     user = store.get(body.username)
     request.session["user"] = user.username
     request.session.setdefault("sid", uuid.uuid4().hex)
+    _sec.stamp_session(request.session, user.username)
     consume_first_run_notice()
     return {
         "username": user.username, "role": user.role, "must_change_password": user.must_change_password,
@@ -371,26 +390,171 @@ class AdminResetRequest(BaseModel):
 # (the login screen calls it) - the code only lands in data/ on the PC running ScriptGen (web/auth.py).
 @app.post("/api/admin-reset/start")
 def admin_reset_start(request: Request):
+    ip = request.client.host if request.client else "?"
+    local = ip in ("127.0.0.1", "::1", "localhost")
+    wait = _sec.reset_request_allowed(ip)
+    if wait:
+        raise HTTPException(status_code=429, detail=_sec.retry_text(wait), headers={"Retry-After": str(wait)})
     info = _auth.start_admin_recovery()
-    host = request.client.host if request.client else ""
+    _slog.warning("admin password reset code requested from %s%s", ip, " (reused live code)" if info.get("reused") else "")
     opened = False
-    if os.name == "nt" and host in ("127.0.0.1", "::1", "localhost"):
+    if os.name == "nt" and local:
         try:
             os.startfile(info["file"])   # noqa: S606 - opens the notice in Notepad on this PC
             opened = True
         except OSError:
             opened = False
-    return {"ok": True, "opened": opened, "file": info["file"], "minutes": info["minutes"],
-            "admins": _auth.admin_usernames()}
+    # RJ 2026-12-10: the path and the admin names only go back to the PC itself - not to anyone on the LAN
+    return {"ok": True, "opened": opened, "local": local, "minutes": info["minutes"],
+            "file": info["file"] if local else "", "admins": _auth.admin_usernames() if local else []}
 
 
 @app.post("/api/admin-reset/complete")
-def admin_reset_complete(body: AdminResetRequest):
+def admin_reset_complete(body: AdminResetRequest, request: Request):
+    ip = request.client.host if request.client else "?"
+    key = f"reset-done:{ip}"
+    left = _sec.locked_for(key)
+    if left:
+        raise HTTPException(status_code=429, detail=_sec.retry_text(left), headers={"Retry-After": str(left)})
     try:
         username = _auth.complete_admin_recovery(body.code, body.username, body.new_password)
     except ValueError as e:
+        _sec.record_failure(key, 10)
         raise HTTPException(status_code=400, detail=str(e))
+    _sec.clear(key)
+    _slog.warning("admin password reset completed for '%s' from %s", username, ip)
     return {"ok": True, "username": username}
+
+
+# RJ 2026-12-10: anything unhandled is written (with its traceback) to data\\scriptgen.log, and the browser gets a
+# readable JSON message instead of a bare "Internal Server Error".
+@app.exception_handler(Exception)
+async def _unhandled_error(request: Request, exc: Exception):
+    from fastapi.responses import JSONResponse
+    _slog.error("unhandled error on %s %s: %r", request.method, request.url.path, exc, exc_info=exc)
+    return JSONResponse({"detail": "Something went wrong on the server - the details are in data\\scriptgen.log "
+                                   "(Settings > Diagnostics bundles it)."}, status_code=500)
+
+
+# RJ 2026-12-10: session length + "sign out everywhere" (web/security.py)
+class IdleRequest(BaseModel):
+    idle_minutes: int
+
+
+@app.get("/api/security")
+def get_security(user: str = Depends(require_admin)):
+    return {**_sec.settings(), "lan_exposed": _sec.lan_exposed()}
+
+
+@app.put("/api/security")
+def put_security(body: IdleRequest, user: str = Depends(require_admin)):
+    out = _sec.set_idle_minutes(body.idle_minutes)
+    _slog.info("session idle timeout set to %s min by %s", out["idle_minutes"], user)
+    return {**out, "lan_exposed": _sec.lan_exposed()}
+
+
+@app.post("/api/security/sign-out-all")
+def post_sign_out_all(request: Request, user: str = Depends(require_admin)):
+    _sec.bump_global()
+    _sec.stamp_session(request.session, user)      # the admin who pressed it stays signed in
+    return {"ok": True}
+
+
+@app.post("/api/account/sign-out-everywhere")
+def post_sign_out_everywhere(request: Request, user: str = Depends(require_login)):
+    _sec.bump_user(user)
+    _sec.stamp_session(request.session, user)      # this browser stays signed in; every other session ends
+    return {"ok": True}
+
+
+# RJ 2026-12-10: Diagnostics bundle (web/diagnostics.py), share connection setup (web/conn_share.py), What's new
+@app.get("/api/diagnostics")
+def diagnostics_report(user: str = Depends(require_login)):
+    from web import diagnostics
+    rec = WebUserStore.load().get(user)
+    is_admin = bool(rec and rec.role == ROLE_ADMIN)
+    try:
+        health = connection_health(user)
+    except Exception as exc:  # noqa: BLE001 - the bundle is most useful exactly when the check fails
+        health = {"ok": False, "stage": "check", "message": f"The check itself failed: {exc}"}
+    text = diagnostics.build(user, is_admin, health, SERVER_STARTED_AT, SERVER_PID)
+    return {"filename": f"scriptgen-diagnostics-{datetime.now().strftime('%Y%m%d-%H%M')}.txt", "text": text}
+
+
+class ConnExportRequest(BaseModel):
+    passphrase: str
+    include_ssh: bool = True
+    include_ai: bool = False
+
+
+class ConnImportRequest(BaseModel):
+    text: str
+    passphrase: str
+    apply: bool = False          # False = only decrypt and describe what is inside (no secrets, nothing saved)
+    include_ssh: bool = True
+    include_ai: bool = False
+    make_active: bool = True
+
+
+@app.post("/api/config/connections/export")
+def export_connections(body: ConnExportRequest, user: str = Depends(require_admin)):
+    from web import conn_share
+    try:
+        text, summary = conn_share.export_bundle(load_config(), body.passphrase, body.include_ssh, body.include_ai, user)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    _slog.warning("connection setup exported by %s (%s connection(s), ssh=%s, ai=%s)", user,
+                  summary["connections"], summary["ssh"], summary["ai"])
+    return {"filename": f"scriptgen-connections-{datetime.now().strftime('%Y%m%d')}{conn_share.FILE_EXT}",
+            "text": text, "summary": summary}
+
+
+@app.post("/api/config/connections/import")
+def import_connections(body: ConnImportRequest, user: str = Depends(require_admin)):
+    from web import conn_share
+    key = f"import:{user}"
+    left = _sec.locked_for(key)
+    if left:
+        raise HTTPException(status_code=429, detail=_sec.retry_text(left), headers={"Retry-After": str(left)})
+    try:
+        payload = conn_share.open_bundle(body.text, body.passphrase)
+    except ValueError as e:
+        _sec.record_failure(key, 5)
+        raise HTTPException(status_code=400, detail=str(e))
+    _sec.clear(key)
+    if not body.apply:
+        return {"applied": False, "preview": conn_share.preview(payload)}
+    config = load_config()
+    result = conn_share.apply_bundle(config, payload, body.include_ssh, body.include_ai, body.make_active)
+    save_config(config)
+    _slog.warning("connection setup imported by %s: %s", user, result)
+    return {"applied": True, "result": result, "preview": conn_share.preview(payload)}
+
+
+@app.get("/api/whatsnew")
+def whatsnew(user: str = Depends(require_login)):
+    from web import app_updates, usage_prefs
+    cur = app_updates.local_version()
+    seen = usage_prefs.get_seen_version(user)
+    if not seen:                                   # first time on record: remember, don't pop up
+        usage_prefs.set_seen_version(user, cur)
+        return {"show": False, "version": cur}
+    if seen == cur:
+        return {"show": False, "version": cur}
+    if app_updates.is_newer(seen, cur):            # rolled back to an older version
+        usage_prefs.set_seen_version(user, cur)
+        return {"show": False, "version": cur}
+    info = app_updates.release_notes(cur)
+    if not info.get("notes"):                      # offline / no notes: try again next sign-in, don't mark seen
+        return {"show": False, "version": cur}
+    return {"show": True, "version": cur, "previous": seen, "notes": info["notes"], "url": info["url"]}
+
+
+@app.post("/api/whatsnew/seen")
+def whatsnew_seen(user: str = Depends(require_login)):
+    from web import app_updates, usage_prefs
+    usage_prefs.set_seen_version(user, app_updates.local_version())
+    return {"ok": True}
 
 
 @app.post("/api/logout")
@@ -626,6 +790,112 @@ def delete_user(username: str, admin: str = Depends(require_admin)):
     return {"ok": True}
 
 
+# RJ 2026-12-10: "All About OUC" - notes on how OUC / EWA works (docs/ouc_knowledge/*.md) + read-only check of the lookup
+# tables. Everything lives in web/ouc_knowledge.py; these are the thin hooks.
+@app.get("/api/ouc-knowledge/overview")
+def ouc_knowledge_overview(user: str = Depends(require_login)):
+    from web import ouc_knowledge
+    return ouc_knowledge.overview()
+
+
+@app.get("/api/ouc-knowledge/search")
+def ouc_knowledge_search(q: str = "", module: str = "", section: str = "", user: str = Depends(require_login)):
+    from web import ouc_knowledge
+    return ouc_knowledge.search(q, module, section)
+
+
+def _ouc_knowledge_db(fn_name: str):
+    from web import ouc_knowledge
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    try:
+        return getattr(ouc_knowledge, fn_name)(conn)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.post("/api/ouc-knowledge/verify")
+def ouc_knowledge_verify(user: str = Depends(require_login)):
+    return _ouc_knowledge_db("verify")
+
+
+@app.post("/api/ouc-knowledge/notemp-writers")
+def ouc_knowledge_notemp_writers(user: str = Depends(require_login)):
+    return _ouc_knowledge_db("notemp_writers")
+
+
+# RJ 2026-12-10: Pending Bills menu - pending bills by billing period -> bills -> why not issued. Logic in
+# web/pending_bills.py, SQL in app/core/pending_bills.py (RJ's query + the faster equivalent); these are the thin hooks.
+class PendingBillsRequest(BaseModel):
+    from_ym: str = ""            # YYYY-MM; empty = default window (January .. last month)
+    to_ym: str = ""
+    include_no_notice: bool = False   # also show 0007 / 0028 / 0010 bills
+    inputs: str = ""              # Search: account numbers (REFERENCE); empty = Detect all
+    fresh: bool = False           # Refresh: rescan instead of the 15-minute cache (in the body so the path stays exact)
+
+
+class PendingBillsEstimatesRequest(BaseModel):
+    payment_form_ids: list[int] = Field(default_factory=list)
+
+
+def _pending_bills_call(fn, *args, **kwargs):
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    try:
+        return fn(conn, *args, **kwargs)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@app.get("/api/pending-bills/periods")
+def pending_bills_periods(user: str = Depends(require_login)):
+    from web import pending_bills
+    return _pending_bills_call(pending_bills.periods)
+
+
+@app.post("/api/pending-bills/summary")
+def pending_bills_summary(body: PendingBillsRequest, fresh: int = 0, user: str = Depends(require_login)):
+    from web import pending_bills
+    return _pending_bills_call(pending_bills.summary, body.from_ym or None, body.to_ym or None,
+                               include_no_notice=body.include_no_notice, refs=_find_inputs(body),
+                               fresh=bool(fresh) or body.fresh)
+
+
+@app.post("/api/pending-bills/period/{period_id}")
+def pending_bills_period(period_id: int, body: PendingBillsRequest, user: str = Depends(require_login)):
+    from web import pending_bills
+    return _pending_bills_call(pending_bills.period_detail, period_id, body.from_ym or None, body.to_ym or None,
+                               include_no_notice=body.include_no_notice, refs=_find_inputs(body))
+
+
+# RJ 2026-12-10 Round 2: "find the service without a bill ... how many service and which service has no bill and why"
+# (Water / Electricity only) - graph for the main page + the services of one period.
+@app.post("/api/pending-bills/services")
+def pending_bills_services(body: PendingBillsRequest, user: str = Depends(require_login)):
+    from web import pending_bills
+    return _pending_bills_call(pending_bills.missing_services, body.from_ym or None, body.to_ym or None,
+                               refs=_find_inputs(body), fresh=body.fresh)
+
+
+@app.post("/api/pending-bills/services/{period_id}")
+def pending_bills_services_period(period_id: int, body: PendingBillsRequest, user: str = Depends(require_login)):
+    from web import pending_bills
+    return _pending_bills_call(pending_bills.missing_services_detail, period_id, body.from_ym or None, body.to_ym or None,
+                               refs=_find_inputs(body))
+
+
+@app.post("/api/pending-bills/estimates")
+def pending_bills_estimates(body: PendingBillsEstimatesRequest, user: str = Depends(require_login)):
+    from web import pending_bills
+    if len(body.payment_form_ids) > 20000:
+        raise HTTPException(status_code=400, detail="Too many accounts for estimates (max 20,000) - narrow the filters.")
+    return _pending_bills_call(pending_bills.estimates, body.payment_form_ids)
+
+
 # ---------------------------------------------------------------------
 # Connection status
 # ---------------------------------------------------------------------
@@ -651,6 +921,7 @@ def connection_health(user: str = Depends(require_login)):
     try:
         ssh_state = ssh_tunnel.status() if ssh_enabled else None
     except Exception:  # noqa: BLE001
+        _slog.exception("ssh tunnel status failed")
         ssh_state = None
     base = {"ssh_enabled": ssh_enabled, "ssh": ssh_state}
     if not conn:
@@ -1069,9 +1340,49 @@ def history_list(user: str = Depends(require_login), mine_only: bool = True):
                 "statement_count": e.statement_count,
                 "warning_count": e.warning_count,
                 "source": e.source,
+                "apply_state": e.apply_state,
+                "applied_at_utc": e.applied_at_utc,
+                "applied_by": e.applied_by,
+                "rows_affected": e.rows_affected,
+                "apply_note": e.apply_note,
             }
             for e in entries
         ]
+    }
+
+
+class HistoryApplyRequest(BaseModel):
+    state: Optional[str] = None            # "applied" | "verified" | None (clear the mark)
+    rows_affected: Optional[int] = Field(default=None, ge=0, le=100_000_000)
+    note: str = Field(default="", max_length=500)
+
+
+@app.post("/api/history/{entry_id}/apply-state")
+def history_set_apply_state(entry_id: int, body: HistoryApplyRequest, request: Request):
+    """RJ 2026-12-10: mark a generated script applied / verified, with the rows-affected count, as an audit trail.
+    ScriptGen never runs scripts, so this is the person's own statement. Allowed for the script's author or an admin
+    (editor or above)."""
+    web_user = _current_web_user(request)
+    if ROLE_RANK[web_user.role] < ROLE_RANK[ROLE_EDITOR]:
+        raise HTTPException(status_code=403, detail="This action requires an Editor or Admin account.")
+    config = load_config()
+    entry = script_history.get_entry(config.internal_db_path, entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="History entry not found.")
+    if web_user.role != ROLE_ADMIN and entry.username != web_user.username:
+        raise HTTPException(status_code=403, detail="Only the person who generated a script (or an admin) can mark it.")
+    state = (body.state or "").strip().lower() or None
+    if state is not None and state not in script_history.STATES:
+        raise HTTPException(status_code=400, detail="state must be 'applied', 'verified' or empty.")
+    updated = script_history.set_apply_state(
+        config.internal_db_path, entry_id, state, web_user.username, body.rows_affected, body.note)
+    _slog.info("history #%s marked %s by %s (rows=%s)", entry_id, state or "cleared", web_user.username, body.rows_affected)
+    return {
+        "id": entry_id, "apply_state": updated.apply_state if updated else None,
+        "applied_at_utc": updated.applied_at_utc if updated else None,
+        "applied_by": updated.applied_by if updated else None,
+        "rows_affected": updated.rows_affected if updated else None,
+        "apply_note": updated.apply_note if updated else None,
     }
 
 
@@ -1092,6 +1403,11 @@ def history_detail(entry_id: int, user: str = Depends(require_login)):
         "statement_count": entry.statement_count,
         "warning_count": entry.warning_count,
         "source": entry.source,
+        "apply_state": entry.apply_state,
+        "applied_at_utc": entry.applied_at_utc,
+        "applied_by": entry.applied_by,
+        "rows_affected": entry.rows_affected,
+        "apply_note": entry.apply_note,
         "sql_text": entry.sql_text,
     }
 
@@ -1808,6 +2124,12 @@ def _ov_biss3(conn, user):
     return bill_issuance_case3_detect(user=user)["account_count"]
 
 
+def _ov_pendingbills(conn, user):
+    # RJ 2026-12-10: Pending Bills headline = pending accounts with the page's defaults (same cached scan as the page)
+    from web import pending_bills
+    return pending_bills.headline(conn)
+
+
 def _run_queries_parallel(conn, sqls: list[str], max_workers: int = 5) -> list:
     """Run independent SELECTs at the same time, one connection per worker
     thread (mssql.run_query only reuses a connection published on its own
@@ -1888,6 +2210,7 @@ _OVERVIEW_COUNTERS = {
     "hierarchy_coupleddist": lambda conn, user: hierarchy_coupled_distribution_detect(user=user)["count"],   # RJ 2026-12-01
     # RJ 2026-12-06: Dunning - the page's headline = disconnection work orders still open, last 7 days
     "dunning_open": lambda conn, user: dunning_detect(user=user)["totals"]["open"],
+    "pendingbills": _ov_pendingbills,   # RJ 2026-12-10 Pending Bills
     # RJ 2026-11-04: Billing Statistics headline = distinct accounts with an INVOICED (ESTFAC0005,
     # page default status) Service bill in the current billing period. Not an anomaly - kept out
     # of the daily digest.
@@ -1930,6 +2253,7 @@ _DIGEST_LABELS = {
     "rebillingmonitor_lacksdata": "Disputed bills - rebilling anomaly Lacks Data (bill date)",   # RJ 2026-11-26
     "hierarchy_coupleddist": "Distribution readings on a Main coupled MP (main on 1130)",   # RJ 2026-12-01
     "dunning_open": "Dunning - disconnection work orders still open (last 7 days)",   # RJ 2026-12-06
+    "pendingbills": "Pending Bills - Water / Electricity services with no bill (January .. last month)",   # RJ 2026-12-10 Round 2
     "srquickfix_incbp": "SR Incorrect Billing Period - readings lower than previous",  # RJ 2026-11-09
 }
 alerts.register_digest_counters({k: (_DIGEST_LABELS.get(k, k), fn) for k, fn in _OVERVIEW_COUNTERS.items()
@@ -7191,6 +7515,32 @@ def _digest_sample():
             ("wrongbill_case3", "Wrong Bill Case 3", None, "Query timeout")]
 
 
+class ThresholdsRequest(BaseModel):
+    rules: dict[str, dict] = {}
+
+
+@app.get("/api/alerts/thresholds")
+def get_digest_thresholds(user: str = Depends(require_login)):
+    """RJ 2026-12-10: per-case alert thresholds for the daily digest (web/thresholds.py)."""
+    from web import thresholds as _thr
+    rules = _thr.get_rules()
+    cases = [{"key": k, "label": lab, "at_least": (rules.get(k) or {}).get("at_least"),
+              "rise_by": (rules.get(k) or {}).get("rise_by")}
+             for k, (lab, _fn) in sorted(alerts._digest_counters.items(), key=lambda kv: kv[1][0].lower())]
+    return {"cases": cases}
+
+
+@app.put("/api/alerts/thresholds")
+def put_digest_thresholds(body: ThresholdsRequest, user: str = Depends(require_admin)):
+    from web import thresholds as _thr
+    try:
+        saved = _thr.set_rules(body.rules, set(alerts._digest_counters))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _slog.info("digest thresholds saved by %s (%d rule(s))", user, len(saved))
+    return {"saved": len(saved)}
+
+
 @app.get("/api/alerts/digest/status")
 def daily_digest_status(user: str = Depends(require_login)):
     config = load_config()
@@ -7351,6 +7701,7 @@ def ssh_status(user: str = Depends(require_login)):
         from app.core import net_route
         route = net_route.route(s.local_port or 1433)["route"]
     except Exception:  # noqa: BLE001
+        _slog.exception("net_route.route failed")
         route = ""
     return {**ssh_tunnel.status(), "enabled": s.enabled, "route": route}
 
