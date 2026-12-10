@@ -225,7 +225,8 @@
       <div class="navx-search"><span class="navx-search-ico">⌕</span>
         <input id="navx-search" type="text" placeholder="Search menus, tabs…" autocomplete="off" />
         <kbd>Ctrl K</kbd></div>
-      <div class="navx-results" id="navx-results" hidden></div>`;   // RJ 2026-11-18: spaces switcher replaced by grouped sections (option C)
+      <div class="navx-results" id="navx-results" hidden></div>
+      <div class="navx-frequent" id="navx-frequent" hidden></div>`;   // RJ 2026-11-18: spaces switcher replaced by grouped sections (option C); RJ 2026-12-09 learned Frequent list
     nav.prepend(top);
     // the "favorites only" toggle (app.js) becomes a star icon inside the search bar
 
@@ -250,6 +251,11 @@
       const [page, attr, val] = b.dataset.navxGo.split("|");
       input.value = ""; renderResults();
       overviewNavigateTo(page, attr || null, val || null);
+    });
+    // RJ 2026-12-09: the learned "Frequent" list navigates like a menu click
+    $("#navx-frequent").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-navx-go]"); if (!b) return;
+      overviewNavigateTo(b.dataset.navxGo.split("|")[0], null, null);
     });
   }
 
@@ -289,6 +295,24 @@
     box.innerHTML = hits.map((h, i) => `<button type="button" class="${i === 0 ? "is-hl" : ""}" data-navx-go="${esc(h.page)}|${esc(h.attr || "")}|${esc(h.val || "")}">` +
       `<span class="navx-r-ico">${svgOf(h.page) || esc(h.icon)}</span><span class="navx-r-txt">${esc(h.label)}${h.sub ? `<small>${esc(h.sub)} · tab</small>` : ""}</span></button>`).join("")
       || `<div class="navx-r-empty">No menu or tab matches "${esc(q)}"</div>`;
+  }
+
+  // ---------------- learned "Frequent" list (RJ 2026-12-09) ----------------
+  // The user's most-opened menus (from app.js sgFrequentPages / usageState), shown at the very top of the
+  // sidebar. Pure navigation shortcuts - the real menu items (with their pin stars, groups) stay below.
+  function renderFrequent() {
+    const box = document.getElementById("navx-frequent"); if (!box) return;
+    const pages = (typeof sgFrequentPages === "function") ? sgFrequentPages(5) : [];
+    if (!pages.length || favOnly()) { box.hidden = true; box.innerHTML = ""; return; }
+    const active = $(".page.is-active")?.id?.replace("page-", "");
+    box.hidden = false;
+    box.innerHTML = `<div class="navx-freq-hd"><span>Frequent</span></div>` +
+      pages.map((p) => {
+        const b = document.querySelector(`.nav-item[data-page="${p}"]`);
+        const label = b ? labelOf(b) : (MENU_NAMES[p] || p);
+        return `<button type="button" class="navx-freq${p === active ? " is-active" : ""}" data-navx-go="${esc(p)}||" title="${esc(label)}" style="--grp:${groupColor(p)}">` +
+          `<span class="navx-freq-ico">${svgOf(p) || ""}</span><span class="navx-freq-lbl">${esc(label)}</span></button>`;
+      }).join("");
   }
 
   // ---------------- favorites tiles ----------------
@@ -470,7 +494,7 @@
       const fo = $("#fav-only-btn"), sb = $(".navx-search");   // created later by app.js - star icon in the search bar
       if (fo && sb && fo.parentElement !== sb) sb.insertBefore(fo, sb.querySelector("kbd"));
       if (fo) { const on = fo.classList.contains("is-active"); if (fo.textContent !== (on ? "★" : "☆")) fo.textContent = on ? "★" : "☆"; }
-      pinFavorites(); renderBadges(); applyGroups(); decorateTabs(); decorateHeaders();
+      renderFrequent(); pinFavorites(); renderBadges(); applyGroups(); decorateTabs(); decorateHeaders();
       if ($("#navx-search")?.value) renderResults();
     }, 60);
   }

@@ -617,3 +617,24 @@
 /* RJ 2026-11-26: results filter = "paste many" box (sgStd.terms / matches) - grows while typing many values */
 textarea.sg-filter { min-height: 32px; height: 32px; resize: vertical; font-family: inherit; line-height: 1.35; padding-top: 6px; }
 textarea.sg-filter:focus { height: 64px; }
+
+
+/* RJ 2026-12-09: learned "Frequent" list at the top of the sidebar */
+.navx-frequent { margin: 6px 8px 2px; display: flex; flex-direction: column; gap: 2px; }
+.navx-freq-hd { display: flex; align-items: center; gap: 6px; margin: 2px 2px 3px; font-size: 10px; font-weight: 600;
+  letter-spacing: .08em; text-transform: uppercase; color: rgba(255, 255, 255, .5); }
+.navx-freq-hd span { position: relative; }
+.navx-freq-hd::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(129, 140, 248, .4), rgba(129, 140, 248, 0)); }
+.navx-freq { display: flex; align-items: center; gap: 9px; width: 100%; padding: 6px 9px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--nav-fg, #cbd5e1); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+  border-left: 2px solid transparent; }
+.navx-freq:hover { background: rgba(255, 255, 255, .07); }
+.navx-freq.is-active { background: rgba(99, 102, 241, .2); border-left-color: var(--grp, #818cf8); color: #fff; }
+.navx-freq-ico { flex: 0 0 auto; width: 16px; height: 16px; color: var(--grp, #818cf8); }
+.navx-freq-ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.navx-freq-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* collapsed icon-rail: show just the icons */
+.sidebar.is-collapsed .navx-frequent { align-items: center; }
+.sidebar.is-collapsed .navx-freq-hd { display: none; }
+.sidebar.is-collapsed .navx-freq-lbl { display: none; }
+.sidebar.is-collapsed .navx-freq { justify-content: center; padding: 6px; }

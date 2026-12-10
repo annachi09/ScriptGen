@@ -83,6 +83,7 @@ from web.auth import (
     WebUser, WebUserStore, ROLE_ADMIN, ROLE_EDITOR, ROLE_VIEWER, ROLES, ROLE_RANK,
     consume_first_run_notice, get_session_secret,
 )
+from web import auth as _auth   # RJ 2026-12-09 forgotten admin password reset
 from web.session_store import sessions, QueryState, date_anomaly_sessions, DateAnomalyState
 from web import batch_jobs
 from web import wbc_jobs
@@ -360,6 +361,38 @@ def login(body: LoginRequest, request: Request):
     }
 
 
+class AdminResetRequest(BaseModel):
+    code: str
+    username: str = "admin"
+    new_password: str
+
+
+# RJ 2026-12-09: "also if main admin password is forgotten, allow users to reset it". No login needed to ASK
+# (the login screen calls it) - the code only lands in data/ on the PC running ScriptGen (web/auth.py).
+@app.post("/api/admin-reset/start")
+def admin_reset_start(request: Request):
+    info = _auth.start_admin_recovery()
+    host = request.client.host if request.client else ""
+    opened = False
+    if os.name == "nt" and host in ("127.0.0.1", "::1", "localhost"):
+        try:
+            os.startfile(info["file"])   # noqa: S606 - opens the notice in Notepad on this PC
+            opened = True
+        except OSError:
+            opened = False
+    return {"ok": True, "opened": opened, "file": info["file"], "minutes": info["minutes"],
+            "admins": _auth.admin_usernames()}
+
+
+@app.post("/api/admin-reset/complete")
+def admin_reset_complete(body: AdminResetRequest):
+    try:
+        username = _auth.complete_admin_recovery(body.code, body.username, body.new_password)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "username": username}
+
+
 @app.post("/api/logout")
 def logout(request: Request):
     sid = request.session.get("sid")
@@ -477,6 +510,34 @@ def get_critical_cards(user: str = Depends(require_login)):
 def put_critical_cards(body: CriticalCardsRequest, user: str = Depends(require_login)):
     from web import critical_cards
     return critical_cards.put(user, body.added, body.removed)
+
+
+# RJ 2026-12-09: learned frequent menus + own landing page, per user (web/usage_prefs.py)
+class MenuVisitRequest(BaseModel):
+    menu: str
+
+
+class LandingRequest(BaseModel):
+    mode: str = "overview"
+    menu: str = ""
+
+
+@app.get("/api/account/usage")
+def get_usage(user: str = Depends(require_login)):
+    from web import usage_prefs
+    return usage_prefs.get(user)
+
+
+@app.post("/api/account/menu-visit")
+def post_menu_visit(body: MenuVisitRequest, user: str = Depends(require_login)):
+    from web import usage_prefs
+    return usage_prefs.record_visit(user, body.menu)
+
+
+@app.put("/api/account/landing")
+def put_landing(body: LandingRequest, user: str = Depends(require_login)):
+    from web import usage_prefs
+    return usage_prefs.set_landing(user, body.mode, body.menu)
 
 
 # ---------------------------------------------------------------------

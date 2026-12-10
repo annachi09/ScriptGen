@@ -13,6 +13,8 @@
    - x on hover / middle-click / right-click menu (Close, Close others, Close all) closes a task; drag to reorder;
      Alt+1..9 jumps to the n-th task. A pulsing dot = a scan is running on that page; the sidebar's count badge
      is mirrored. Clock on the right. The list is remembered (localStorage) across reloads.
+   RJ 2026-12-09 "make it more beautiful, use the icons of the menu": the sidebar's own line icons on a tile in the
+   menu's group colour (solid + glow when active), its current tab under the name, a spinning ring while it scans.
    Pure front-end: no server change. Styles: sg-taskbar.css.
    ===================================================================== */
 (function () {
@@ -69,6 +71,7 @@
     const sb = document.getElementById("sidebar");
     const left = sb ? Math.max(0, Math.round(sb.getBoundingClientRect().right)) : 0;
     bar.style.left = `${left}px`;
+    if (typeof fit === "function") requestAnimationFrame(fit);
   }
   try { new ResizeObserver(placeBar).observe(document.getElementById("sidebar")); } catch (_) { /* old browser */ }
   window.addEventListener("resize", placeBar);
@@ -90,19 +93,27 @@
       return `<button type="button" class="sgtb-item${p === S.active ? " is-active" : ""}${busy(p) ? " is-busy" : ""}" data-sgtb="${esc(p)}"
           draggable="true" style="--sgtb-c:${esc(colorOf(p))}" aria-pressed="${p === S.active}"
           title="${esc(labelOf(p))}${sub ? ` - ${esc(sub)}` : ""}${i < 9 ? ` (Alt+${i + 1})` : ""}">
-        <span class="sgtb-ico">${iconOf(p)}${b ? `<span class="sgtb-badge">${esc(b)}</span>` : ""}</span>
-        <span class="sgtb-label">${esc(labelOf(p))}</span>
-        <span class="sgtb-busy" aria-hidden="true"></span>
+        <span class="sgtb-ico"><span class="sgtb-ring" aria-hidden="true"></span>${iconOf(p)}${b ? `<span class="sgtb-badge">${esc(b)}</span>` : ""}</span>
+        <span class="sgtb-text"><span class="sgtb-label">${esc(labelOf(p))}</span><span class="sgtb-sub">${esc(sub)}</span></span>
         <span class="sgtb-x" data-sgtb-close="${esc(p)}" title="Close">✕</span>
       </button>`;
     }).join("");
+    fit();
   }
+  // icons only when the named buttons (~150 px each) do not fit
+  function fit() {
+    const n = items.querySelectorAll(".sgtb-item").length;
+    bar.classList.toggle("is-compact", n * 152 > items.clientWidth);
+  }
+  window.addEventListener("resize", fit);
   // light refresh (busy dot / badge / active / sub-tab title) without rebuilding while hovering
   function tick() {
     items.querySelectorAll(".sgtb-item").forEach((btn) => {
       const p = btn.dataset.sgtb;
       btn.classList.toggle("is-busy", busy(p));
       btn.classList.toggle("is-active", p === S.active);
+      const sb = btn.querySelector(".sgtb-sub"), sub = subOf(p);   // the page's current tab, under its name
+      if (sb && sb.textContent !== sub) sb.textContent = sub;
       const b = badge(p), el = btn.querySelector(".sgtb-badge");
       if (b && !el) btn.querySelector(".sgtb-ico").insertAdjacentHTML("beforeend", `<span class="sgtb-badge">${esc(b)}</span>`);
       else if (el && el.textContent !== b) { if (b) el.textContent = b; else el.remove(); }

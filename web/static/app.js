@@ -450,6 +450,7 @@ function applyRolePermissionsToUI() {
   });
   applyMenuVisibilityToUI();
   favLoad();   // RJ 2026-11-18: this user's favorite menus
+  usageLoad(); // RJ 2026-12-09: frequent menus + landing page
 }
 
 // ---- Favorite menus (RJ 2026-11-18): "i also want an option to add favorite menus and saved by user
@@ -518,6 +519,76 @@ function favApply() {
   window.navxRefresh?.();   // favorites tiles (navx.js)
 }
 
+// ---- Learned frequent menus + own landing page (RJ 2026-12-09) ----
+// "learn which is the most common menu used for the user ... first thing on the app menu" + "allow user
+// to have landing page of its own". Per user on the server (GET /api/account/usage, POST .../menu-visit,
+// PUT .../landing; web/usage_prefs.py, encrypted). navx.js draws the Frequent list from sgFrequentPages().
+const usageState = { counts: {}, landing: { mode: "overview", menu: "" }, last: "", loadedFor: null, landingApplied: false, applyingLanding: false };
+async function usageLoad() {
+  if (usageState.loadedFor === state.username) { applyLandingPage(); return; }
+  usageState.loadedFor = state.username;
+  usageState.landingApplied = false;
+  try {
+    const d = await api("/api/account/usage", { quiet: true });
+    usageState.counts = d.counts || {};
+    usageState.landing = d.landing || { mode: "overview", menu: "" };
+    usageState.last = d.last || "";
+  } catch (_) { /* keep defaults */ }
+  startupSync();            // reflect in the Settings > Startup panel if it's on screen
+  window.navxRefresh?.();   // the Frequent list in the sidebar
+  applyLandingPage();
+}
+// Top accessible menus by use, most-used first, Overview excluded (it's always pinned at the very top).
+function sgFrequentPages(limit = 5) {
+  const counts = usageState.counts || {};
+  return Object.keys(counts)
+    .filter((p) => p !== "overview" && Number(counts[p]) > 0)
+    .filter((p) => { const b = document.querySelector(`.nav-item[data-page="${p}"]`); return b && !b.hidden; })
+    .sort((a, b) => (Number(counts[b]) - Number(counts[a])) || a.localeCompare(b))
+    .slice(0, limit);
+}
+function usageRecordVisit(page) {
+  if (usageState.applyingLanding) return;            // the login auto-jump shouldn't count as a click
+  if (!page || page === "overview") return;          // Overview is always first; don't rank it
+  if (!usageState.loadedFor) return;                 // not signed in yet
+  usageState.counts[page] = (Number(usageState.counts[page]) || 0) + 1;
+  usageState.last = page;
+  window.navxRefresh?.();
+  api("/api/account/menu-visit", { method: "POST", body: { menu: page }, quiet: true }).catch(() => {});
+}
+function applyLandingPage() {
+  if (usageState.landingApplied) return;
+  usageState.landingApplied = true;
+  const L = usageState.landing || { mode: "overview" };
+  let target = null;
+  if (L.mode === "menu" && L.menu) target = L.menu;
+  else if (L.mode === "last" && usageState.last) target = usageState.last;
+  else if (L.mode === "frequent") target = sgFrequentPages(1)[0];
+  if (!target || target === "overview") return;      // already on Overview
+  const b = document.querySelector(`.nav-item[data-page="${target}"]`);
+  if (!b || b.hidden) return;
+  usageState.applyingLanding = true;
+  try { b.click(); } finally { usageState.applyingLanding = false; }
+}
+// Settings > Startup panel
+function startupPopulateMenus() {
+  const sel = document.getElementById("landing-menu"); if (!sel) return;
+  const items = $$(".nav-item[data-page]").filter((b) => !b.hidden && b.dataset.page !== "overview");
+  const cur = sel.value;
+  sel.innerHTML = items.map((b) => `<option value="${b.dataset.page}">${escapeHtml((b.querySelector(".nav-label")?.textContent || b.dataset.page).trim())}</option>`).join("");
+  if (cur) sel.value = cur;
+}
+function startupSync() {
+  const mode = document.getElementById("landing-mode"); if (!mode) return;
+  startupPopulateMenus();
+  const L = usageState.landing || { mode: "overview", menu: "" };
+  mode.value = ["overview", "frequent", "last", "menu"].includes(L.mode) ? L.mode : "overview";
+  const wrap = document.getElementById("landing-menu-wrap");
+  if (wrap) wrap.hidden = mode.value !== "menu";
+  if (L.mode === "menu" && L.menu) { const sel = document.getElementById("landing-menu"); if (sel) sel.value = L.menu; }
+}
+
+
 // Hides sidebar nav items this role's menu-access config doesn't include
 // (see web/menu_access.py - a visibility convenience, NOT a security
 // boundary; every route behind a hidden page still enforces its own
@@ -571,6 +642,50 @@ $("#login-form").addEventListener("submit", async (e) => {
     $("#login-error").textContent = err.message;
     $("#login-error").hidden = false;
   }
+});
+
+// RJ 2026-12-09: "also if main admin password is forgotten, allow users to reset it" - the code only
+// lands in data\ on the PC running ScriptGen (web/auth.py start_admin_recovery / complete_admin_recovery).
+function adminResetShow(on) {
+  $("#login-form").hidden = on;
+  $("#admin-reset-form").hidden = !on;
+  $("#admin-reset-error").hidden = true;
+  if (on) { $("#admin-reset-step1").hidden = false; $("#admin-reset-step2").hidden = true; }
+}
+function adminResetError(msg) {
+  $("#admin-reset-error").textContent = msg;
+  $("#admin-reset-error").hidden = !msg;
+}
+$("#login-forgot-link").addEventListener("click", () => adminResetShow(true));
+$("#admin-reset-back").addEventListener("click", () => adminResetShow(false));
+$("#admin-reset-send").addEventListener("click", async () => {
+  adminResetError("");
+  try {
+    const r = await api("/api/admin-reset/start", { method: "POST", body: {} });
+    $("#admin-reset-info").textContent = (r.opened
+      ? "The reset code was opened in Notepad on this PC. "
+      : `The reset code is in ${r.file} on the PC running ScriptGen. `) + `It is valid for ${r.minutes} minutes and can be used once.`;
+    if (r.admins && r.admins.length) $("#admin-reset-user").value = r.admins[0];
+    $("#admin-reset-step1").hidden = true;
+    $("#admin-reset-step2").hidden = false;
+    $("#admin-reset-code").focus();
+  } catch (err) { adminResetError(err.message); }
+});
+$("#admin-reset-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  adminResetError("");
+  const pw = $("#admin-reset-new").value;
+  if (pw !== $("#admin-reset-confirm").value) { adminResetError("New passwords don't match."); return; }
+  try {
+    const r = await api("/api/admin-reset/complete", { method: "POST", body: {
+      code: $("#admin-reset-code").value, username: $("#admin-reset-user").value.trim(), new_password: pw } });
+    $("#admin-reset-form").reset();
+    adminResetShow(false);
+    $("#login-username").value = r.username;
+    $("#login-password").value = "";
+    $("#login-password").focus();
+    showToast(`Password reset for ${r.username} - sign in with the new password.`);
+  } catch (err) { adminResetError(err.message); }
 });
 
 $("#force-password-form").addEventListener("submit", async (e) => {
@@ -1173,6 +1288,29 @@ $$(".nav-item[data-page]").forEach((btn) => {
     if (page === "sanitarystatus") sanLegacyOnPageShown();   // RJ 2026-12-06 (moved Wrong Bill cases 1 / 3)
   });
 });
+
+// RJ 2026-12-09: record every menu open (any .nav-item click, including the Overview-card / search jumps
+// that call .click()) so the sidebar can learn this user's most-used menus.
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".nav-item[data-page]");
+  if (btn) usageRecordVisit(btn.dataset.page);
+});
+// Settings > Startup: landing-page selector
+document.getElementById("landing-mode")?.addEventListener("change", (e) => {
+  const wrap = document.getElementById("landing-menu-wrap");
+  if (wrap) wrap.hidden = e.target.value !== "menu";
+});
+document.getElementById("landing-save-btn")?.addEventListener("click", async () => {
+  const mode = document.getElementById("landing-mode")?.value || "overview";
+  const menu = document.getElementById("landing-menu")?.value || "";
+  const out = document.getElementById("landing-result");
+  try {
+    const d = await api("/api/account/landing", { method: "PUT", body: { mode, menu } });
+    usageState.landing = d;
+    if (out) out.textContent = "Saved. It takes effect next time you sign in.";
+  } catch (err) { if (out) out.textContent = err.message; }
+});
+document.addEventListener("click", (e) => { if (e.target.closest('.set-nav-btn[data-set="startup"]')) startupSync(); });
 
 // ---------------- Date Anomaly: in-page sub-nav (Single/Batch/Detect All/History) ----------------
 // A lighter-weight tab switch scoped inside #page-dateanomaly, same

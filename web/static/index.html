@@ -32,6 +32,36 @@
       <input id="login-password" class="text-input" type="password" autocomplete="current-password" required />
       <button type="submit" class="btn btn-primary btn-block">Sign in</button>
       <div id="login-error" class="login-error" hidden></div>
+      <button type="button" id="login-forgot-link" class="login-link">Forgot admin password?</button>
+    </form>
+    <!-- RJ 2026-12-09: forgotten admin password - one-time code written to data/ on this PC (web/auth.py) -->
+    <form id="admin-reset-form" class="login-card" hidden>
+      <div class="login-brand">
+        <span class="brand-icon">🗝️</span>
+        <div>
+          <div class="brand-title">Reset admin password</div>
+          <div class="brand-subtitle">Needs a one-time code from the PC running ScriptGen</div>
+        </div>
+      </div>
+      <div id="admin-reset-step1">
+        <p class="login-help">A reset code will be written to <code>data\web_admin_password_reset.txt</code> in the ScriptGen folder
+          (and opened in Notepad on that PC). Only someone who can open that folder can finish the reset.</p>
+        <button type="button" id="admin-reset-send" class="btn btn-primary btn-block">Create reset code</button>
+      </div>
+      <div id="admin-reset-step2" hidden>
+        <p id="admin-reset-info" class="login-help"></p>
+        <label class="field-label" for="admin-reset-code">Reset code</label>
+        <input id="admin-reset-code" class="text-input" autocomplete="one-time-code" placeholder="XXXX-XXXX" required />
+        <label class="field-label" for="admin-reset-user">Admin username</label>
+        <input id="admin-reset-user" class="text-input" autocomplete="username" value="admin" required />
+        <label class="field-label" for="admin-reset-new">New password (min 8 characters)</label>
+        <input id="admin-reset-new" class="text-input" type="password" autocomplete="new-password" minlength="8" required />
+        <label class="field-label" for="admin-reset-confirm">Confirm new password</label>
+        <input id="admin-reset-confirm" class="text-input" type="password" autocomplete="new-password" minlength="8" required />
+        <button type="submit" class="btn btn-primary btn-block">Reset password</button>
+      </div>
+      <div id="admin-reset-error" class="login-error" hidden></div>
+      <button type="button" id="admin-reset-back" class="login-link">← Back to sign in</button>
     </form>
     <div class="server-info-line" id="login-server-info"></div>
   </div>
@@ -4826,6 +4856,7 @@
           <div class="set-nav-group">Personal</div>
           <button type="button" class="set-nav-btn is-active" data-set="account"><span class="set-ico">👤</span><span><b>My account</b><small>Password, role</small></span></button>
           <button type="button" class="set-nav-btn" data-set="updates"><span class="set-ico">⬆️</span><span><b>Updates</b><small>Version, update, roll back</small></span></button>
+          <button type="button" class="set-nav-btn" data-set="startup"><span class="set-ico">🚀</span><span><b>Startup</b><small>Landing page, frequent menus</small></span></button>
           <div class="set-nav-group" data-admin>Connectivity</div>
           <button type="button" class="set-nav-btn" data-set="connections" data-admin><span class="set-ico">🗄️</span><span><b>Database</b><small>SQL Server connections</small></span></button>
           <button type="button" class="set-nav-btn" data-set="ssh" data-admin><span class="set-ico">🔐</span><span><b>SSH tunnel</b><small>Built-in, no MobaXterm</small></span></button>
@@ -4849,6 +4880,31 @@
           <div class="generate-row">
             <button type="submit" form="change-password-form" class="btn btn-primary">Change Password</button>
             <span class="hint-text" id="cp-result"></span>
+          </div>
+        </div>
+
+        <!-- RJ 2026-12-09 Settings > Startup: own landing page; the sidebar also learns the user's frequent menus (app.js) -->
+        <div class="card set-panel" data-set="startup">
+          <div class="card-header"><h2>🚀 Startup</h2></div>
+          <p class="hint-text">Choose what opens right after you sign in. ScriptGen also learns which menus you open most and shows them in a <b>Frequent</b> list at the top of the sidebar - nothing to set up.</p>
+          <div class="form-grid">
+            <div>
+              <label class="field-label" for="landing-mode">When I sign in, open</label>
+              <select id="landing-mode" class="text-input">
+                <option value="overview">Overview (default)</option>
+                <option value="frequent">My most-used menu</option>
+                <option value="last">Where I left off last time</option>
+                <option value="menu">A specific menu…</option>
+              </select>
+            </div>
+            <div id="landing-menu-wrap" hidden>
+              <label class="field-label" for="landing-menu">Menu</label>
+              <select id="landing-menu" class="text-input"></select>
+            </div>
+          </div>
+          <div class="generate-row">
+            <button type="button" class="btn btn-primary" id="landing-save-btn">Save</button>
+            <span class="hint-text" id="landing-result"></span>
           </div>
         </div>
 

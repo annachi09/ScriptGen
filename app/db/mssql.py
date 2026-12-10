@@ -94,6 +94,14 @@ def _connect(conn_cfg: ConnectionConfig):
 
 
 def _open(conn_cfg: ConnectionConfig):
+    # RJ 2026-12-09: a fresh copy from GitHub has no DB password (secrets never ship in a release) - say so
+    # instead of a bare "Login failed".
+    if not conn_cfg.get_password():
+        raise ConnectionError_(
+            f"No database password is saved in this copy for '{conn_cfg.username}'. "
+            "Open Settings > Connections, enter the password, Save and Test connection "
+            "(passwords are never included in a ScriptGen release)."
+        )
     # RJ 2026-12-09: localhost connection + no tunnel but the SQL Server answers directly (office network) -> go
     # direct (app/core/net_route.py); tunnel up -> unchanged.
     server, port = conn_cfg.server, conn_cfg.port

@@ -14,7 +14,6 @@
     "bulkchecker",
     "anomalystats",
     "rebillingmonitor",
-    "pendingsr",
     "readingdiscrepancies",
     "fixbillingcampaign",
     "billingstats",
@@ -41,11 +40,10 @@
     "bulkchecker": "Bulk Checker",
     "anomalystats": "Anomaly Statistics",
     "rebillingmonitor": "Rebilling Monitor",
-    "pendingsr": "Pending Service Requests",
     "readingdiscrepancies": "Reading Discrepancies",
     "fixbillingcampaign": "Fix Billing Campaign 2026",
     "billingstats": "Billing Statistics",
-    "srquickfix": "SR Quick Fix",
+    "srquickfix": "Service Requests",
     "mptools": "MP Tools",
     "reprocessefts": "Reprocess EFTS",
     "sanitarystatus": "Sanitary",
@@ -55,5 +53,5 @@
     "settings": "Settings"
   },
   "set_by": "admin",
-  "set_at": "2026-12-09 18:27"
+  "set_at": "2026-12-10 10:31"
 }

@@ -1,89 +1,145 @@
 /* =====================================================================
    ScriptGen - Taskbar of opened menus + hover preview (RJ 2026-12-09). Logic: sg-taskbar.js.
-   Windows 11 feel: frosted bar, rounded buttons, long accent underline on the active one, short one on the
-   others, live preview above the button. Uses the app tokens so light / dark both work.
+   RJ: "make it more beautiful, use the icons of the menu" - Windows 11 feel: frosted bar, centred buttons, the
+   sidebar's own line icons on a tile in the menu's group colour (solid + glow when active), the page's current tab
+   under its name, a spinning ring around the tile while a scan runs, long accent underline on the active one.
+   Uses the app tokens so light / dark both work.
    ===================================================================== */
-body.has-sg-taskbar #app-shell main.content { padding-bottom: 66px; }
-body.has-sg-taskbar .sg-loading-chip { bottom: 62px; }
+body.has-sg-taskbar #app-shell main.content { padding-bottom: 74px; }
+body.has-sg-taskbar .sg-loading-chip { bottom: 68px; }
 
 .sgtb {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; height: 48px;
-  display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px;
-  background: color-mix(in srgb, var(--card-bg, #fff) 80%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
-  border-top: 1px solid var(--card-border, #e2e8f0);
-  box-shadow: 0 -6px 24px rgba(15, 23, 42, .08);
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; height: 56px;
+  display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, #fff 9%, transparent), transparent 55%),
+    color-mix(in srgb, var(--card-bg, #fff) 78%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6);
+  border-top: 1px solid color-mix(in srgb, var(--card-border, #e2e8f0) 85%, transparent);
+  box-shadow: 0 -10px 30px rgba(15, 23, 42, .10), inset 0 1px 0 color-mix(in srgb, #fff 35%, transparent);
   transition: left .2s ease;
 }
-.sgtb-items { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.sgtb-items {
+  flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 6px;
+  overflow-x: auto; scrollbar-width: none; padding: 0 4px;
+}
 .sgtb-items::-webkit-scrollbar { display: none; }
+/* centred like Windows 11, but still scrollable when there are many (justify-content:center would cut the first ones off) */
+.sgtb-items > .sgtb-item:first-child { margin-left: auto; }
+.sgtb-items > .sgtb-item:last-child { margin-right: auto; }
+/* not enough room: icons only (name + tab stay in the tooltip and the hover preview) */
+.sgtb.is-compact .sgtb-item { flex: 0 0 auto; min-width: 0; width: 48px; padding: 0; justify-content: center; }
+.sgtb.is-compact .sgtb-text, .sgtb.is-compact .sgtb-x { display: none; }
 
+/* ---- a task ---- */
 .sgtb-item {
-  position: relative; flex: 0 1 190px; min-width: 112px; height: 38px; padding: 0 28px 0 10px;
-  display: inline-flex; align-items: center; gap: 8px; border: 1px solid transparent; border-radius: 8px;
-  background: transparent; color: var(--text-primary, #0f172a); font: inherit; font-size: 12.5px; font-weight: 600;
-  cursor: pointer; user-select: none; transition: background .15s, border-color .15s, transform .12s;
+  position: relative; flex: 0 1 200px; min-width: 128px; height: 46px; padding: 0 30px 0 7px;
+  display: inline-flex; align-items: center; gap: 9px; border: 1px solid transparent; border-radius: 12px;
+  background: transparent; color: var(--text-primary, #0f172a); font: inherit; text-align: left;
+  cursor: pointer; user-select: none;
+  transition: background .18s ease, border-color .18s ease, transform .18s ease, box-shadow .18s ease;
 }
-.sgtb-item:hover, .sgtb-item.is-hover { background: color-mix(in srgb, var(--sgtb-c) 10%, transparent); }
-.sgtb-item:active { transform: scale(.97); }
+.sgtb-item:hover, .sgtb-item.is-hover {
+  background: color-mix(in srgb, var(--sgtb-c) 9%, color-mix(in srgb, var(--card-bg, #fff) 60%, transparent));
+  border-color: color-mix(in srgb, var(--sgtb-c) 18%, transparent);
+  transform: translateY(-1px);
+}
+.sgtb-item:active { transform: translateY(0) scale(.97); }
 .sgtb-item.is-active {
-  background: color-mix(in srgb, var(--sgtb-c) 15%, var(--card-bg, #fff));
-  border-color: color-mix(in srgb, var(--sgtb-c) 30%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sgtb-c) 16%, var(--card-bg, #fff)), color-mix(in srgb, var(--sgtb-c) 7%, var(--card-bg, #fff)));
+  border-color: color-mix(in srgb, var(--sgtb-c) 34%, transparent);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--sgtb-c) 18%, transparent);
 }
-/* the Windows underline: short when open, long and coloured when active */
+/* Windows underline: short + grey when open, long + coloured when active */
 .sgtb-item::after {
-  content: ""; position: absolute; left: 50%; bottom: 3px; width: 6px; height: 3px; border-radius: 3px;
-  transform: translateX(-50%); background: color-mix(in srgb, var(--text-secondary, #64748b) 70%, transparent);
-  transition: width .2s ease, background .2s ease;
+  content: ""; position: absolute; left: 50%; bottom: 2px; width: 6px; height: 3px; border-radius: 3px;
+  transform: translateX(-50%); background: color-mix(in srgb, var(--text-secondary, #64748b) 55%, transparent);
+  transition: width .25s cubic-bezier(.2, .8, .2, 1), background .25s ease;
 }
-.sgtb-item.is-active::after { width: 22px; background: var(--sgtb-c); }
+.sgtb-item.is-active::after { width: 26px; background: var(--sgtb-c); }
 .sgtb-item.is-drag { opacity: .45; }
 
-.sgtb-ico { position: relative; flex: 0 0 auto; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1; color: var(--sgtb-c); }
-.sgtb-ico svg { width: 18px; height: 18px; }
+/* ---- the menu's icon on a tile ---- */
+.sgtb-ico {
+  position: relative; flex: 0 0 auto; width: 32px; height: 32px; border-radius: 9px;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 17px; line-height: 1;
+  color: var(--sgtb-c);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--sgtb-c) 24%, transparent), color-mix(in srgb, var(--sgtb-c) 9%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sgtb-c) 30%, transparent);
+  transition: transform .18s ease, background .18s ease, color .18s ease, box-shadow .18s ease;
+}
+.sgtb-item:hover .sgtb-ico { transform: scale(1.06); }
+.sgtb-item.is-active .sgtb-ico {
+  color: #fff;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--sgtb-c) 92%, #fff), color-mix(in srgb, var(--sgtb-c) 78%, #000));
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--sgtb-c) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+/* the sidebar's line icons (navx.js ICONS) - same stroke look as in the menu */
+.sgtb-ico svg, .sgtb-pv-ico svg {
+  width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+}
 .sgtb-badge {
-  position: absolute; top: -7px; right: -10px; min-width: 16px; height: 15px; padding: 0 4px; border-radius: 999px;
-  background: var(--sgtb-c); color: #fff; font-size: 9.5px; font-weight: 800; line-height: 15px; text-align: center;
-  box-shadow: 0 0 0 2px var(--card-bg, #fff);
+  position: absolute; top: -6px; right: -8px; min-width: 17px; height: 16px; padding: 0 4px; border-radius: 999px;
+  background: linear-gradient(180deg, #f43f5e, #e11d48); color: #fff; font-size: 9.5px; font-weight: 800; line-height: 16px; text-align: center;
+  box-shadow: 0 0 0 2px var(--card-bg, #fff), 0 2px 6px rgba(225, 29, 72, .35);
 }
-.sgtb-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sgtb-busy { display: none; flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--sgtb-c); animation: sgtb-pulse 1s ease-in-out infinite; }
-.sgtb-item.is-busy .sgtb-busy { display: inline-block; }
-@keyframes sgtb-pulse { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.15); } }
+/* scanning: a ring spinning around the tile */
+.sgtb-ring { display: none; position: absolute; inset: -4px; border-radius: 12px; pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0 62%, var(--sgtb-c) 88%, transparent 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  animation: sgtb-spin 1.1s linear infinite; }
+.sgtb-item.is-busy .sgtb-ring { display: block; }
+@keyframes sgtb-spin { to { transform: rotate(360deg); } }
+
+.sgtb-text { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
+.sgtb-label { font-size: 12.5px; font-weight: 650; letter-spacing: -.005em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sgtb-sub { font-size: 10.5px; color: var(--text-secondary, #64748b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sgtb-sub:empty { display: none; }
+.sgtb-item.is-active .sgtb-label { color: color-mix(in srgb, var(--sgtb-c) 55%, var(--text-primary, #0f172a)); }
+
 .sgtb-x {
-  position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 19px; height: 19px; border-radius: 5px;
-  display: none; align-items: center; justify-content: center; font-size: 10px; color: var(--text-secondary, #64748b);
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: var(--text-secondary, #64748b);
+  opacity: 0; transition: opacity .15s ease, background .15s ease, color .15s ease;
 }
-.sgtb-item:hover .sgtb-x { display: inline-flex; }
+.sgtb-item:hover .sgtb-x { opacity: 1; }
 .sgtb-x:hover { background: #ef4444; color: #fff; }
 
+/* ---- clock ---- */
 .sgtb-clock {
-  flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; padding: 0 6px 0 12px;
-  border-left: 1px solid var(--card-border, #e2e8f0); color: var(--text-primary, #0f172a); font-size: 11px; line-height: 1.25; cursor: default;
+  flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; padding: 4px 8px 4px 14px;
+  border-left: 1px solid var(--card-border, #e2e8f0); color: var(--text-primary, #0f172a); font-size: 11px; line-height: 1.3; cursor: default;
+  font-variant-numeric: tabular-nums;
 }
-.sgtb-clock b { font-size: 12px; font-weight: 700; }
+.sgtb-clock b { font-size: 12.5px; font-weight: 700; }
 .sgtb-clock span { color: var(--text-secondary, #64748b); }
 
 /* ---- hover preview ---- */
 .sgtb-pv {
-  position: fixed; z-index: 950; width: 340px; padding: 10px; border-radius: 12px;
-  background: color-mix(in srgb, var(--card-bg, #fff) 92%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4);
-  border: 1px solid var(--card-border, #e2e8f0); box-shadow: 0 18px 48px rgba(15, 23, 42, .22), 0 2px 8px rgba(15, 23, 42, .08);
-  opacity: 0; transform: translateY(8px) scale(.98); transform-origin: bottom center;
-  transition: opacity .16s ease, transform .16s ease; cursor: pointer;
+  position: fixed; z-index: 950; width: 340px; padding: 10px; border-radius: 14px;
+  background: color-mix(in srgb, var(--card-bg, #fff) 90%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.5); backdrop-filter: blur(22px) saturate(1.5);
+  border: 1px solid var(--card-border, #e2e8f0);
+  box-shadow: 0 22px 54px rgba(15, 23, 42, .24), 0 2px 8px rgba(15, 23, 42, .08), inset 0 1px 0 color-mix(in srgb, #fff 40%, transparent);
+  opacity: 0; transform: translateY(10px) scale(.97); transform-origin: bottom center;
+  transition: opacity .17s ease, transform .2s cubic-bezier(.2, .8, .2, 1); cursor: pointer;
 }
 .sgtb-pv[hidden] { display: none; }
 .sgtb-pv.is-on { opacity: 1; transform: none; }
-.sgtb-pv-head { display: flex; align-items: center; gap: 8px; margin: 0 2px 8px; min-width: 0; }
-.sgtb-pv-ico { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--sgtb-c); font-size: 15px; flex: 0 0 auto; }
-.sgtb-pv-ico svg { width: 16px; height: 16px; }
+.sgtb-pv-head { display: flex; align-items: center; gap: 9px; margin: 0 2px 9px; min-width: 0; }
+.sgtb-pv-ico {
+  width: 24px; height: 24px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  color: #fff; font-size: 14px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--sgtb-c) 92%, #fff), color-mix(in srgb, var(--sgtb-c) 78%, #000));
+}
+.sgtb-pv-ico svg { width: 14px; height: 14px; }
 .sgtb-pv-title { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 700; color: var(--text-primary, #0f172a); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sgtb-pv-title small { margin-left: 6px; font-weight: 600; color: var(--text-secondary, #64748b); }
-.sgtb-pv-close { width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary, #64748b); font-size: 11px; cursor: pointer; }
+.sgtb-pv-close { width: 24px; height: 24px; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary, #64748b); font-size: 11px; cursor: pointer; }
 .sgtb-pv-close:hover { background: #ef4444; color: #fff; }
 .sgtb-pv-body {
-  position: relative; width: 320px; height: 190px; overflow: hidden; border-radius: 8px;
+  position: relative; width: 320px; height: 190px; overflow: hidden; border-radius: 9px;
   border: 1px solid var(--card-border, #e2e8f0); background: var(--content-bg, #f8fafc);
 }
 .sgtb-pv.is-active .sgtb-pv-body { box-shadow: 0 0 0 2px var(--sgtb-c); }
@@ -92,10 +148,13 @@ body.has-sg-taskbar .sg-loading-chip { bottom: 62px; }
 .sgtb-pv-stage .page.sgtb-copy { display: block !important; animation: none !important; }
 .sgtb-pv-stage .sgtb-copy * { animation: none !important; transition: none !important; }
 
+/* ---- right-click menu ---- */
 .sgtb-menu {
-  position: fixed; z-index: 960; min-width: 150px; padding: 5px; border-radius: 10px;
-  background: var(--card-bg, #fff); border: 1px solid var(--card-border, #e2e8f0); box-shadow: 0 12px 32px rgba(15, 23, 42, .18);
+  position: fixed; z-index: 960; min-width: 160px; padding: 5px; border-radius: 12px;
+  background: color-mix(in srgb, var(--card-bg, #fff) 94%, transparent);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  border: 1px solid var(--card-border, #e2e8f0); box-shadow: 0 14px 36px rgba(15, 23, 42, .2);
 }
 .sgtb-menu[hidden] { display: none; }
-.sgtb-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; text-align: left; font: inherit; font-size: 12.5px; color: var(--text-primary, #0f172a); cursor: pointer; }
-.sgtb-menu button:hover { background: color-mix(in srgb, var(--accent, #6366f1) 10%, transparent); }
+.sgtb-menu button { display: block; width: 100%; padding: 8px 11px; border: 0; border-radius: 8px; background: transparent; text-align: left; font: inherit; font-size: 12.5px; color: var(--text-primary, #0f172a); cursor: pointer; }
+.sgtb-menu button:hover { background: color-mix(in srgb, var(--accent, #6366f1) 11%, transparent); }

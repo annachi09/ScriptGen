@@ -389,3 +389,106 @@ def get_session_secret() -> bytes:
     else:
         path.write_bytes(key)
     return key
+
+
+# ----------------------------------------------------------------------
+# Forgotten admin password - recovery code (RJ 2026-12-09)
+# ----------------------------------------------------------------------
+# "also if main admin password is forgotten, allow users to reset it".
+# Anyone on the login screen can ASK for a reset, but finishing it needs a
+# one-time code that is only written to a file in this install's data/
+# folder (and opened in Notepad when the request comes from the PC itself).
+# So only someone who can open files on the PC running ScriptGen can reset
+# an admin password - the same trust the first-run admin password uses.
+# The code: 8 characters, valid 15 minutes, 5 wrong tries voids it, used once.
+# ----------------------------------------------------------------------
+RECOVERY_MINUTES = 15
+RECOVERY_MAX_TRIES = 5
+_RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O/1/I
+
+
+def recovery_notice_path():
+    return get_data_dir() / "web_admin_password_reset.txt"
+
+
+def _recovery_state_path():
+    return get_data_dir() / "web_admin_password_reset.json"
+
+
+def _clear_recovery() -> None:
+    recovery_notice_path().unlink(missing_ok=True)
+    _recovery_state_path().unlink(missing_ok=True)
+
+
+def admin_usernames() -> list[str]:
+    store = WebUserStore.load()
+    return [u.username for u in store.list_users() if u.role == ROLE_ADMIN]
+
+
+def start_admin_recovery() -> dict:
+    """Writes a fresh recovery code to data/web_admin_password_reset.txt
+    (replacing any earlier one). Returns where it is and when it expires -
+    never the code itself."""
+    from datetime import timedelta
+    code = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(8))
+    shown = f"{code[:4]}-{code[4:]}"
+    expires = datetime.now(timezone.utc) + timedelta(minutes=RECOVERY_MINUTES)
+    state = {
+        "code_hash": bcrypt.hashpw(code.encode("ascii"), bcrypt.gensalt()).decode("ascii"),
+        "expires_utc": expires.isoformat(),
+        "tries": 0,
+    }
+    _recovery_state_path().write_text(json.dumps(state), encoding="utf-8")
+    admins = ", ".join(admin_usernames()) or DEFAULT_ADMIN_USERNAME
+    local_expiry = expires.astimezone().strftime("%Y-%m-%d %H:%M")
+    recovery_notice_path().write_text(
+        "ScriptGen - admin password reset\n"
+        "================================\n"
+        f"Reset code: {shown}\n"
+        f"Valid until: {local_expiry} (one use, {RECOVERY_MAX_TRIES} tries)\n"
+        f"Admin account(s): {admins}\n\n"
+        "Type this code on the login screen (Forgot admin password?) together\n"
+        "with the new password. If you did not ask for this, just delete this\n"
+        "file - nothing changes until the code is used.\n",
+        encoding="utf-8",
+    )
+    print(f"\n[ScriptGen web] Admin password reset requested - code written to {recovery_notice_path()}\n", flush=True)
+    return {"file": str(recovery_notice_path()), "expires_utc": expires.isoformat(), "minutes": RECOVERY_MINUTES}
+
+
+def complete_admin_recovery(code: str, username: str, new_password: str) -> str:
+    """Checks the code and sets the admin's new password. Also re-activates
+    the account. Returns the account's username. Raises ValueError."""
+    path = _recovery_state_path()
+    if not path.exists():
+        raise ValueError("No reset was requested, or the code was already used. Ask for a new code.")
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        _clear_recovery()
+        raise ValueError("The reset request is unreadable. Ask for a new code.")
+    if datetime.now(timezone.utc) > datetime.fromisoformat(state["expires_utc"]):
+        _clear_recovery()
+        raise ValueError("The reset code has expired. Ask for a new code.")
+    clean = "".join(ch for ch in (code or "").upper() if ch.isalnum())
+    if not bcrypt.checkpw(clean.encode("ascii", "ignore"), state["code_hash"].encode("ascii")):
+        state["tries"] = int(state.get("tries", 0)) + 1
+        if state["tries"] >= RECOVERY_MAX_TRIES:
+            _clear_recovery()
+            raise ValueError("Wrong code too many times - this code is now void. Ask for a new code.")
+        path.write_text(json.dumps(state), encoding="utf-8")
+        left = RECOVERY_MAX_TRIES - state["tries"]
+        raise ValueError(f"Wrong reset code ({left} {'try' if left == 1 else 'tries'} left).")
+    if len(new_password or "") < 8:
+        raise ValueError("New password must be at least 8 characters.")   # code stays valid
+    store = WebUserStore.load()
+    user = store.get(username or DEFAULT_ADMIN_USERNAME)
+    if user is None or user.role != ROLE_ADMIN:
+        raise ValueError(f"'{username}' is not an admin account here.")   # code stays valid
+    user.password_hash = bcrypt.hashpw(new_password.encode("utf-8"), bcrypt.gensalt()).decode("ascii")
+    user.must_change_password = False
+    user.active = True
+    store.save()
+    _clear_recovery()
+    print(f"[ScriptGen web] Admin password reset completed for '{user.username}'.", flush=True)
+    return user.username
