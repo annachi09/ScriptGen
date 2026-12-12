@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/sg-theme.css" />
   <link rel="stylesheet" href="/sg-ops.css" /><!-- RJ 2026-12-10 -->
   <link rel="stylesheet" href="/sg-ouc-knowledge.css" /><!-- RJ 2026-12-10 All About OUC -->
+  <link rel="stylesheet" href="/sg-ouc-atlas.css" /><!-- RJ 2026-12-10 OUC Atlas -->
   <link rel="stylesheet" href="/sg-readings-hub.css" /><!-- RJ 2026-12-10 Readings Hub -->
   <link rel="stylesheet" href="/sg-pending-bills.css" /><!-- RJ 2026-12-10 Pending Bills -->
   <link rel="stylesheet" href="/sg-taskbar.css" /><!-- RJ 2026-12-09 taskbar of opened menus -->
@@ -223,6 +224,9 @@
         <button class="nav-item" data-page="oucknowledge" title="All About OUC"><!-- RJ 2026-12-10 -->
           <span class="nav-icon">🧠</span><span class="nav-label">All About OUC</span>
         </button>
+        <button class="nav-item" data-page="oucatlas" title="OUC Atlas"><!-- RJ 2026-12-10 -->
+          <span class="nav-icon">🗺️</span><span class="nav-label">OUC Atlas</span>
+        </button>
         <button class="nav-item" data-page="documentation" title="Documentation">
           <span class="nav-icon">📚</span><span class="nav-label">Documentation</span>
         </button>
@@ -250,6 +254,14 @@
         <button class="btn btn-ghost-dark" id="sign-out-btn" title="Sign out">
           <span class="btn-icon">🚪</span><span class="btn-label">Sign out</span>
         </button>
+        <!-- RJ 2026-12-10 Menu v2 prototype: separate page (web/static/v2/), loads this app unchanged inside it -->
+        <a class="btn btn-ghost-dark" id="menu-v2-link" href="/v2/" style="text-decoration:none" title="Open the Menu v2 prototype - new structure, names and descriptions for the same tools">
+          <span class="btn-icon">✨</span><span class="btn-label">Menu v2</span>
+        </a>
+        <!-- RJ 2026-12-11 Menu v3 prototype (web/static/v3/) - same structure as v2, new look -->
+        <a class="btn btn-ghost-dark" id="menu-v3-link" href="/v3/" style="text-decoration:none" title="Open the Menu v3 prototype">
+          <span class="btn-icon">🌟</span><span class="btn-label">Menu v3</span>
+        </a>
       </div>
 
       <div class="status-block" id="status-block">
@@ -1094,7 +1106,12 @@
           dispatched. <strong>Services with no bill</strong> (RJ 2026-12-10): for accounts waiting at 0015, each Water / Electricity service
           with no bill of its own in the period, and why - first match on its reading and item to bill of that period: item to bill
           STTOBILL09 = waiting for hierarchy, STTOBILL00 = item to bill anomalous, no reading, reading 5000 anomalous, 1000 / 4000 not
-          calculated, 7000 billed but no bill (data gap), 8000 terminated. Click a bar or a period for the services.
+          calculated, 7000 billed but no bill (data gap), 8000 terminated. Click a bar or a period for the services. Each service shows its
+          measuring point (Main / Secondary / Normal, from MP_TYPE; a secondary also shows its main point) and the account's services and the
+          bills already created in that period. Tab <strong>Hierarchies</strong> (in a period) and "View hierarchy" (on a service row of a
+          Secondary / Main): the main and all its secondaries, which one is the problem and why - a main that is not calculated, anomalous,
+          terminated or with an anomalous item to bill blocks its secondaries; once the main is billed, a secondary still at STTOBILL09
+          or with its own reading problem is the one to fix.
         </div>
 
         <div id="pbl-main">
@@ -1142,6 +1159,7 @@
                   <div class="pbl-seg" role="group" aria-label="Stack the bars by">
                     <button type="button" class="is-active" data-pbl-chart-mode="why">By why</button>
                     <button type="button" data-pbl-chart-mode="svc">Water / Elec</button>
+                    <button type="button" data-pbl-chart-mode="point">Main / Secondary / Normal</button>
                   </div>
                 </div>
                 <div class="pbl-chart" id="pbl-chart"><span class="hint-text">Press Detect all.</span></div>
@@ -1165,11 +1183,13 @@
               </div>
               <div class="grid-wrap">
                 <table class="data-grid" id="pbl-svc-periods-table">
-                  <thead><tr><th>Billing period</th><th class="num">Services, no bill</th><th class="num">Water</th><th class="num">Electricity</th><th>Top reason</th><th class="num">Open</th></tr></thead>
-                  <tbody id="pbl-svc-periods-body"><tr><td colspan="6" class="hint-text">Press Detect all.</td></tr></tbody>
+                  <thead><tr><th>Billing period</th><th class="num">Services, no bill</th><th class="num">Water</th><th class="num">Electricity</th><th class="num">Secondary</th><th class="num">Normal</th><th class="num">Main</th><th>Top reason</th><th class="num">Open</th></tr></thead>
+                  <tbody id="pbl-svc-periods-body"><tr><td colspan="9" class="hint-text">Press Detect all.</td></tr></tbody>
                 </table>
               </div>
             </div>
+            <!-- RJ 2026-12-10 2b: accounts at 0015 with Water AND Electricity billed - held by something else -->
+            <div class="card pbl-strip" id="pbl-acc-other"></div>
           </div>
 
           <div id="pbl-mbills" hidden>
@@ -1214,6 +1234,7 @@
             </div>
             <div class="pbl-tabs" role="tablist">
               <button type="button" class="is-active" data-pbl-dtab="svc">Services with no bill · <span id="pbl-dtab-svc-n">…</span></button>
+              <button type="button" data-pbl-dtab="hier">Hierarchies · <span id="pbl-dtab-hier-n">…</span></button>
               <button type="button" data-pbl-dtab="bills">Bills with no notice · <span id="pbl-dtab-bills-n">…</span></button>
             </div>
             <div id="pbl-dsvc">
@@ -1222,6 +1243,7 @@
                 <input type="search" id="pbl-sf-search" class="text-input" placeholder="Accounts / NISS (paste many)…" aria-label="Search accounts or NISS">
                 <select id="pbl-sf-service" class="text-input" aria-label="Service"><option value="">Water + Electricity</option><option>Water</option><option>Electricity</option></select>
                 <select id="pbl-sf-reason" class="text-input" aria-label="Why"></select>
+                <select id="pbl-sf-point" class="text-input" aria-label="Measuring point type"></select>
                 <button type="button" class="btn-pill-sm" id="pbl-sf-clear">Clear filters</button>
                 <span class="pbl-count" id="pbl-sdetail-count"></span>
                 <span style="flex:1"></span>
@@ -1229,8 +1251,23 @@
               </div>
               <div class="grid-wrap">
                 <table class="data-grid" id="pbl-sdetail-table">
-                  <thead><tr><th><input type="checkbox" id="pbl-sdetail-all" aria-label="Select all"></th><th>Account / NISS</th><th>Service</th><th>Reading in the period</th><th>Item to bill</th><th>Billing anomaly</th><th>Why no bill</th><th>Fix in</th></tr></thead>
+                  <thead><tr><th><input type="checkbox" id="pbl-sdetail-all" aria-label="Select all"></th><th>Account / NISS</th><th>Account services &amp; bills already created</th><th>Service</th><th>Point</th><th>Reading in the period</th><th>Item to bill</th><th>Billing anomaly</th><th>Why no bill</th><th>Fix in</th></tr></thead>
                   <tbody id="pbl-sdetail-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <!-- RJ 2026-12-10 2c: hierarchies of the period - main, secondaries, which is problematic and why -->
+            <div id="pbl-dhier" hidden>
+              <div id="pbl-hier-kpis"></div>
+              <div class="pbl-filters">
+                <input type="search" id="pbl-hf-search" class="text-input" placeholder="Main MP / NISS / account…" aria-label="Search hierarchies">
+                <select id="pbl-hf-problem" class="text-input" aria-label="Problem"></select>
+                <span class="pbl-count" id="pbl-hier-count"></span>
+              </div>
+              <div class="grid-wrap">
+                <table class="data-grid" id="pbl-hier-table">
+                  <thead><tr><th>Main point</th><th>Main reading / item to bill</th><th class="num">Secondaries</th><th class="num">Missing services here</th><th>Which is problematic - why</th><th>Fix in</th><th class="num"></th></tr></thead>
+                  <tbody id="pbl-hier-body"></tbody>
                 </table>
               </div>
             </div>
@@ -1254,7 +1291,37 @@
             </div>
             </div>
           </div>
+          <!-- RJ 2026-12-10 2c: View hierarchy - the main + all secondaries of the period, each one's status and why -->
+          <div class="card pbl-hpanel" id="pbl-hpanel" hidden>
+            <div class="pbl-detail-head">
+              <div><h2 id="pbl-hp-title"></h2><span class="pbl-count" id="pbl-hp-sub"></span></div>
+              <div class="pbl-nav">
+                <button type="button" class="btn-pill-sm" id="pbl-hp-export">Export CSV</button>
+                <button type="button" class="btn-pill-sm" id="pbl-hp-close">Close ✕</button>
+              </div>
+            </div>
+            <div id="pbl-hp-verdict"></div>
+            <div id="pbl-hp-kpis"></div>
+            <div class="grid-wrap">
+              <table class="data-grid" id="pbl-hp-table">
+                <thead><tr><th>Point</th><th>NISS / account</th><th>Reading (period)</th><th>Item to bill</th><th>Bills (period)</th><th>In Pending Bills</th><th>Status - why</th></tr></thead>
+                <tbody id="pbl-hp-body"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
+      </section>
+
+      <!-- ===== OUC Atlas (RJ 2026-12-10) - sg-ouc-atlas-data*.js + sg-ouc-atlas.js + sg-ouc-atlas.css =====
+           animated maps, flows and state machines of how OUC / EWA works, plus a slide-show (Present). Front end only, no API. -->
+      <section class="page" id="page-oucatlas">
+        <header class="page-header">
+          <div>
+            <h1>OUC Atlas</h1>
+            <p class="page-subtitle">How a customer becomes a collected bill: the entity map, process flows, state machines, codes and traps. Press Present for a slide show. Learned from the code, not verified against the database.</p>
+          </div>
+        </header>
+        <div id="atlas-root"></div>
       </section>
 
       <!-- ===== All About OUC (RJ 2026-12-10) - sg-ouc-knowledge.js - web/ouc_knowledge.py =====
@@ -5672,6 +5739,8 @@
   <script src="/sg-thresholds.js"></script><!-- RJ 2026-12-10 digest thresholds -->
   <script src="/sg-ops.js"></script><!-- RJ 2026-12-10 Diagnostics, Share setup, Security, What's new -->
   <script src="/sg-ouc-knowledge.js"></script><!-- RJ 2026-12-10 All About OUC: searchable notes on how OUC / EWA works -->
+  <script src="/sg-ouc-atlas-data.js"></script><script src="/sg-ouc-atlas-data2.js"></script><script src="/sg-ouc-atlas-data3.js"></script><script src="/sg-ouc-atlas-plain.js"></script><!-- RJ 2026-12-10 OUC Atlas data + 2026-12-11 plain-language layer -->
+  <script src="/sg-ouc-atlas.js"></script><!-- RJ 2026-12-10 OUC Atlas engine + Present mode -->
   <script src="/sg-readings-hub.js"></script><!-- RJ 2026-12-10 Readings Hub: one menu for reading validation / pending validation / accounts & readings -->
   <script src="/sg-pending-bills.js"></script><!-- RJ 2026-12-10 Pending Bills: pending bills by billing period -> bills -> why not issued -->
   <script src="/sg-biss-refresh.js"></script><!-- RJ 2026-12-10 Bill Issuance: Refresh re-scans all 5 cases -->

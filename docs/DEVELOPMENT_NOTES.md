@@ -5885,3 +5885,66 @@ service and which service has no bill and why no bill" + "check if there is read
   calculated 130, no reading 114, reading anomalous 97, billed no bill 43, terminated 18, other 7 - 12.5 s. October 2026 detail:
   293 rows (112 / 86 / 45 / 24 / 19 / 7) - 11.7 s. index.html section replaced via a staged copy + mtime-guarded write.
 - **Restart needed**.
+
+### 2026-12-10 - Pending Bills 2b: point type, account services, bills already created
+RJ: "tell if the service is a main, secondary or normal" + "in the detail, i want to see also the bills that are created already, and
+how many services" -> plan -> "continue".
+- Point = `GCGT_RE_MEASUREMENT_POINT.MP_TYPE` (codes from hierarchy_analysis.py: 0003 Main, 0005 Main coupled, 0002 Secondary, 0001 Normal,
+  0004 Control) of the point the period's reading was taken on, else the supply's non-inactive point. New reason **NORMHIER** = STTOBILL09
+  on a Normal point (split out of HIER). Detail adds the secondary's main MP + its NISS, the account's services (active / suspended /
+  terminating, any type) and how many have a bill in the period, and every bill already created in the period (service | status | id).
+  Summary query also returns `KIND = 'ACC_OTHER'` rows: accounts at 0015 with no Water / Elec missing (held by another service).
+- SQL Server: no subquery inside SUM() - "services with a bill" counts the non-null side of an OUTER APPLY.
+- Page: graph switch Main / Secondary / Normal, Secondary / Normal / Main columns in the table by period, strip "N accounts held by
+  another service", period rows: Point column, "Account services & bills already created" column (chips coloured by status, hover = bill
+  id), filter by point, CSV with all of it.
+- Live 22:15 (data moved since 18:30): live API (Round 2 code) window 1,200 / October 294; new SQL same moment: 1,200 = HIER 435 +
+  NORMHIER 13 (= the API's 448) and every other reason equal; points Secondary 687 / Normal 446 / Main 63 / Main coupled 4; October 294
+  rows (Secondary 165 / Normal 117 / Main 11 / Main coupled 1); accounts held by another service: Oct 10, **Nov 2,118**. Parsing code
+  run on real rows in the sandbox (stub run_query). **Restart needed**.
+
+### 2026-12-10 - Pending Bills 2c: hierarchies per period + View hierarchy
+RJ: "create a tab for each billing period, i want to see the hierarchies that are pending, so you need to show me the main, and the
+secondaries and Identify which is problematic" + "if its also a hierarch, add a link to open the hierarchy detail for that period, list
+main, and all secondaries and identify which is problematic and why it is problematic" + "i mean in the deatail" -> design screens 4 + 5
+-> "proceed".
+- Pending hierarchy = a main (MP_TYPE 0003 / 0005) that is a missing service of the period or the ID_MAIN_MP of one.
+  `build_hierarchies_query` (per main: its newest reading by MP - any type, a main's billable reading can be distribution TIPTL00017 -,
+  newest item to bill + bill of its supply, secondaries' counts, which missing services hang on it with their reason) and
+  `build_hierarchy_detail_query` (main + every non-inactive secondary: reading, item to bill, the supply's bills of the period).
+- Rules (web/pending_bills.py `hierarchy_problem`, `point_status`), first match: main billed (07 / 7000) -> SEC_STUCK if any secondary
+  at 09 else SEC_OWN; else MAIN_TERM (8000 or point not 1000STAMPO), MAIN_ANOM (5000), MAIN_ITBANOM (00), MAIN_NOTCALC (none, 1000 /
+  4000 or not a cycle / direct / distribution reading), MAIN_PENDING (6000). Per point: 09 + main billed = problem "stuck", 09 + main
+  problem = "waiting for the main", billed = ok, disconnected = neutral, 00 / no reading / 5000 / 1000-4000 = problem with why + fix in.
+- Routes `POST /api/pending-bills/hierarchies/{period}`, `POST /api/pending-bills/hierarchy/{period}/{main_mp}`. Page: period tab
+  Hierarchies, "View hierarchy →" on service rows of a Secondary / Main, panel with verdict + all points (problems first), CSV.
+- Live October 2026 (22:30): 49 hierarchies (6.6 s); the 13 behind "waiting for hierarchy" hold exactly its 108 services and split
+  main anomalous 9 / main not calculated 2 / main terminated 1 / secondaries stuck 1 (as designed). MP 120929 detail 1.4 s: 3 stuck,
+  16 billed, 7 disconnected. Rules run on the real rows in the sandbox. **Restart needed**.
+
+### 2026-12-10 - Menu v2 prototype (web/static/v2/)
+RJ: "create a v2 structure prototype, dont touch the original ... play how to best display the menu and groupings as well as the naming
+of the functionalities ... related are compact together ... add a menu v2 on the original".
+- Separate page `/v2/` (index.html, v2.css, v2.js, v2-map.js). The classic app runs unchanged in an iframe; v2 calls its
+  `overviewNavigateTo(page, subAttr, subValue)` and injects only a <style> into the frame (hides classic sidebar / taskbar / page title /
+  the tab rows v2 redraws, flattens the hero). Counts = the classic Overview counters (no new queries). Frame navigation is followed.
+- Structure lives in `v2-map.js` (data only): 8 areas -> 35 tools -> 78 views; a tool may take tabs from several classic pages
+  (e.g. Sanitary Billing Blocks = Wrong Stuck › Sanitary + Double ITB › Sanitary only + SR › Sanitary H2O). Edit that file to play.
+- Extras: Ctrl K palette (tools, tabs, old names), pins, collapsible areas / rail, area pages, Home with critical counters,
+  "What changed" classic -> v2 table, deep links #/t/<tool>/<view>, theme shared with the classic app.
+- Classic change: one "Menu v2" link in the sidebar actions (index.html). No restart (static files).
+- 2026-12-11 take 2 (RJ: "this is so bad, you can do better"): sidebar dropped - dark app bar with the 8 areas + hover mega-menu,
+  tools row, tab segments with counts; Home = ranked Worklist (critical first); calmer skin injected into the frame (flat cards, no
+  gradient hero). Same v2-map.js, same bridge.
+
+## 2026-12-10 - OUC Atlas menu (animated knowledge atlas + presentation)
+RJ: "show the information we learned as workflow diagrams, animated, a professional website, inside ScriptGen", plus "an advanced presentation of this menu".
+- New menu `oucatlas` ("OUC Atlas", group Admin & help). Front end only: no API, no DB, no Python logic.
+- Files (all new): `web/static/sg-ouc-atlas-data.js` (numbers, the 10-stage journey, entity map, 12 state machines), `-data2.js` (11 process flows, ~50 code families, traps, batches, glossary), `-data3.js` (one-time charges, services, hierarchy, tariff additions), `sg-ouc-atlas.js` (engine), `sg-ouc-atlas.css` (prefix `atl-`).
+- Engine: one SVG graph renderer (grid nodes, bezier edges, hover / select highlight, moving token) used by the entity map and the state machines; a stepper (`flowView`) for process flows; tabs Overview, Entity map, Process flows, State machines, Code explorer, Traps and facts, Batches, Glossary; **Present** = full-screen slides built from the same data (keys: Right / Space next, Left back, A auto, F full screen, Esc close). `prefers-reduced-motion` is respected. Opens lazily on first click of the menu.
+- Every item has "Open in All About OUC": clicks that nav item, fills `#ouckb-q` and fires `input`.
+- Wiring: `index.html` (css link, nav item, `#page-oucatlas` with `#atlas-root`, 5 script tags after `sg-ouc-knowledge.js`), `navx.js` (name, description, icon, group), `menu_access.py` (`MENU_IDS` + `MENU_LABELS`; **restart needed**). Team copies: Publish with the new menu ticked.
+- Content rule: everything is CODE-DERIVED from `docs/ouc_knowledge/*.md`, not DB-verified; row counts are the PRE snapshot; the debt (dunning) state machine is marked inferred; unknown expansions are shown as unknown. When a note changes, change the data files too.
+- Learned the same day: `GCCOM_READINGS_ITEMSTOBILL` (119.8M rows) links items to readings, correcting an earlier note; new notes for tariffs, one-time charges, services, hierarchy, dunning.
+- **2026-12-11 plain-language rework** (RJ: "information is so bad like copy pasted"): new `sg-ouc-atlas-plain.js` (`A.plain`: stage stories, per-step text aligned by position with the flows in data2 / data3, five read-first ideas, 15 troubleshooting symptoms). Engine shows plain text first, technical detail under "Under the hood"; new tab Troubleshoot; load order is data, data2, data3, plain, engine. When a flow step is added or reordered in data2 / data3, update the same index in the plain file.
+- Checked: `node --check` on all five JS files; headless Chrome render of the menu in light and dark theme (all tabs, machine Play, full slide show, no console errors); real `index.html` loads with 8 tabs and no page errors. Not checked: a click-through inside a signed-in ScriptGen session.

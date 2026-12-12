@@ -54,7 +54,7 @@ from web.auth import ROLES, ROLE_ADMIN
 # these ARE the ids used everywhere (server config, the admin panel, and
 # the frontend's own nav-item lookup), so there's exactly one place
 # (here) that has to change if a page is ever added/renamed/removed.
-MENU_IDS = ("overview", "workspace", "script", "history", "dashboard", "ai", "dateanomaly", "hierarchy", "readingvalidation", "readingshub", "wrongstuckhierarchy", "doubleitb", "wrongbill", "wrongbilledconsumption", "billissuance", "pendingbills", "incorrectbillingperiod", "bulkchecker", "anomalystats", "rebillingmonitor", "tempdashboard", "readingdiscrepancies", "fixbillingcampaign", "billingstats", "srquickfix", "mptools", "reprocessefts", "sanitarystatus", "tnbdashboard", "dunning", "documentation", "oucknowledge", "tools", "settings")
+MENU_IDS = ("overview", "workspace", "script", "history", "dashboard", "ai", "dateanomaly", "hierarchy", "readingvalidation", "readingshub", "wrongstuckhierarchy", "doubleitb", "wrongbill", "wrongbilledconsumption", "billissuance", "pendingbills", "incorrectbillingperiod", "bulkchecker", "anomalystats", "rebillingmonitor", "tempdashboard", "readingdiscrepancies", "fixbillingcampaign", "billingstats", "srquickfix", "mptools", "reprocessefts", "sanitarystatus", "tnbdashboard", "dunning", "documentation", "oucknowledge", "oucatlas", "tools", "settings")
 
 MENU_LABELS = {
     "overview": "Overview",
@@ -90,6 +90,7 @@ MENU_LABELS = {
     "pendingbills": "Pending Bills",  # RJ 2026-12-10
     "documentation": "Documentation",
     "oucknowledge": "All About OUC",  # RJ 2026-12-10
+    "oucatlas": "OUC Atlas",  # RJ 2026-12-10
     "tools": "Tools",
     "settings": "Settings",
 }

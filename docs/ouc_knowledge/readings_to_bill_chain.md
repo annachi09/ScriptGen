@@ -47,6 +47,9 @@ Source: CencoClaw (Minsait AI), 2026-12-10, round 3. Code in `incms-main`; no EW
 ## Useful for ScriptGen checks
 - A reading stuck at `5000STSRED` has an open `GCGT_RE_ANOMALY` -> `GCGT_RE_ANOMALOUS`; an item stuck at `STTOBILL01/02/08/09` is waiting (queue, another bill, curve, hierarchy). See `billing.md` for the bill issuance side (0008 -> 0012 -> 0005).
 
+## CORRECTION (2026-12-10, from the hierarchy answer)
+The link table `OUC_ADMIN.GCCOM_READINGS_ITEMSTOBILL` **does exist** (119,755,722 rows): `ID_READING`, `ID_ITEM_TO_BILL`, `VALUE`, `PREV_VALUE`, `READY_USAGE`, `IND_ESTIMATE`, `READING_DATE`. The statement above that an item has no link to its readings other than the XML is wrong; the item has no `ID_READING` column, but this table ties them. See `billing_hierarchy_deep.md`.
+
 ## Not verified
 - The exact filters of `getMPForReading` and `GccomExtractorItemsToBill`.
 - Which of `1000`, `3000` or `4000` is the status at the start of each batch run; `3000STSRED` (processing) is defined but where it is set was not seen.

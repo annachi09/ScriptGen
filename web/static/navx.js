@@ -31,7 +31,7 @@
     dateanomaly: "readings", hierarchy: "readings", readingvalidation: "readings", readingshub: "readings",
     wrongstuckhierarchy: "readings", readingdiscrepancies: "readings",
     mptools: "readings", bulkchecker: "readings",
-    oucknowledge: "tools",
+    oucknowledge: "tools", oucatlas: "tools",
     dashboard: "stats", anomalystats: "stats", billingstats: "stats", tempdashboard: "stats",
   };
   // RJ 2026-11-18: "rename the menus with same format of upper and lower case, best practice" -
@@ -48,7 +48,7 @@
     billingstats: "Billing Statistics", srquickfix: "Service Requests",   /* RJ 2026-12-09 merged with Pending Service Requests */ mptools: "MP Tools", reprocessefts: "Reprocess EFTS", sanitarystatus: "Sanitary", tnbdashboard: "TNB Dashboard",
     dunning: "Dunning",   // RJ 2026-12-06
     pendingbills: "Pending Bills",   // RJ 2026-12-10
-    documentation: "Documentation", oucknowledge: "All About OUC", tools: "Tools", settings: "Settings",
+    documentation: "Documentation", oucknowledge: "All About OUC", oucatlas: "OUC Atlas", tools: "Tools", settings: "Settings",
   };
   // RJ 2026-11-18: "when i hover on the menu, add a small description of what it is doing, make it user
   // friendly" - one plain-language line per menu, shown in a hover card next to the sidebar.
@@ -84,6 +84,7 @@
     fixbillingcampaign: "Fix Billing Campaign 2026 requests: who qualifies, bank / no bank, wallet payment day.",
     pendingsr: "Open service requests by type and status, oldest first.",
     rebillingmonitor: "Open rebillings, the ones ScriptGen tagged, and rebillings complete whose End Massive Rebilling action is stuck - follow them until they're billed.",
+    oucatlas: "Animated maps, process flows and state machines of how OUC / EWA works, with a slide-show to present them.",
     oucknowledge: "How OUC / EWA works: statuses, anomaly rules, batches, error codes and terms - searchable, and checked against the database lookup tables.",
     documentation: "User guide, technical notes and the query library behind every page.",
     tools: "Handy utilities and housekeeping helpers.",
@@ -124,6 +125,7 @@
     fixbillingcampaign: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
     pendingsr: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2M13 17v2M13 11v2"/>',
     rebillingmonitor: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+    oucatlas: '<circle cx="12" cy="12" r="10"/><path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3z"/>',
     oucknowledge: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
     documentation: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
     tools: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
@@ -207,7 +209,7 @@
     readingdiscrepancies: "readings",
     srquickfix: "quick", mptools: "quick", reprocessefts: "quick",
     bulkchecker: "lookup", workspace: "lookup", script: "lookup", ai: "lookup",
-    history: "admin", dashboard: "admin", documentation: "admin", oucknowledge: "admin", tools: "admin", settings: "admin",
+    history: "admin", dashboard: "admin", documentation: "admin", oucknowledge: "admin", oucatlas: "admin", tools: "admin", settings: "admin",
   };
   void SPACE_OF;
   const groupOf = (p) => GROUP_OF[p] || "admin";

@@ -70,9 +70,42 @@ Table-level notes: keys, columns, row counts (PRE snapshot), codes. Start with `
 | `billing_bill_notice_deep.md` | `GCCOM_BILL` (166M) + billing concepts, notices `GCCB_NOTICE*`, `ESTFAC*` statuses, batch sequence `INCMSBID10` -> `INCMSSGD*` |
 | `payments_tables_deep.md` | payment `GCCB_ONLINE_COLLECTION` -> `GCCB_COLLECTION_NOTICE_BILL` -> notice / bill; lots, cash, credit `GCCB_REMAINING_AMOUNT`, status codes. `GCCB_PAYMENT` does not exist; `GCCB_PAYMENT_ACCOUNT` is the direct-debit entry |
 
+More round 3 notes (contract request types, calendar, estimation, rebill, prepaid):
+
+| File | Topic |
+|---|---|
+| `contract_request_types.md` | all 29 `SREQTYP*` codes: what each does to account / contract / contracted service (move-out `004`, holder change `017`, add service `002`, reconnect `007`, prepaid / postpaid `018` / `019`, backdated `2xx`). Type -> class mapping is in `GCCOM_SERVREQUEST_TYPE.IMPLEMENT_CLASS` (not in code) |
+| `billing_period_calendar.md` | `GCCOM_BILLING_CALENDAR` -> `GCCOM_BILLING_PERIOD` (no status) -> reading cycle `GCGT_RE_CYCLE` (carries the status `ESTCI0000x`); how bill, ITB and reading refer to a period |
+| `readings_estimation.md` | when a reading is estimated (`IND_ESTIMATE`, `PROGESTUSG` module order), zero-estimate rules, how estimates are marked (no estimate status code) |
+| `billing_cancel_rebill_chain.md` | `GCCOM_RECL_REBILLED_BILL` (no `ID_BILL_REPLACED`), rebilling activity, `ESTFAC0027/28/42`, notice and payment effects, `INCMSBID40/45` |
+| `billing_prepaid_postpaid.md` | prepaid = `IND_ADVANCE_BILLING` on the offered service; rate types `21x-25xTYSERRA`; recharge bills `TFGEN10028/29/30`; switch rules |
+| `billing_fare_selection.md` | how a fare is chosen (`GCCOM_OFFERED_SERV_FARE`, `GCCOM_RATE_BILLING_CLASS`, exceptional tariffs, RS code table), `ERR_FARE_BILLING_CLASS`, fare history `GCCOM_BILLING_SERVICE_HIST` |
+| `locks.md` | `GCLK_LOCK` / `_HIST`, entity codes `CMLOCEN001/006/007/008`, lock types `CMLOCTY001-017/218` and what each blocks, who creates / releases, batch `INCMSLKD01` |
+| `account_direct_debit_link.md` | bank / card details tables (no status), RCCS types `4102COMTYP`..., staging `GCCOM_COLL_BY_ACCOUNT_TMP`, send / cancel to bank through EFTS, validation |
+| `meter_mp_link.md` | who links a meter to a measuring point: `associateMeterToMeasurementPoint` (oucw-main device maintenance screen), `REMOVAL_DATE` / `RAISING_DATE` on uninstall, device status `STATU00007` / `00024` / `00050`. Move-in itself does not link a meter |
+
 Name corrections found in round 3 (the agent guessed first, then corrected): offered service is `GCCOM_COMPANY_OFFERED_SERVICE`; tariff is `GCCOM_BILLING_SERVICE.ID_FARE` -> `GCCOM_FARE`; meter-to-MP link is `GCGT_RE_MEASURING_POINT_DEVICE`; `GCCOM_BILL_NOTE`, `GCCOM_NOTICE`, `GCCB_PAYMENT` do not exist.
 
-Round 3 gaps: the class that links the meter to the MP at EWA move-in was not traced; balance SQL (`CoAccountAndServiceBalance`) is not in the checkout; default allocation rule is configured in tables. Not yet asked: contract request types beyond move-in (move-out `SREQTYP004`, change holder, add / drop service, reconnect), fare selection at contract creation, billing period / calendar tables, estimation of readings, prepaid vs postpaid, cancel / rebill chain.
+### Round 3 - later notes (RJ, 22:13 to 23:30)
+| Note | What it holds |
+|---|---|
+| `contract_request_types.md` | all request types SREQTYP001..206 and what each does |
+| `billing_period_calendar.md` | billing calendar, period, cycle and its status codes |
+| `readings_estimation.md` | when and how a reading is estimated |
+| `billing_cancel_rebill_chain.md` | cancel and rebill, notice and payment effects |
+| `billing_prepaid_postpaid.md` | prepaid flag, recharge, switch |
+| `billing_fare_selection.md` | how the fare is chosen at the request step |
+| `locks.md` | lock entities and types, who checks them |
+| `account_direct_debit_link.md` | account to bank, DD set-up case, staging table |
+| `dunning_process.md` | overdue notice to cut, batches INCMSCLD15..35 |
+| `billing_fare_structure.md` | fare tree: period, concept, calculation module, blocks, tax |
+| `billing_one_time_charges.md` | OTC catalog, lots INCMSBID20 / 25, off-cycle bill |
+| `contract_services_deep.md` | offered service, service type, sector, rate type, main / secondary |
+| `billing_hierarchy_deep.md` | main / child MP, distribution, INCMSBID90 modes, STTOBILL09, error codes; **corrects** the item-to-reading link |
+
+These notes also feed the **OUC Atlas** menu (`web/static/sg-ouc-atlas-data*.js`): when a note changes a code or a link, change the Atlas data too.
+
+Round 3 gaps: the exact EWA caller that installs a meter at move-in is not in the code (see `meter_mp_link.md`); balance SQL (`CoAccountAndServiceBalance`) is not in the checkout; default allocation rule is configured in tables. Not yet asked: execution of SUBROGATION / CONTRACT_MODIFY / FACILITIES_MODIFY.
 
 ## How reliable is it (read before trusting)
 - Answers are **code-derived, not DB-verified**: labels come from Java constant names; the lookup rows (`*_STATUS` tables, `NAME_TYPE`) were never read by the agent. In ScriptGen the DB can confirm them read-only (All About OUC -> Verify against DB).

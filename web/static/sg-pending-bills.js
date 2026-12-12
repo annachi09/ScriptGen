@@ -15,6 +15,17 @@
      filter, link to the menu that fixes it), table by period; KPI cards = services. Tab "Bills with no notice" = Round 1.
      period view tab "Services with no bill" = one row per service (account, NISS, service, reading, item to bill,
      pending billing anomaly, why, fix in), filters, Export CSV; tab "Bills with no notice" = Round 1 bill list.
+   Round 2b (RJ 2026-12-10: "tell if the service is a main, secondary or normal" + "in the detail, i want to see also the
+   bills that are created already, and how many services" -> "continue"): graph switch Main / Secondary / Normal, point
+   counts in the table by period, strip of accounts held by something other than Water / Elec; period rows show the
+   measuring point (a secondary's main point + its NISS), the account's services ("4 services · 1 with a bill") and the
+   bills already created in the period (service + status, hover = bill id), filter by point.
+   Round 2c (RJ 2026-12-10: "create a tab for each billing period, i want to see the hierarchies that are pending ... show me
+   the main, and the secondaries and Identify which is problematic" + "if its also a hierarch, add a link to open the
+   hierarchy detail for that period ... why it is problematic" + "i mean in the deatail" -> "proceed"): period view tab
+   "Hierarchies" (every main behind a missing service: main reading / item to bill, secondaries, which is the problem + why)
+   and the "View hierarchy" panel (main + all secondaries, each: reading, item to bill, bills, in Pending Bills, status +
+   why + fix in), opened from that tab or from a service row whose point is a Secondary / Main.
    Back end: web/pending_bills.py (logic) + app/core/pending_bills.py (SQL), routes /api/pending-bills/*.
    Loaded after app.js and sg-std.js (uses api, escapeHtml, showToast, sgStd, HX_REFRESH, hxInstallRefreshButtons).
    ===================================================================== */
@@ -31,8 +42,10 @@
   const short = (code) => String(code || "").replace("ESTFAC", "");
 
   const st = { summary: null, statusFilter: null, period: null, detail: null, est: null, busy: false, detailStatus: "", detailService: "",
-    svc: null, reasonFilter: null, chartMode: "why", mtab: "svc", dtab: "svc", sdetail: null, sReason: "", sService: "" };
+    svc: null, reasonFilter: null, chartMode: "why", mtab: "svc", dtab: "svc", sdetail: null, sReason: "", sService: "", sPoint: "",
+    hier: null, hProblem: "", hdet: null, hMain: null };
   const SVC_COLOR = { Water: "#0ea5e9", Electricity: "#f59e0b" };
+  const POINT_COLOR = { Main: "#4338ca", Secondary: "#14b8a6", Normal: "#94a3b8", Control: "#f472b6", "No point": "#334155" };
 
   // app.js api(): records the endpoint for "ℹ Query used" and pushes the summary into the Overview card
   // (SG_SCAN_COUNTERS "/api/pending-bills/summary" - exact path, so Refresh sends fresh in the body, not the URL).
@@ -137,7 +150,9 @@
     const labels = Object.fromEntries(r.reasons.map((x) => [x.code, x.label]));
     box.innerHTML = list.map((p) => {
       let parts;
-      if (st.chartMode === "svc" && !st.reasonFilter) {
+      if (st.chartMode === "point" && !st.reasonFilter && !st.serviceFilter) {
+        parts = Object.keys(POINT_COLOR).filter((k) => p.by_point?.[k]).map((k) => [k, p.by_point[k], POINT_COLOR[k], k]);
+      } else if (st.chartMode === "svc" && !st.reasonFilter) {
         parts = Object.entries(p.by_service).filter(([k]) => !st.serviceFilter || k === st.serviceFilter).map(([k, v]) => [k, v, SVC_COLOR[k] || "#64748b", k]);
       } else {
         parts = r.reasons.map((x) => x.code).filter((c) => p.by_reason[c] && (!st.reasonFilter || c === st.reasonFilter))
@@ -150,7 +165,9 @@
       return `<button type="button" class="pbl-col" data-pbl-open-svc="${esc(p.id)}" title="${esc(p.name)} - ${fmt(v)} services · click to open">` +
         `<b>${fmt(v)}</b><span class="pbl-stack">${segs}</span><small>${esc(nm.slice(0, 3))} ${esc(nm.slice(-2))}</small></button>`;
     }).join("") || `<span class="hint-text">No data.</span>`;
-    el("pbl-chart-legend").innerHTML = (st.chartMode === "svc" && !st.reasonFilter
+    el("pbl-chart-legend").innerHTML = (st.chartMode === "point" && !st.reasonFilter && !st.serviceFilter
+      ? Object.entries(POINT_COLOR).filter(([k]) => r.total.by_point?.[k]).map(([k, c]) => `<span><i style="background:${c}"></i>${esc(k)} · ${fmt(r.total.by_point[k])}</span>`)
+      : st.chartMode === "svc" && !st.reasonFilter
       ? Object.entries(SVC_COLOR).map(([k, c]) => `<span><i style="background:${c}"></i>${esc(k)}</span>`)
       : r.reasons.filter((x) => r.by_reason.some((y) => y.code === x.code)).map((x) => `<span><i style="background:${x.color}"></i>${esc(x.label)}</span>`)).join("");
     root.querySelectorAll("[data-pbl-chart-mode]").forEach((b) => b.classList.toggle("is-active", b.dataset.pblChartMode === st.chartMode));
@@ -168,17 +185,26 @@
       return `<tr class="pbl-row" data-pbl-open-svc="${esc(p.id)}" tabindex="0">` +
         `<td><b>${esc(p.name)}</b><div class="pbl-sub">${esc(p.id)}</div></td>` +
         `<td class="num"><b>${fmt(periodValue(p))}</b></td><td class="num">${fmt(p.by_service.Water || 0)}</td><td class="num">${fmt(p.by_service.Electricity || 0)}</td>` +
+        `<td class="num">${fmt(p.by_point?.Secondary || 0)}</td><td class="num">${fmt(p.by_point?.Normal || 0)}</td><td class="num">${fmt(p.by_point?.Main || 0)}</td>` +
         `<td><span class="pbl-why-inline" style="--c:${esc(top.color)}"><i class="pbl-sw2"></i>${esc(top.label)} · ${p.services ? Math.round((topN / p.services) * 100) : 0}%</span></td>` +
         `<td class="num"><button type="button" class="btn-pill-sm">Open →</button></td></tr>`;
-    }).join("") || `<tr><td colspan="6" class="hint-text">No period matches.</td></tr>`;
-    el("pbl-svc-periods-count").textContent = `${rows.length} of ${r.periods.length} periods shown`;
+    }).join("") || `<tr><td colspan="9" class="hint-text">No period matches.</td></tr>`;
+    el("pbl-svc-periods-count").textContent = `${rows.length} of ${r.periods.filter((p) => p.services > 0).length} periods shown`;
+    // accounts waiting at 0015 whose Water AND Electricity both have a bill - held by something else (RJ 2026-12-10, 2b)
+    const other = r.periods.filter((p) => p.acc_other > 0).slice().reverse();
+    el("pbl-acc-other").innerHTML = r.total.acc_other
+      ? `<b>${fmt(r.total.acc_other)} account(s)</b> waiting at 0015 have <b>both Water and Electricity billed</b> - held by another service (Rate, Sanitary, ...), not shown above: ` +
+        other.map((p) => `${esc(p.name)} <b>${fmt(p.acc_other)}</b>`).join(" · ")
+      : "Every account waiting at 0015 in this window is missing a Water or Electricity bill.";
   }
 
   function exportSvcPeriods() {
     const r = st.svc; if (!r) return;
     const codes = r.reasons.map((x) => x.code);
-    const lines = [["Billing period", "ID_BILLING_PERIOD", "Services with no bill", "Water", "Electricity", ...r.reasons.map((x) => x.label)].map((v) => `"${v}"`).join(",")];
-    r.periods.forEach((p) => lines.push([`"${p.name}"`, p.id, p.services, p.by_service.Water || 0, p.by_service.Electricity || 0, ...codes.map((c) => p.by_reason[c] || 0)].join(",")));
+    const pts = ["Secondary", "Normal", "Main", "Control", "No point"];
+    const lines = [["Billing period", "ID_BILLING_PERIOD", "Services with no bill", "Water", "Electricity", ...pts, ...r.reasons.map((x) => x.label), "Accounts held by another service"].map((v) => `"${v}"`).join(",")];
+    r.periods.forEach((p) => lines.push([`"${p.name}"`, p.id, p.services, p.by_service.Water || 0, p.by_service.Electricity || 0, ...pts.map((k) => p.by_point?.[k] || 0),
+      ...codes.map((c) => p.by_reason[c] || 0), p.acc_other || 0].join(",")));
     download(`pending_bills_services_by_period_${r.window.from}_${r.window.to}.csv`, lines.join("\n"));
   }
 
@@ -249,8 +275,9 @@
   async function openPeriod(id, tab) {
     const p = st.summary?.periods.find((x) => String(x.id) === String(id)) || st.svc?.periods.find((x) => String(x.id) === String(id));
     if (!p) return;
-    st.period = { id: p.id, name: p.name }; st.detail = null; st.est = null; st.sdetail = null;
-    st.detailStatus = st.statusFilter || ""; st.detailService = ""; st.sReason = st.reasonFilter || ""; st.sService = st.serviceFilter || "";
+    st.period = { id: p.id, name: p.name }; st.detail = null; st.est = null; st.sdetail = null; st.hier = null; st.hdet = null; st.hProblem = "";
+    if (el("pbl-hpanel")) el("pbl-hpanel").hidden = true;
+    st.detailStatus = st.statusFilter || ""; st.detailService = ""; st.sReason = st.reasonFilter || ""; st.sService = st.serviceFilter || ""; st.sPoint = "";
     st.dtab = tab || st.mtab || "svc";
     showDetail();
     el("pbl-detail-title").textContent = `${p.name}`;
@@ -261,14 +288,15 @@
   function setDtab(tab) {
     st.dtab = tab;
     root.querySelectorAll("[data-pbl-dtab]").forEach((b) => b.classList.toggle("is-active", b.dataset.pblDtab === tab));
-    el("pbl-dsvc").hidden = tab !== "svc"; el("pbl-dbills").hidden = tab !== "bills";
+    el("pbl-dsvc").hidden = tab !== "svc"; el("pbl-dbills").hidden = tab !== "bills"; el("pbl-dhier").hidden = tab !== "hier";
     if (tab === "svc" && !st.sdetail) loadSvcDetail();
+    if (tab === "hier" && !st.hier) loadHier();
     if (tab === "bills" && !st.detail) loadBillDetail();
   }
 
   async function loadSvcDetail() {
     const per = st.period; if (!per) return;
-    el("pbl-sdetail-body").innerHTML = `<tr><td colspan="8" class="hint-text">Loading the services with no bill… (~15 s)</td></tr>`;
+    el("pbl-sdetail-body").innerHTML = `<tr><td colspan="10" class="hint-text">Loading the services with no bill… (~15 s)</td></tr>`;
     try {
       const r = await call(`/api/pending-bills/services/${encodeURIComponent(per.id)}`, params());
       if (st.period !== per) return;
@@ -277,9 +305,12 @@
       el("pbl-sf-reason").innerHTML = `<option value="">All reasons</option>` + r.by_reason.map((x) => `<option value="${esc(x.code)}">${esc(x.label)} (${fmt(x.services)})</option>`).join("");
       el("pbl-sf-reason").value = st.sReason;
       el("pbl-sf-service").value = st.sService;
+      el("pbl-sf-point").innerHTML = `<option value="">All points</option>` + Object.entries(r.by_point || {}).sort((a, b) => b[1] - a[1])
+        .map(([k, n]) => `<option value="${esc(k)}">${esc(k)} (${fmt(n)})</option>`).join("");
+      el("pbl-sf-point").value = st.sPoint;
       renderSvcDetail();
     } catch (err) {
-      el("pbl-sdetail-body").innerHTML = `<tr><td colspan="8" class="hint-text">Could not load: ${esc(err.message)}</td></tr>`;
+      el("pbl-sdetail-body").innerHTML = `<tr><td colspan="10" class="hint-text">Could not load: ${esc(err.message)}</td></tr>`;
     }
   }
 
@@ -287,7 +318,8 @@
     const r = st.sdetail; if (!r) return [];
     const q = sgStd.terms(el("pbl-sf-search"));
     return r.rows.filter((x) => (!st.sReason || x.reason.code === st.sReason) && (!st.sService || x.service === st.sService) &&
-      sgStd.matches(q, [x.reference, x.niss, x.id_contracted_service, x.id_payment_form]));
+      (!st.sPoint || x.point === st.sPoint) &&
+      sgStd.matches(q, [x.reference, x.niss, x.id_contracted_service, x.id_payment_form, x.main_niss, ...(x.bills || []).map((b) => b.id_bill)]));
   }
 
   function renderSvcDetail() {
@@ -299,24 +331,157 @@
       const rd = x.read_status ? `${sgStd.pill(x.read_status)}<div class="pbl-sub">${esc((x.reading_date || "").slice(0, 10))} · ${esc(x.reading_type === "TIPTL00005" ? "direct connection" : "cycle")}</div>` : `<span class="pbl-sub">none in the period</span>`;
       const itb = x.itb_status ? `${sgStd.pill(x.itb_status)}<div class="pbl-sub">${esc(x.id_itb)}</div>` : `<span class="pbl-sub">none</span>`;
       const an = x.anomalous_status ? `${sgStd.pill(x.anomalous_status)}<div class="pbl-sub">since ${esc((x.anomaly_date || "").slice(0, 10))}</div>` : `<span class="pbl-sub">-</span>`;
+      const bills = (x.bills || []).map((b) => `<span class="pbl-bill" data-t="${tone(b.status)}" title="Bill ${esc(b.id_bill)} · ${esc(b.status)}">${esc(b.service)} ${esc(short(b.status))}</span>`).join("");
+      const acct = `<b>${fmt(x.n_svc)} service${x.n_svc === 1 ? "" : "s"}</b> · ${fmt(x.n_svc_billed)} with a bill` +
+        `<div class="pbl-bills">${bills || `<span class="pbl-sub">no bill created yet</span>`}</div>`;
+      const point = `<span class="pbl-point" data-p="${esc(x.point)}">${esc(x.point)}</span>` +
+        (x.id_main_mp ? `<div class="pbl-sub">main MP ${esc(x.id_main_mp)}${x.main_niss ? ` · NISS ${esc(x.main_niss)}` : ""}</div>` : "") +
+        (x.mp_status && x.mp_status !== "1000STAMPO" ? `<div class="pbl-sub">${esc(x.mp_status === "3000STAMPO" ? "inactive point" : x.mp_status === "2000STAMPO" ? "disconnected point" : x.mp_status)}</div>` : "") +
+        (hierOf(x) ? `<div><a href="#" data-pbl-hier="${esc(hierOf(x))}" class="pbl-hlink">View hierarchy →</a></div>` : "");
       return `<tr><td><input type="checkbox" data-sg-id="${esc(x.id_contracted_service)}" aria-label="Select service ${esc(x.id_contracted_service)}"></td>` +
         `<td><b>${esc(x.reference)}</b><div class="pbl-sub">NISS ${esc(x.niss || "-")}</div></td>` +
+        `<td>${acct}</td>` +
         `<td><b>${esc(x.service)}</b><div class="pbl-sub">${esc(x.cs_status)} · CS ${esc(x.id_contracted_service)}</div></td>` +
+        `<td>${point}</td>` +
         `<td>${rd}</td><td>${itb}</td><td>${an}</td>` +
         `<td><span class="pbl-why-inline" style="--c:${esc(x.reason.color)}"><i class="pbl-sw2"></i><b>${esc(x.reason.label)}</b></span><div class="pbl-why">${esc(x.reason.why)}</div></td>` +
         `<td>${x.reason.fix_page ? `<a href="#" data-pbl-fix="${esc(x.reason.fix_page)}">${esc(x.reason.fix_label)} →</a>` : "-"}</td></tr>`;
-    }).join("") || `<tr><td colspan="8" class="hint-text">No service matches the filters.</td></tr>`;
+    }).join("") || `<tr><td colspan="10" class="hint-text">No service matches the filters.</td></tr>`;
     el("pbl-sdetail-count").textContent = `${fmt(rows.length)} of ${fmt(r.rows.length)} services shown${rows.length > shown.length ? " (first 2,000 drawn - Export CSV for all)" : ""}`;
   }
 
   function exportSvcDetail() {
     const rows = svcDetailRows(); if (!rows.length) return;
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const head = ["Account", "ID_PAYMENT_FORM", "NISS", "Service", "ID_CONTRACTED_SERVICE", "Service status", "ID_READING", "READ_STATUS", "READING_TYPE", "READING_DATE",
+    const head = ["Account", "ID_PAYMENT_FORM", "NISS", "Account services", "Services with a bill", "Bills already created", "Service", "ID_CONTRACTED_SERVICE", "Service status",
+      "Point", "ID_MEASURING_POINT", "Point status", "Main MP", "Main NISS", "ID_READING", "READ_STATUS", "READING_TYPE", "READING_DATE",
       "ID_ITEM_TO_BILL", "ITB status", "ID_ANOMALOUS", "Anomaly status", "Anomaly date", "Why", "Fix in"];
-    const lines = [head.join(",")].concat(rows.map((x) => [x.reference, x.id_payment_form, x.niss, x.service, x.id_contracted_service, x.cs_status, x.id_reading,
+    const lines = [head.join(",")].concat(rows.map((x) => [x.reference, x.id_payment_form, x.niss, x.n_svc, x.n_svc_billed,
+      (x.bills || []).map((b) => `${b.service} ${b.status} ${b.id_bill}`).join("; "), x.service, x.id_contracted_service, x.cs_status,
+      x.point, x.id_mp, x.mp_status, x.id_main_mp, x.main_niss, x.id_reading,
       x.read_status, x.reading_type, x.reading_date, x.id_itb, x.itb_status, x.id_anomalous, x.anomalous_status, x.anomaly_date, x.reason.label, x.reason.fix_label].map(q).join(",")));
     download(`pending_bills_services_${st.period?.id}.csv`, lines.join("\n"));
+  }
+
+  // ---------------- Round 2c: hierarchies of the opened period ----------------
+  const hierOf = (x) => x.id_main_mp || (String(x.point || "").startsWith("Main") ? x.id_mp : null);
+
+  async function loadHier() {
+    const per = st.period; if (!per) return;
+    el("pbl-hier-body").innerHTML = `<tr><td colspan="7" class="hint-text">Loading the hierarchies… (~10-40 s)</td></tr>`;
+    try {
+      const r = await call(`/api/pending-bills/hierarchies/${encodeURIComponent(per.id)}`, params());
+      if (st.period !== per) return;
+      st.hier = r;
+      el("pbl-dtab-hier-n").textContent = fmt(r.count);
+      el("pbl-hf-problem").innerHTML = `<option value="">All problems</option>` + r.by_problem.map((b) => `<option value="${esc(b.code)}">${esc(b.label)} (${fmt(b.count)})</option>`).join("");
+      el("pbl-hf-problem").value = st.hProblem;
+      renderHier();
+    } catch (err) {
+      el("pbl-hier-body").innerHTML = `<tr><td colspan="7" class="hint-text">Could not load: ${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  function hierRows() {
+    const r = st.hier; if (!r) return [];
+    const q = sgStd.terms(el("pbl-hf-search"));
+    return r.hierarchies.filter((h) => (!st.hProblem || h.problem.code === st.hProblem) &&
+      sgStd.matches(q, [h.id_main, h.main_niss, h.main_account, ...Object.keys(h.pending || {})]));
+  }
+
+  function renderHier() {
+    const r = st.hier; if (!r) return;
+    sgStd.kpis(el("pbl-hier-kpis"), [
+      { key: "", label: "Pending hierarchies", value: r.count, sub: "mains behind a missing service", tone: "info" },
+      { key: "", label: "Missing services in them", value: r.pending_services, sub: "this period", tone: "neutral" },
+      { key: "", label: "Problem: the main", value: r.problem_main, sub: "fix the main first", tone: "bad" },
+      { key: "", label: "Problem: secondaries", value: r.problem_secondary, sub: "the main is billed", tone: "warn" },
+    ], { active: null });
+    const rows = hierRows();
+    el("pbl-hier-body").innerHTML = rows.map((h) => {
+      const where = h.problem.where === "main" ? "bad" : h.problem.where === "secondary" ? "warn" : "neutral";
+      const reasons = Object.entries(h.pending_reasons || {}).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${esc(c)} ${fmt(n)}`).join(" · ");
+      return `<tr>` +
+        `<td><b>MP ${esc(h.id_main)}</b> <span class="pbl-point" data-p="${esc(h.main_kind)}">${esc(h.main_kind)}</span><div class="pbl-sub">NISS ${esc(h.main_niss || "-")} · acc ${esc(h.main_account || "-")}</div></td>` +
+        `<td>${sgStd.pill(h.m_rd || "no reading")}<div class="pbl-sub">${esc(h.m_rd_text)}${h.m_itb ? ` · ${esc(h.m_itb)}` : " · no item to bill"}</div></td>` +
+        `<td class="num"><b>${fmt(h.n_sec)}</b><div class="pbl-sub">${fmt(h.n_sec_09)} at 09 · ${fmt(h.n_sec_billed)} billed${h.n_sec_disc ? ` · ${fmt(h.n_sec_disc)} disconn.` : ""}</div></td>` +
+        `<td class="num"><b>${fmt(h.n_pending)}</b><div class="pbl-sub">${reasons}</div></td>` +
+        `<td><span class="pbl-lvl" data-l="${where}">Problem: ${esc(h.problem.where)}</span> <b>${esc(h.problem.label)}</b><div class="pbl-why">${esc(h.problem.why)}</div></td>` +
+        `<td>${h.problem.fix_page ? `<a href="#" data-pbl-fix="${esc(h.problem.fix_page)}">${esc(h.problem.fix_label)} →</a>` : "-"}</td>` +
+        `<td class="num"><button type="button" class="btn-pill-sm" data-pbl-hier="${esc(h.id_main)}">View hierarchy →</button></td></tr>`;
+    }).join("") || `<tr><td colspan="7" class="hint-text">No pending hierarchy in this period.</td></tr>`;
+    el("pbl-hier-count").textContent = `${fmt(rows.length)} of ${fmt(r.count)} hierarchies shown`;
+  }
+
+  function pendingSet(mainMp) {
+    const s = new Map();
+    const h = st.hier?.hierarchies.find((x) => String(x.id_main) === String(mainMp));
+    Object.entries(h?.pending || {}).forEach(([mp, reason]) => s.set(String(mp), reason));
+    (st.sdetail?.rows || []).filter((x) => String(hierOf(x)) === String(mainMp)).forEach((x) => s.set(String(x.id_mp), x.reason.code));
+    return { set: s, entry: h };
+  }
+
+  async function openHierarchy(mainMp) {
+    const per = st.period; if (!per || !mainMp) return;
+    st.hMain = String(mainMp); st.hdet = null;
+    const panel = el("pbl-hpanel"); panel.hidden = false;
+    el("pbl-hp-title").textContent = `Hierarchy of main MP ${mainMp}`;
+    el("pbl-hp-sub").textContent = `${per.name} · loading…`;
+    el("pbl-hp-verdict").innerHTML = ""; el("pbl-hp-kpis").innerHTML = "";
+    el("pbl-hp-body").innerHTML = `<tr><td colspan="7" class="hint-text">Loading the main and its secondaries…</td></tr>`;
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    const { set, entry } = pendingSet(mainMp);
+    const reasons = {}; set.forEach((r) => { reasons[r] = (reasons[r] || 0) + 1; });
+    try {
+      const r = await call(`/api/pending-bills/hierarchy/${encodeURIComponent(per.id)}/${encodeURIComponent(mainMp)}`, { pending_reasons: reasons });
+      if (st.hMain !== String(mainMp) || st.period !== per) return;
+      st.hdet = { ...r, pending: set };
+      renderHierarchy(entry);
+    } catch (err) {
+      el("pbl-hp-body").innerHTML = `<tr><td colspan="7" class="hint-text">Could not load: ${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  function renderHierarchy(entry) {
+    const r = st.hdet; if (!r) return;
+    const main = r.points.find((p) => p.role === "Main");
+    const prob = entry?.problem || r.problem || {};
+    el("pbl-hp-sub").textContent = `${st.period.name} · NISS ${main?.niss || "-"} · acc ${main?.account || "-"} · ${fmt(r.secondaries)} secondaries · ${(r.elapsed_ms / 1000).toFixed(1)} s`;
+    const lvl = prob.where === "main" ? "bad" : prob.where === "secondary" ? "warn" : "neutral";
+    el("pbl-hp-verdict").innerHTML = `<div class="pbl-verdict" data-l="${lvl}"><div><span class="pbl-lvl" data-l="${lvl}">Which is problematic: ${esc(prob.where || "-")}</span>` +
+      `<h3>${esc(prob.label || "No problem found")}</h3><p>${esc(prob.why || "")}</p></div>` +
+      (prob.fix_page ? `<a href="#" class="btn btn-pill" data-pbl-fix="${esc(prob.fix_page)}">Fix in ${esc(prob.fix_label)} →</a>` : "") + `</div>`;
+    sgStd.kpis(el("pbl-hp-kpis"), [
+      { key: "", label: "Secondaries", value: r.secondaries, sub: "not inactive", tone: "info" },
+      { key: "", label: "Problem", value: r.sec_problem, sub: "secondaries to fix", tone: r.sec_problem ? "bad" : "neutral" },
+      { key: "", label: "Waiting for the main", value: r.sec_wait, sub: "STTOBILL09", tone: "warn" },
+      { key: "", label: "Billed", value: r.sec_ok, sub: "this period", tone: "ok" },
+      { key: "", label: "Disconnected / other", value: r.sec_neutral, sub: "nothing to bill", tone: "neutral" },
+    ], { active: null });
+    el("pbl-hp-body").innerHTML = r.points.map((p) => {
+      const pend = r.pending.get(String(p.id_mp));
+      const bills = (p.bills || []).map((b) => `<span class="pbl-bill" data-t="${tone(b.status)}" title="Bill ${esc(b.id_bill)} · ${esc(b.status)}">${esc(b.service)} ${esc(short(b.status))}</span>`).join("");
+      const lv = p.status.level === "problem" ? "bad" : p.status.level === "wait" ? "warn" : p.status.level === "ok" ? "ok" : "neutral";
+      return `<tr class="pbl-hrow" data-l="${esc(p.status.level)}">` +
+        `<td><b>${esc(p.role)}</b> <span class="pbl-point" data-p="${esc(p.point)}">${esc(p.point)}</span><div class="pbl-sub">MP ${esc(p.id_mp)}${p.mp_status !== "1000STAMPO" ? ` · ${esc(p.mp_status === "2000STAMPO" ? "disconnected" : p.mp_status === "3000STAMPO" ? "inactive" : p.mp_status)}` : ""}</div></td>` +
+        `<td>${esc(p.niss || "-")}<div class="pbl-sub">acc ${esc(p.account || "-")}</div></td>` +
+        `<td>${p.read_status ? sgStd.pill(p.read_status) : `<span class="pbl-sub">no reading</span>`}<div class="pbl-sub">${esc(p.reading_type_name || "")} ${esc((p.reading_date || "").slice(0, 10))}</div></td>` +
+        `<td>${p.itb_status ? sgStd.pill(p.itb_status) : `<span class="pbl-sub">none</span>`}</td>` +
+        `<td><div class="pbl-bills">${bills || `<span class="pbl-sub">no bill</span>`}</div></td>` +
+        `<td>${pend ? `<b>yes</b><div class="pbl-sub">${esc(pend)}</div>` : `<span class="pbl-sub">-</span>`}</td>` +
+        `<td><span class="pbl-lvl" data-l="${lv}">${esc(p.status.label)}</span>` +
+        `${p.status.why ? `<div class="pbl-why">${esc(p.status.why)}</div>` : ""}${p.status.fix_page ? `<a href="#" data-pbl-fix="${esc(p.status.fix_page)}">${esc(p.status.fix_label)} →</a>` : ""}</td></tr>`;
+    }).join("");
+  }
+
+  function exportHierarchy() {
+    const r = st.hdet; if (!r) return;
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const head = ["Role", "Point", "ID_MEASURING_POINT", "MP status", "NISS", "Account", "READ_STATUS", "Reading type", "Reading date", "ITB status", "Bills", "In Pending Bills", "Status", "Why"];
+    const lines = [head.join(",")].concat(r.points.map((p) => [p.role, p.point, p.id_mp, p.mp_status, p.niss, p.account, p.read_status, p.reading_type_name,
+      p.reading_date, p.itb_status, (p.bills || []).map((b) => `${b.service} ${b.status} ${b.id_bill}`).join("; "), r.pending.get(String(p.id_mp)) || "",
+      p.status.label, p.status.why].map(q).join(",")));
+    download(`pending_bills_hierarchy_${r.main_mp}_${r.period_id}.csv`, lines.join("\n"));
   }
 
   async function loadBillDetail() {
@@ -427,6 +592,7 @@
     const cm = e.target.closest("[data-pbl-chart-mode]"); if (cm) { st.chartMode = cm.dataset.pblChartMode; renderChart(); return; }
     const rs = e.target.closest("[data-pbl-reason]");
     if (rs) { st.reasonFilter = st.reasonFilter === rs.dataset.pblReason ? null : rs.dataset.pblReason; st.serviceFilter = null; renderSvc(); return; }
+    const hl = e.target.closest("[data-pbl-hier]"); if (hl) { e.preventDefault(); openHierarchy(hl.dataset.pblHier); return; }
     const op = e.target.closest("[data-pbl-open-svc]"); if (op) { openPeriod(op.dataset.pblOpenSvc, "svc"); }
   });
   el("pbl-svc-periods-body")?.addEventListener("keydown", (e) => { if (e.key !== "Enter") return; const tr = e.target.closest("[data-pbl-open-svc]"); if (tr) openPeriod(tr.dataset.pblOpenSvc, "svc"); });
@@ -434,9 +600,14 @@
   el("pbl-svc-periods-export")?.addEventListener("click", exportSvcPeriods);
   el("pbl-sf-reason")?.addEventListener("change", (e) => { st.sReason = e.target.value; renderSvcDetail(); });
   el("pbl-sf-service")?.addEventListener("change", (e) => { st.sService = e.target.value; renderSvcDetail(); });
+  el("pbl-sf-point")?.addEventListener("change", (e) => { st.sPoint = e.target.value; renderSvcDetail(); });
   el("pbl-sf-search")?.addEventListener("input", () => renderSvcDetail());
-  el("pbl-sf-clear")?.addEventListener("click", () => { st.sReason = ""; st.sService = ""; el("pbl-sf-reason").value = ""; el("pbl-sf-service").value = ""; el("pbl-sf-search").value = ""; renderSvcDetail(); });
+  el("pbl-sf-clear")?.addEventListener("click", () => { st.sReason = ""; st.sService = ""; st.sPoint = ""; el("pbl-sf-reason").value = ""; el("pbl-sf-service").value = ""; el("pbl-sf-point").value = ""; el("pbl-sf-search").value = ""; renderSvcDetail(); });
   el("pbl-sdetail-export")?.addEventListener("click", exportSvcDetail);
+  el("pbl-hf-problem")?.addEventListener("change", (e) => { st.hProblem = e.target.value; renderHier(); });
+  el("pbl-hf-search")?.addEventListener("input", () => renderHier());
+  el("pbl-hp-close")?.addEventListener("click", () => { el("pbl-hpanel").hidden = true; st.hdet = null; st.hMain = null; });
+  el("pbl-hp-export")?.addEventListener("click", exportHierarchy);
   sgStd.selection(el("pbl-sdetail-table"), { allId: "pbl-sdetail-all" });
   el("pbl-periods-export")?.addEventListener("click", exportPeriods);
   el("pbl-back")?.addEventListener("click", () => { showMain(); renderSvc(); renderMain(); });

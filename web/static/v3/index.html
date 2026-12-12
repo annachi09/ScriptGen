@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ScriptGen</title>
+  <!-- RJ 2026-12-10/11 Menu v3 prototype - separate page (structure shared with v2: /v2/v2-map.js); the classic app (/) runs unchanged in the frame below -->
+  <link rel="stylesheet" href="/v3/v3.css" />
+</head>
+<body class="v2-booting">
+  <header class="top" id="v2-top">
+    <a class="brand" href="#/" title="ScriptGen v3 - Home">
+      <span class="mark" id="v2-mark"></span><span class="brand-t">ScriptGen<em>v3</em></span>
+    </a>
+    <nav class="areas" id="v2-areas" aria-label="Areas"></nav>
+    <div class="top-r">
+      <button type="button" class="search" id="v2-search" aria-label="Search (Ctrl K)">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <span>Search</span><kbd>Ctrl K</kbd>
+      </button>
+      <button type="button" class="ibtn on-dark" id="v2-theme" title="Light / dark">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+      <a class="classic" href="/" title="Back to the classic menu">Classic</a>
+      <span class="avatar" id="v2-avatar">?</span>
+    </div>
+    <div class="progress" id="v2-progress"></div>
+  </header>
+  <div class="mega" id="v2-mega" hidden></div>
+
+  <section class="hero" id="v2-bar" hidden></section>
+
+  <main class="stage">
+    <iframe id="v2-frame" class="frame" src="/" title="ScriptGen tool"></iframe>
+    <div class="page" id="v2-page" hidden></div>
+    <div class="boot"><span class="spin"></span>Starting ScriptGen…</div>
+  </main>
+
+  <div class="pal" id="v2-pal" hidden role="dialog" aria-modal="true" aria-label="Search">
+    <div class="pal-box">
+      <div class="pal-in">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="v2-pal-in" type="text" placeholder="Jump to a tool, a tab or an old menu name…" autocomplete="off" spellcheck="false" />
+        <kbd>Esc</kbd>
+      </div>
+      <div class="pal-list" id="v2-pal-list"></div>
+      <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span class="r">Old names work: "double itb", "wrong bill", "case 5"</span></div>
+    </div>
+  </div>
+  <div class="toast" id="v2-toast" hidden></div>
+
+  <script src="/v2/v2-map.js"></script>
+  <script src="/v3/v3.js"></script>
+</body>
+</html>

@@ -888,6 +888,25 @@ def pending_bills_services_period(period_id: int, body: PendingBillsRequest, use
                                refs=_find_inputs(body))
 
 
+# RJ 2026-12-10 Round 2c: hierarchies of a period (main, secondaries, which is problematic and why) + View hierarchy.
+class PendingBillsHierarchyRequest(BaseModel):
+    pending_reasons: dict[str, int] = Field(default_factory=dict)   # the period's missing services under this main, by reason
+
+
+@app.post("/api/pending-bills/hierarchies/{period_id}")
+def pending_bills_hierarchies(period_id: int, body: PendingBillsRequest, user: str = Depends(require_login)):
+    from web import pending_bills
+    return _pending_bills_call(pending_bills.hierarchies, period_id, body.from_ym or None, body.to_ym or None,
+                               refs=_find_inputs(body))
+
+
+@app.post("/api/pending-bills/hierarchy/{period_id}/{main_mp}")
+def pending_bills_hierarchy(period_id: int, main_mp: int, body: PendingBillsHierarchyRequest,
+                            user: str = Depends(require_login)):
+    from web import pending_bills
+    return _pending_bills_call(pending_bills.hierarchy_detail, period_id, main_mp, pending_reasons=body.pending_reasons)
+
+
 @app.post("/api/pending-bills/estimates")
 def pending_bills_estimates(body: PendingBillsEstimatesRequest, user: str = Depends(require_login)):
     from web import pending_bills

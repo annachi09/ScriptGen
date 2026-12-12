@@ -301,6 +301,9 @@ def build_periods_query(since_year: int = 2023) -> str:
 # Why = first match on the service's newest cycle / direct-connection reading of that period (GCGT_RE_READING by NISS
 # = ID_SECTOR_SUPPLY + ID_BILLING_PERIOD, TIPTL00003 / 00005 - the same reading types as RJ's estimates) and its newest
 # item to bill of that period (GCCOM_BILLING_SERVICE -> GCCOM_ITEMS_TO_BILL). Order = the order below.
+# Round 2b (RJ 2026-12-10): + measuring point type (POINT_KIND) and reason NORMHIER (STTOBILL09 on a Normal point),
+# + in the detail the account's services ("4 services · 3 with a bill") and the bills already created in the period,
+# + per period the accounts waiting at 0015 with no Water / Elec missing (held by something else).
 # Live 2026-12-10 (Jan-Nov 2026): 1,202 services (Water 843, Electricity 359); hierarchy 437, ITB anomalous 356, not
 # calculated 130, no reading 114, reading anomalous 97, reading billed no bill 43, terminated 18, other 7.
 # October 2026: 293 (hierarchy 112, ITB anomalous 86, no reading 45, reading anomalous 24, not calculated 19, gap 7).
@@ -311,8 +314,17 @@ SERVICE_NAME = {1: "Electricity", 19: "Water"}
 SERVICE_STATUSES_BILLABLE = ("ESTSC00002", "ESTSC00007", "ESTSC00003")   # active, suspended, terminating
 PENDING_ANOMALY_STATUSES = ("ESTAN00001", "ESTAN00002", "ESTAN00006", "ESTAN00007", "ESTAN00009")
 
+# RJ 2026-12-10 (round 2b): "tell if the service is a main, secondary or normal" - GCGT_RE_MEASUREMENT_POINT.MP_TYPE,
+# codes as confirmed live in app/core/hierarchy_analysis.py (GCGT_RE_MP_TYPE lookup). The point used = the one the
+# period's reading was taken on, else the supply's non-inactive (not 3000STAMPO) point, newest first.
+# October 2026 (293 services): Secondary 164, Normal 117, Main 11, Main coupled 1; every secondary has ID_MAIN_MP.
+POINT_KIND = {"TIPEQM0003": "Main", "TIPEQM0005": "Main coupled", "TIPEQM0002": "Secondary",
+              "TIPEQM0001": "Normal", "TIPEQM0004": "Control"}
+
 # code -> (label, why, fix menu page id or "", fix menu label, colour). Order = the CASE order in _REASON_CASE.
 MISSING_REASONS = {
+    "NORMHIER": ("Normal point held in hierarchy", "Item to bill STTOBILL09 on a Normal measuring point - it has no main point to wait for.",
+                 "wrongstuckhierarchy", "Stuck Hierarchy ITBs", "#a855f7"),
     "HIER": ("Waiting for hierarchy", "Reading sent to bill, item to bill STTOBILL09 - the main point's reading is not processed yet.",
              "wrongstuckhierarchy", "Stuck Hierarchy ITBs", "#7c3aed"),
     "ITBANOM": ("Item to bill anomalous", "Item to bill STTOBILL00 - a billing anomaly is pending on it.",
@@ -330,7 +342,8 @@ MISSING_REASONS = {
 }
 
 _REASON_CASE = (
-    "CASE WHEN it.STATUS = 'STTOBILL09' THEN 'HIER'\n"
+    "CASE WHEN it.STATUS = 'STTOBILL09' AND mp.MP_TYPE = 'TIPEQM0001' THEN 'NORMHIER'\n"
+    "            WHEN it.STATUS = 'STTOBILL09' THEN 'HIER'\n"
     "            WHEN it.STATUS = 'STTOBILL00' THEN 'ITBANOM'\n"
     "            WHEN rd.READ_STATUS IS NULL THEN 'NOREAD'\n"
     "            WHEN rd.READ_STATUS = '5000STSRED' THEN 'RDANOM'\n"
@@ -361,27 +374,40 @@ def _missing_services_cte(from_ym: str, to_ym: str, *, refs: Iterable[str] | Non
         "x AS (\n"
         "  SELECT s.*, rd.ID_READING, rd.READ_STATUS, rd.READING_TYPE, rd.READING_DATE,\n"
         "         it.ID_ITEM_TO_BILL, it.STATUS AS ITB_STATUS,\n"
+        "         mp.ID_MEASURING_POINT AS ID_MP, mp.MP_TYPE, mp.ID_MAIN_MP, mp.STATUS AS MP_STATUS,\n"
         f"         {_REASON_CASE} AS REASON\n"
         "  FROM svc s\n"
-        "  OUTER APPLY (SELECT TOP 1 r.ID_READING, r.READ_STATUS, r.READING_TYPE, r.READING_DATE FROM GCGT_RE_READING r\n"
+        "  OUTER APPLY (SELECT TOP 1 r.ID_READING, r.ID_MEASURING_POINT, r.READ_STATUS, r.READING_TYPE, r.READING_DATE\n"
+        "               FROM GCGT_RE_READING r\n"
         "               WHERE r.ID_SECTOR_SUPPLY = s.ID_SECTOR_SUPPLY AND r.ID_BILLING_PERIOD = s.ID_BILLING_PERIOD\n"
         "                 AND r.READING_TYPE IN ('TIPTL00003', 'TIPTL00005')\n"
         "               ORDER BY r.READING_DATE DESC, r.ID_READING DESC) rd\n"
         "  OUTER APPLY (SELECT TOP 1 i.ID_ITEM_TO_BILL, i.STATUS FROM GCCOM_BILLING_SERVICE bs\n"
         "               JOIN GCCOM_ITEMS_TO_BILL i ON i.ID_BILLING_SERVICE = bs.ID_BILLING_SERVICE\n"
         "               WHERE bs.ID_CONTRACTED_SERVICE = s.ID_CONTRACTED_SERVICE AND i.ID_BILLING_PERIOD = s.ID_BILLING_PERIOD\n"
-        "               ORDER BY i.CREATION_DATE DESC, i.ID_ITEM_TO_BILL DESC) it)\n"
+        "               ORDER BY i.CREATION_DATE DESC, i.ID_ITEM_TO_BILL DESC) it\n"
+        "  OUTER APPLY (SELECT TOP 1 m.ID_MEASURING_POINT, m.MP_TYPE, m.ID_MAIN_MP, m.STATUS FROM GCGT_RE_MEASUREMENT_POINT m\n"
+        "               WHERE m.ID_SECTOR_SUPPLY = s.ID_SECTOR_SUPPLY\n"
+        "               ORDER BY CASE WHEN m.ID_MEASURING_POINT = rd.ID_MEASURING_POINT THEN 0 ELSE 1 END,\n"
+        "                        CASE WHEN m.STATUS = '3000STAMPO' THEN 1 ELSE 0 END, m.ID_MEASURING_POINT DESC) mp)\n"
     )
 
 
 def build_missing_services_summary_query(from_ym: str, to_ym: str, *, refs: Iterable[str] | None = None) -> str:
-    """Main page graph: missing services per period x service x reason."""
+    """Main page graph: missing services per period x service x reason x measuring point type, plus (KIND = 'ACC_OTHER')
+    per period the accounts waiting at 0015 with NO Water / Elec service missing - held by something else (Rate,
+    Sanitary, ...), counted so they are not lost (RJ 2026-12-10, round 2b)."""
     return _missing_services_cte(from_ym, to_ym, refs=refs) + (
-        "SELECT ID_BILLING_PERIOD, MAX(PERIOD_NAME) AS PERIOD_NAME, MAX(PERIOD_DATE) AS PERIOD_DATE, ID_OFFERED_SERVICE, REASON,\n"
-        "       COUNT(*) AS SERVICES, COUNT(DISTINCT REFERENCE) AS ACCOUNTS\n"
+        "SELECT 'SVC' AS KIND, ID_BILLING_PERIOD, MAX(PERIOD_NAME) AS PERIOD_NAME, MAX(PERIOD_DATE) AS PERIOD_DATE,\n"
+        "       ID_OFFERED_SERVICE, REASON, MP_TYPE, COUNT(*) AS SERVICES, COUNT(DISTINCT REFERENCE) AS ACCOUNTS\n"
         "FROM x\n"
-        "GROUP BY ID_BILLING_PERIOD, ID_OFFERED_SERVICE, REASON\n"
-        "ORDER BY PERIOD_DATE, ID_OFFERED_SERVICE, SERVICES DESC;"
+        "GROUP BY ID_BILLING_PERIOD, ID_OFFERED_SERVICE, REASON, MP_TYPE\n"
+        "UNION ALL\n"
+        "SELECT 'ACC_OTHER', a.ID_BILLING_PERIOD, MAX(a.PERIOD_NAME), MAX(a.PERIOD_DATE), NULL, NULL, NULL, 0, COUNT(*)\n"
+        "FROM acc a\n"
+        "WHERE NOT EXISTS (SELECT 1 FROM svc s WHERE s.ID_PAYMENT_FORM = a.ID_PAYMENT_FORM AND s.ID_BILLING_PERIOD = a.ID_BILLING_PERIOD)\n"
+        "GROUP BY a.ID_BILLING_PERIOD\n"
+        "ORDER BY KIND DESC, PERIOD_DATE, ID_OFFERED_SERVICE, SERVICES DESC;"
     )
 
 
@@ -393,12 +419,125 @@ def build_missing_services_detail_query(period_id: int, from_ym: str, to_ym: str
     return _missing_services_cte(from_ym, to_ym, refs=refs, period_id=period_id) + (
         f"SELECT TOP {int(limit)} x.REFERENCE, x.ID_PAYMENT_FORM, x.ID_CONTRACTED_SERVICE, x.ID_OFFERED_SERVICE, x.CS_STATUS,\n"
         "       ss.NISS, x.ID_READING, x.READ_STATUS, x.READING_TYPE, x.READING_DATE, x.ID_ITEM_TO_BILL, x.ITB_STATUS,\n"
-        "       an.ID_ANOMALOUS, an.ANOMALOUS_STATUS, an.DETECTION_DATE, x.REASON\n"
+        "       an.ID_ANOMALOUS, an.ANOMALOUS_STATUS, an.DETECTION_DATE, x.REASON,\n"
+        "       x.ID_MP, x.MP_TYPE, x.MP_STATUS, x.ID_MAIN_MP, mss.NISS AS MAIN_NISS,\n"
+        "       ac.N_SVC, ac.N_SVC_BILLED, bl.BILLS\n"
         "FROM x\n"
         "LEFT JOIN GCCOM_SECTOR_SUPPLY ss ON ss.ID_SECTOR_SUPPLY = x.ID_SECTOR_SUPPLY\n"
+        "LEFT JOIN GCGT_RE_MEASUREMENT_POINT mm ON mm.ID_MEASURING_POINT = x.ID_MAIN_MP\n"
+        "LEFT JOIN GCCOM_SECTOR_SUPPLY mss ON mss.ID_SECTOR_SUPPLY = mm.ID_SECTOR_SUPPLY\n"
+        # RJ 2026-12-10: "in the detail, i want to see also the bills that are created already, and how many services"
+        # (no subquery inside SUM() in SQL Server - count the non-null side of an OUTER APPLY instead)
+        "OUTER APPLY (SELECT COUNT(*) AS N_SVC, COUNT(hb.HAS_BILL) AS N_SVC_BILLED\n"
+        "             FROM GCCOM_CONTRACTED_SERVICE c\n"
+        "             OUTER APPLY (SELECT TOP 1 1 AS HAS_BILL FROM GCCOM_BILL b3 WHERE b3.ID_CONTRACTED_SERVICE = c.ID_CONTRACTED_SERVICE\n"
+        "                          AND b3.ID_BILLING_PERIOD = x.ID_BILLING_PERIOD) hb\n"
+        f"             WHERE c.ID_PAYMENT_FORM = x.ID_PAYMENT_FORM AND c.STATUS IN ({', '.join(format_sql_literal(v) for v in SERVICE_STATUSES_BILLABLE)})) ac\n"
+        "OUTER APPLY (SELECT STRING_AGG(CAST(CONCAT(ISNULL(o.NAME_TYPE, CAST(b4.ID_OFFERED_SERVICE AS varchar(15))), '|', b4.BILLING_STATUS, '|',\n"
+        "                                          b4.ID_BILL) AS varchar(120)), ';') AS BILLS\n"
+        "             FROM GCCOM_BILL b4\n"
+        "             OUTER APPLY (SELECT TOP 1 co.NAME_TYPE FROM GCCOM_COMPANY_OFFERED_SERVICE co\n"
+        "                          WHERE co.ID_OFFERED_SERVICE = b4.ID_OFFERED_SERVICE) o\n"
+        "             WHERE b4.ID_PAYMENT_FORM = x.ID_PAYMENT_FORM AND b4.ID_BILLING_PERIOD = x.ID_BILLING_PERIOD) bl\n"
         "OUTER APPLY (SELECT TOP 1 a.ID_ANOMALOUS, a.ANOMALOUS_STATUS, a.DETECTION_DATE FROM GCCOM_BILLING_SERVICE bs\n"
         "             JOIN GCCOM_ANOMALOUS a ON a.ID_BILLING_SERVICE = bs.ID_BILLING_SERVICE\n"
         f"             WHERE bs.ID_CONTRACTED_SERVICE = x.ID_CONTRACTED_SERVICE AND a.ANOMALOUS_STATUS IN ({an})\n"
         "             ORDER BY a.DETECTION_DATE DESC, a.ID_ANOMALOUS DESC) an\n"
         "ORDER BY x.REASON, x.ID_OFFERED_SERVICE, x.REFERENCE;"
+    )
+
+
+# --- Round 2c: hierarchies (RJ 2026-12-10) --------------------------------------------------------------------------
+# RJ: "for Pending bills, create a tab for each billing period, i want to see the hierarchies that are pending, so you
+# need to show me the main, and the secondaries and Identify which is problematic" + "if its also a hierarch, add a link
+# to open the hierarchy detail for that period, list main, and all secondaries and identify which is problematic and why
+# it is problematic" + "i mean in the deatail" -> design screens 4 + 5 -> "proceed".
+# A pending hierarchy (per period) = a main measuring point (MP_TYPE Main / Main coupled) that is itself one of the
+# period's missing services, or is the ID_MAIN_MP of one. Per main: its newest reading of the period (any type - a
+# main's billable reading can be a distribution reading, TIPTL00017), newest item to bill and bill of its supply, and
+# counts over its non-inactive secondaries (ID_MAIN_MP = main, STATUS <> 3000STAMPO). Which point is the problem and
+# why is decided in web/pending_bills.py (hierarchy_problem / point_status) from these raw values.
+# Live October 2026: 13 mains behind the 108 "waiting for hierarchy" secondaries - main reading 5000 x9, no calculated
+# cycle reading x2 (newest is installation / control), main terminated 8000 x1, main billed + 3 secondaries still at
+# STTOBILL09 x1 (main MP 120929: 26 secondaries, 16 billed, 7 disconnected).
+MAIN_POINT_TYPES = ("TIPEQM0003", "TIPEQM0005")
+
+
+def _point_cols(alias: str, period: str) -> str:
+    """Newest reading (by measuring point), newest item to bill + bills (by the point's supply) of one point."""
+    return (
+        f"  OUTER APPLY (SELECT TOP 1 r.ID_READING, r.READ_STATUS, r.READING_TYPE, r.READING_DATE FROM GCGT_RE_READING r\n"
+        f"               WHERE r.ID_MEASURING_POINT = {alias}.ID_MEASURING_POINT AND r.ID_BILLING_PERIOD = {period}\n"
+        f"               ORDER BY r.READING_DATE DESC, r.ID_READING DESC) {alias}rd\n"
+        f"  OUTER APPLY (SELECT TOP 1 i.ID_ITEM_TO_BILL, i.STATUS FROM GCCOM_CONTRACTED_SERVICE c\n"
+        f"               JOIN GCCOM_BILLING_SERVICE bs ON bs.ID_CONTRACTED_SERVICE = c.ID_CONTRACTED_SERVICE\n"
+        f"               JOIN GCCOM_ITEMS_TO_BILL i ON i.ID_BILLING_SERVICE = bs.ID_BILLING_SERVICE\n"
+        f"               WHERE c.ID_SECTOR_SUPPLY = {alias}.ID_SECTOR_SUPPLY AND i.ID_BILLING_PERIOD = {period}\n"
+        f"               ORDER BY i.CREATION_DATE DESC, i.ID_ITEM_TO_BILL DESC) {alias}it\n"
+        f"  OUTER APPLY (SELECT TOP 1 1 AS X FROM GCCOM_CONTRACTED_SERVICE c JOIN GCCOM_BILL b ON b.ID_CONTRACTED_SERVICE = c.ID_CONTRACTED_SERVICE\n"
+        f"               WHERE c.ID_SECTOR_SUPPLY = {alias}.ID_SECTOR_SUPPLY AND b.ID_BILLING_PERIOD = {period}) {alias}bl\n"
+    )
+
+
+def build_hierarchies_query(period_id: int, from_ym: str, to_ym: str, *, refs: Iterable[str] | None = None) -> str:
+    """Period view, tab Hierarchies: one row per pending hierarchy (main) with the main's reading / item to bill / bill,
+    its secondaries' counts and which of the period's missing services hang on it (PENDING_MPS)."""
+    pid = format_sql_literal(int(period_id))
+    mains = ", ".join(format_sql_literal(t) for t in MAIN_POINT_TYPES)
+    return _missing_services_cte(from_ym, to_ym, refs=refs, period_id=period_id) + (
+        ",\nhm AS (\n"
+        f"  SELECT CASE WHEN x.ID_MAIN_MP IS NOT NULL THEN x.ID_MAIN_MP ELSE x.ID_MP END AS ID_MAIN, COUNT(*) AS N_PENDING,\n"
+        "         STRING_AGG(CAST(CONCAT(x.ID_MP, ':', x.REASON) AS varchar(60)), ',') AS PENDING_MPS\n"
+        "  FROM x\n"
+        f"  WHERE x.ID_MAIN_MP IS NOT NULL OR x.MP_TYPE IN ({mains})\n"
+        "  GROUP BY CASE WHEN x.ID_MAIN_MP IS NOT NULL THEN x.ID_MAIN_MP ELSE x.ID_MP END)\n"
+        "SELECT hm.ID_MAIN, hm.N_PENDING, hm.PENDING_MPS, mm.MP_TYPE AS M_TYPE, mm.STATUS AS M_STATUS, ss.NISS AS M_NISS,\n"
+        "       (SELECT TOP 1 pf.REFERENCE FROM GCCOM_CONTRACTED_SERVICE c JOIN GCCOM_PAYMENT_FORM pf ON pf.ID_PAYMENT_FORM = c.ID_PAYMENT_FORM\n"
+        "        WHERE c.ID_SECTOR_SUPPLY = mm.ID_SECTOR_SUPPLY ORDER BY c.ID_CONTRACTED_SERVICE DESC) AS M_ACCOUNT,\n"
+        "       mmrd.READ_STATUS AS M_RD, mmrd.READING_TYPE AS M_RT, mmrd.READING_DATE AS M_RD_DATE, mmit.STATUS AS M_ITB,\n"
+        "       CASE WHEN mmbl.X IS NULL THEN 0 ELSE 1 END AS M_BILL,\n"
+        "       sec.N_SEC, sec.N_SEC_09, sec.N_SEC_BILLED, sec.N_SEC_RDPROB, sec.N_SEC_DISC\n"
+        "FROM hm\n"
+        "JOIN GCGT_RE_MEASUREMENT_POINT mm ON mm.ID_MEASURING_POINT = hm.ID_MAIN\n"
+        "LEFT JOIN GCCOM_SECTOR_SUPPLY ss ON ss.ID_SECTOR_SUPPLY = mm.ID_SECTOR_SUPPLY\n"
+        + _point_cols("mm", pid) +
+        "  OUTER APPLY (\n"
+        "    SELECT COUNT(*) AS N_SEC,\n"
+        "           SUM(CASE WHEN spit.STATUS = 'STTOBILL09' THEN 1 ELSE 0 END) AS N_SEC_09,\n"
+        "           COUNT(spbl.X) AS N_SEC_BILLED,\n"
+        "           SUM(CASE WHEN sp.STATUS = '1000STAMPO' AND spbl.X IS NULL AND ISNULL(spit.STATUS, '') <> 'STTOBILL09'\n"
+        "                     AND (sprd.READ_STATUS IS NULL OR sprd.READ_STATUS IN ('5000STSRED', '1000STSRED', '4000STSRED'))\n"
+        "                    THEN 1 ELSE 0 END) AS N_SEC_RDPROB,\n"
+        "           SUM(CASE WHEN sp.STATUS <> '1000STAMPO' THEN 1 ELSE 0 END) AS N_SEC_DISC\n"
+        "    FROM GCGT_RE_MEASUREMENT_POINT sp\n"
+        + _point_cols("sp", pid).replace("\n  OUTER APPLY", "\n    OUTER APPLY").replace("  OUTER APPLY", "    OUTER APPLY", 1) +
+        "    WHERE sp.ID_MAIN_MP = hm.ID_MAIN AND sp.STATUS <> '3000STAMPO') sec\n"
+        "ORDER BY sec.N_SEC_09 DESC, hm.N_PENDING DESC;"
+    )
+
+
+def build_hierarchy_detail_query(period_id: int, main_mp: int) -> str:
+    """View hierarchy: the main + all its non-inactive secondaries, each with reading, item to bill, bills of the period."""
+    pid = format_sql_literal(int(period_id))
+    mp = format_sql_literal(int(main_mp))
+    return (
+        "WITH pts AS (\n"
+        "  SELECT 'Main' AS ROLE, ID_MEASURING_POINT, MP_TYPE, STATUS, ID_SECTOR_SUPPLY, ID_MAIN_MP FROM GCGT_RE_MEASUREMENT_POINT\n"
+        f"  WHERE ID_MEASURING_POINT = {mp}\n"
+        "  UNION ALL\n"
+        "  SELECT 'Secondary', ID_MEASURING_POINT, MP_TYPE, STATUS, ID_SECTOR_SUPPLY, ID_MAIN_MP FROM GCGT_RE_MEASUREMENT_POINT\n"
+        f"  WHERE ID_MAIN_MP = {mp} AND STATUS <> '3000STAMPO')\n"
+        "SELECT p.ROLE, p.ID_MEASURING_POINT, p.MP_TYPE, p.STATUS AS MP_STATUS, ss.NISS,\n"
+        "       (SELECT TOP 1 pf.REFERENCE FROM GCCOM_CONTRACTED_SERVICE c JOIN GCCOM_PAYMENT_FORM pf ON pf.ID_PAYMENT_FORM = c.ID_PAYMENT_FORM\n"
+        "        WHERE c.ID_SECTOR_SUPPLY = p.ID_SECTOR_SUPPLY ORDER BY c.ID_CONTRACTED_SERVICE DESC) AS ACCOUNT,\n"
+        "       prd.ID_READING, prd.READ_STATUS, prd.READING_TYPE, prd.READING_DATE, pit.ID_ITEM_TO_BILL, pit.STATUS AS ITB_STATUS,\n"
+        "       (SELECT STRING_AGG(CAST(CONCAT(ISNULL(o.NAME_TYPE, CAST(b.ID_OFFERED_SERVICE AS varchar(15))), '|', b.BILLING_STATUS, '|', b.ID_BILL)\n"
+        "                               AS varchar(120)), ';')\n"
+        "        FROM GCCOM_CONTRACTED_SERVICE c JOIN GCCOM_BILL b ON b.ID_CONTRACTED_SERVICE = c.ID_CONTRACTED_SERVICE\n"
+        "        OUTER APPLY (SELECT TOP 1 co.NAME_TYPE FROM GCCOM_COMPANY_OFFERED_SERVICE co WHERE co.ID_OFFERED_SERVICE = b.ID_OFFERED_SERVICE) o\n"
+        f"        WHERE c.ID_SECTOR_SUPPLY = p.ID_SECTOR_SUPPLY AND b.ID_BILLING_PERIOD = {pid}) AS BILLS\n"
+        "FROM pts p\n"
+        "LEFT JOIN GCCOM_SECTOR_SUPPLY ss ON ss.ID_SECTOR_SUPPLY = p.ID_SECTOR_SUPPLY\n"
+        + _point_cols("p", pid).replace("pbl", "pbx") +
+        "ORDER BY CASE p.ROLE WHEN 'Main' THEN 0 ELSE 1 END, ss.NISS;"
     )
