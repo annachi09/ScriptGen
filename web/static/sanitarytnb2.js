@@ -55,12 +55,14 @@
         `${String(r.same_amount) === "1" ? " · same amount" : " · amounts differ"}</small>` : ""}</td>
       <td><b>${esc(r.reference)}</b><br><small class="hint-text">ID_PAYMENT_FORM ${esc(r.id_payment_form)}</small></td>
       <td>${esc(r.customer_name)}</td>
+      <td>${r.tnb_rccs ? `<b>${esc(r.tnb_rccs)}</b> <small class="hint-text">${esc(r.tnb_rccs_status_en)}</small>` : '<span class="hint-text">-</span>'}</td>
+      <td class="mono" title="GCCC_COMPLAINT.CREATE_DATE - latest TNB RCCS on the account (RJ 2026-12-20)">${esc(r.tnb_rccs_date) || "-"}</td>
       <td>${esc(r.bill_number)}<br><small class="hint-text">id ${esc(r.id_bill)} · created ${esc(String(r.create_date || "").slice(0, 19))} · period ${esc(r.id_billing_period)}</small></td>
       <td style="text-align:right;"><b>${money(r.total_amount)}</b></td>
       <td>CS ${esc(r.id_contracted_service)} <span class="sg-pill" data-tone="${r.cs_status === "ESTSC00002" ? "ok" : "neutral"}">${esc(r.cs_status_name)}</span>
         <br><small class="hint-text">${esc(day(r.cs_from))} → ${esc(day(r.cs_end) || "-")}</small></td>
       <td>${creditCell(r)}</td></tr>`;
-    }).join("") || `<tr><td colspan="7" class="hint-text">${S.rows.length ? "No row matches the filter." : (S.loaded ? "No sanitary sector supply has two TNB bills on the same date." : "Scanning…")}</td></tr>`;
+    }).join("") || `<tr><td colspan="9" class="hint-text">${S.rows.length ? "No row matches the filter." : (S.loaded ? "No sanitary sector supply has two TNB bills on the same date." : "Scanning…")}</td></tr>`;
     el("stt-export-btn").disabled = el("stt-copy-btn").disabled = !S.rows.length;
   }
 
@@ -79,7 +81,7 @@
 
   const COLS = ["grp_key", "niss", "id_sector_supply", "billing_date", "same_amount", "n_bills", "pair_credit", "reference", "id_payment_form",
     "customer_name", "id_bill", "bill_number", "billing_status", "create_date", "id_billing_period", "total_amount", "id_contracted_service",
-    "cs_status", "cs_from", "cs_end", "n_credit", "credit_amount", "credit_bills"];
+    "cs_status", "cs_from", "cs_end", "n_credit", "credit_amount", "credit_bills", "tnb_rccs", "tnb_rccs_date", "tnb_rccs_status_en"];
   function exportCsv() {
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const csv = [COLS.map((c) => c.toUpperCase()).join(","), ...visible().map((r) => COLS.map((c) => q(r[c])).join(","))].join("\r\n");

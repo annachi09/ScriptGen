@@ -34,6 +34,21 @@ from .search_inputs import sql_list
 TIPOLOGIES = ("FOCSDEME07", "FOCSDEME19", "FOCSDENM07", "FOCSDENM19", "FOCSDNET07", "FOCSDNET19",
               "FOCSDWME08", "FOCSDWME19", "FOCSDWNM08", "FOCSDWNM19", "ROCSDEME07", "ROCSDNET07")
 
+# RJ 2026-12-20: "for the dunning, create a new dashboard for Termination due to non payment, same format for the
+# Disconnection but this time the WO generated are : (...)". Same query / KPIs / graph, only the work-order types differ.
+TERMINATION_TIPOLOGIES = ("FOCSDEME28", "FOCSDENM28", "FOCSDNET28", "FOCSDWME28", "FOCSDWME41", "FOCSDWNM28",
+                          "NECSDEME28", "RNCSDEME28", "ROCSDEME28", "ROCSDNET28")
+KINDS = {"disconnection": TIPOLOGIES, "termination": TERMINATION_TIPOLOGIES}
+KIND_LABEL = {"disconnection": "Disconnection", "termination": "Termination"}
+
+
+def tipologies(kind: str | None) -> tuple[str, ...]:
+    k = (kind or "disconnection").lower()
+    if k not in KINDS:
+        raise ValueError("kind must be disconnection or termination.")
+    return KINDS[k]
+
+
 # status code -> group shown on the dashboard
 STATUS_GROUP = {"ACTSTA0014": "resolved", "ACTSTA0003": "cancelled", "ACTSTA0023": "interrupted"}
 GROUP_LABEL = {"resolved": "Resolved", "open": "Open", "interrupted": "Interrupted", "cancelled": "Cancelled"}
@@ -53,16 +68,18 @@ def window(date_from: str | None, date_to: str | None, days: int = 7) -> tuple[_
     return d_from, d_to
 
 
-def build_details_query(d_from: _dt.date, d_to: _dt.date, inputs: list[str] | None = None) -> str:
+def build_details_query(d_from: _dt.date, d_to: _dt.date, inputs: list[str] | None = None,
+                        kind: str = "disconnection") -> str:
     """RJ's report query for GENERATION_DATE in [d_from, d_to] (dates inclusive). inputs narrow it to work orders /
     accounts / meter numbers."""
     end_excl = d_to + _dt.timedelta(days=1)
+    types = tipologies(kind)
     find = ""
     if inputs:
         lst = sql_list(inputs)
         find = (f"\n  AND (PF.REFERENCE IN ({lst}) OR MED.SERIAL_NUM IN ({lst})"
                 f" OR CAST(FA.ID_FIELD_ACTIVITY AS varchar(30)) IN ({lst}))")
-    return f"""-- Dunning: CSD disconnection work orders generated {d_from:%Y-%m-%d} .. {d_to:%Y-%m-%d} (RJ's report query, optimized)
+    return f"""-- Dunning: CSD {(kind or 'disconnection').lower()} work orders generated {d_from:%Y-%m-%d} .. {d_to:%Y-%m-%d} (RJ's report query, optimized)
 SELECT
   FA.ID_SECTOR_SUPPLY,
   FA.ID_FIELD_ACTIVITY AS Work_Order,
@@ -117,7 +134,7 @@ OUTER APPLY (SELECT TOP 1 CONCAT(RSCO.RSC_CODE, ' - ', RSCO.RSC_CODE_DESC) AS rs
                     OR RSCO.NATIONALITY IS NULL)
              ORDER BY CASE WHEN RSCO.NATIONALITY = '{NATIONALITY_LOCAL}' THEN 0 ELSE 1 END) rs
 WHERE FA.GENERATION_DATE >= '{d_from:%Y-%m-%d}' AND FA.GENERATION_DATE < '{end_excl:%Y-%m-%d}'
-  AND FA.COD_TIPOLOGY IN ({sql_list(list(TIPOLOGIES))}){find}
+  AND FA.COD_TIPOLOGY IN ({sql_list(list(types))}){find}
 ORDER BY FA.GENERATION_DATE DESC, FA.ID_FIELD_ACTIVITY DESC"""
 
 

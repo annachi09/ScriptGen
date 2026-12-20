@@ -295,3 +295,150 @@ def notemp_writers(conn) -> dict:
     rows = [{k: ("" if v is None else str(v)) for k, v in r.items()} for r in _rows(res)]
     return {"found": True, "rows": rows, "columns": [c.split(" AS ")[-1] for c in sel],
             "note": "" if len(sel) > 2 else "UPDATE_PROGRAM / UPDATE_USER columns not present - only counts per status."}
+
+
+# ---------------------------------------------------------------- topic pages (RJ 2026-12-20)
+# RJ: "redo the knowledge base, it is not engaging so plain. make good format and good layouts.. illustrations, workflow,
+# examples drawings.. labels, like a professional website presentation". The page (web/static/sg-ouc-kb.js) now shows
+# one topic = one note as an article; these two calls give it the topic list (grouped) and one note as ordered blocks
+# (headings, paragraphs, lists, tables, code) with the inline markdown kept so the page can style codes and tables.
+GROUPS = [
+    ("start", "Start here", ("map", "glossary", "glossary_terms_usage", "relations_entities_deep", "customer_data_model")),
+    ("readings", "Readings & meters", ("readings", "meter_", "device_", "irregularities")),
+    ("billing", "Billing", ("billing",)),
+    ("payments", "Payments & accounts", ("payments", "account_")),
+    ("debt", "Debt & collection", ("debt", "dunning")),
+    ("contracts", "Contracts, supplies & requests", ("contract", "new_supply", "enrolment", "work_orders", "locks")),
+    ("customer", "Customer service", ("customer", "campaigns")),
+    ("platform", "Platform & batches", ("batch_framework", "workflow_engine", "accounting_erp")),
+]
+
+
+def _group_of(stem: str) -> str:
+    for gid, _label, prefixes in GROUPS:
+        if stem in prefixes or any(stem.startswith(p) for p in prefixes if p.endswith("_") or len(p) > 3):
+            return gid
+    return "platform"
+
+
+def _title_of(lines: list[str], stem: str) -> str:
+    for line in lines:
+        if line.startswith("# "):
+            t = re.sub(r"^OUC (?:/ EWA )?(?:knowledge)?\s*[-:]\s*", "", line[2:].strip()).strip()
+            return t or stem
+    return MODULE_LABEL.get(stem, stem.replace("_", " ").capitalize())
+
+
+def _blocks(lines: list[str]) -> list[dict]:
+    out: list[dict] = []
+    in_code, code = False, []
+    table = None
+    lst = None
+
+    def flush():
+        nonlocal table, lst
+        if table:
+            out.append(table)
+        if lst:
+            out.append(lst)
+        table, lst = None, None
+
+    for raw in lines:
+        line = raw.rstrip()
+        if line.startswith("```"):
+            if in_code:
+                out.append({"t": "code", "text": "\n".join(code)})
+                code, in_code = [], False
+            else:
+                flush()
+                in_code = True
+            continue
+        if in_code:
+            code.append(line)
+            continue
+        m = _HEAD.match(line)
+        if m:
+            flush()
+            if len(m.group(1)) > 1:
+                out.append({"t": "h", "level": len(m.group(1)), "text": m.group(2).strip()})
+            continue
+        if not line.strip():
+            flush()
+            continue
+        if line.lstrip().startswith("|"):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if all(_SEP.match(c) for c in cells if c):
+                continue
+            if lst:
+                out.append(lst)
+                lst = None
+            if table is None:
+                table = {"t": "table", "head": cells, "rows": []}
+            else:
+                table["rows"].append(cells)
+            continue
+        b = _BULLET.match(line)
+        if b:
+            if table:
+                out.append(table)
+                table = None
+            kind = "ol" if b.group(2)[0].isdigit() else "ul"
+            if not lst or lst["t"] != kind:
+                if lst:
+                    out.append(lst)
+                lst = {"t": kind, "items": []} if kind == "ul" else {"t": kind, "items": [], "nums": []}
+            lst["items"].append(b.group(3).strip())
+            if kind == "ol":
+                lst["nums"].append(int(re.sub(r"\D", "", b.group(2)) or 0) or len(lst["items"]))
+            continue
+        if lst and raw.startswith(("  ", "\t")):
+            lst["items"][-1] += " " + line.strip()
+            continue
+        flush()
+        out.append({"t": "p", "text": line.strip()})
+    flush()
+    if in_code and code:
+        out.append({"t": "code", "text": "\n".join(code)})
+    return out
+
+
+def _summary(blocks: list[dict]) -> str:
+    """The intro paragraph (before the first ## heading), not the source line; else the section names."""
+    for b in blocks:
+        if b["t"] == "h":
+            break
+        if b["t"] == "p" and not re.match(r"^\W*(source|related|scope)\b", b["text"].lower()):
+            s = _plain(b["text"]).lstrip("> ").strip()
+            return s if len(s) <= 260 else s[:257].rsplit(" ", 1)[0] + "…"
+    secs = [_plain(b["text"]) for b in blocks if b["t"] == "h" and b["level"] == 2][:4]
+    return ("Covers: " + " · ".join(secs)) if secs else ""
+
+
+def topics() -> dict:
+    _load()
+    items = []
+    for stem, label in _module_list():
+        p = KB_DIR / f"{stem}.md"
+        if not p.is_file():
+            continue
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        blocks = _blocks(lines)
+        items.append({"id": stem, "title": _title_of(lines, stem), "label": label, "group": _group_of(stem),
+                      "summary": _summary(blocks),
+                      "sections": [b["text"] for b in blocks if b["t"] == "h" and b["level"] == 2][:12],
+                      "tables": sum(1 for b in blocks if b["t"] == "table"),
+                      "words": sum(len(str(b.get("text", ""))) for b in blocks) // 6})
+    return {"groups": [{"id": g, "label": l} for g, l, _p in GROUPS], "topics": items,
+            "total_facts": len(_load()), "source": "CencoClaw (Minsait AI, project ouc), learned 2026-12-10",
+            "trust": _cache["trust"]}
+
+
+def topic(stem: str) -> dict:
+    stem = re.sub(r"[^A-Za-z0-9_]", "", stem or "")
+    p = KB_DIR / f"{stem}.md"
+    if not stem or stem == "README" or not p.is_file():
+        return {"found": False, "id": stem}
+    lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    blocks = _blocks(lines)
+    return {"found": True, "id": stem, "title": _title_of(lines, stem), "group": _group_of(stem),
+            "summary": _summary(blocks), "blocks": blocks}

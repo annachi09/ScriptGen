@@ -79,7 +79,7 @@
       <td><span class="sg-pill" data-tone="${all ? "warn" : "neutral"}">${all ? "All services cancelled" : "Has other live services"}</span></td>
       <td>${r.supply_live_ref ? `<span class="sg-pill" data-tone="ok">${esc(r.supply_live_ref)}</span><br><small class="hint-text">${esc(r.supply_live_status_name)}</small>`
         : `<span class="sg-pill" data-tone="bad">Not live elsewhere</span>`}</td>
-      <td>${Number(r.n_tnb_rccs) > 0 ? `<span class="sg-pill" data-tone="bad">${esc(r.n_tnb_rccs)} TNB</span><br><small class="hint-text">last ${esc(r.last_tnb_rccs)}</small>` : `<span class="hint-text">-</span>`}</td>
+      <td>${Number(r.n_tnb_rccs) > 0 ? `<span class="sg-pill" data-tone="bad">${esc(r.n_tnb_rccs)} TNB</span><br><small class="hint-text">last ${esc(r.last_tnb_rccs)}</small><br><small class="hint-text" title="GCCC_COMPLAINT.CREATE_DATE of the latest TNB RCCS (RJ 2026-12-20)">created ${esc(String(r.last_tnb_rccs_date || "").slice(0, 16).replace("T", " ")) || "-"}</small>` : `<span class="hint-text">-</span>`}</td>
     </tr>`; }).join("") || `<tr><td colspan="9" class="hint-text">${S.rows.length ? "No row matches the filter." : (S.loaded ? "No account with only cancelled contracts." : "Scanning…")}</td></tr>`;
     el("tnb8-check-all").checked = rows.length > 0 && rows.slice(0, MAX_RENDER).every((r) => S.sel.has(key(r)));
     el("tnb8-export-btn").disabled = el("tnb8-copy-btn").disabled = !S.rows.length;
@@ -103,7 +103,7 @@
 
   const COLS = ["reference", "id_payment_form", "customer_name", "id_offered_service", "offered_service", "n_contracts", "id_contracted_service",
     "id_sector_supply", "niss", "id_supply", "creation_date", "from_date", "drop_date", "drop_reason", "update_date", "cancel_date", "cancel_date_src",
-    "cancel_program", "cancel_user", "acct_all_cancelled", "n_tnb_rccs", "last_tnb_rccs", "supply_live_ref", "supply_live_status_name"];
+    "cancel_program", "cancel_user", "acct_all_cancelled", "n_tnb_rccs", "last_tnb_rccs", "last_tnb_rccs_date", "supply_live_ref", "supply_live_status_name"];
   function exportCsv() {
     const list = S.sel.size ? S.rows.filter((r) => S.sel.has(key(r))) : visible();
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;

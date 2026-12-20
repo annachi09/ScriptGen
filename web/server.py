@@ -804,6 +804,18 @@ def ouc_knowledge_search(q: str = "", module: str = "", section: str = "", user:
     return ouc_knowledge.search(q, module, section)
 
 
+@app.get("/api/ouc-knowledge/topics")
+def ouc_knowledge_topics(user: str = Depends(require_login)):
+    from web import ouc_knowledge   # RJ 2026-12-20 knowledge base redesign (topic pages)
+    return ouc_knowledge.topics()
+
+
+@app.get("/api/ouc-knowledge/topic")
+def ouc_knowledge_topic(id: str = "", user: str = Depends(require_login)):
+    from web import ouc_knowledge
+    return ouc_knowledge.topic(id)
+
+
 def _ouc_knowledge_db(fn_name: str):
     from web import ouc_knowledge
     conn = load_config().get_active_connection()
@@ -2209,7 +2221,7 @@ _OVERVIEW_COUNTERS = {
     "readingdiscrepancies_actreact": lambda conn, user: reading_discrepancies_active_reactive(user=user)["count"],
     # RJ 2026-11-27 (optimize): the card reads the menu's saved last result (cache "prefer", refreshed by its Scan
     # button and the idle background job) - it re-ran the 50k-row campaign query (31 s) on every app open.
-    "fixbillingcampaign": lambda conn, user: fix_billing_campaign_detect(FixBillingCampaignRequest(cache="prefer"), user=user)["main_count"],  # RJ 2026-10-29: = Campaign tab default (successful requests, no cancelled)
+    "fixbillingcampaign": lambda conn, user: fix_billing_campaign_detect(FixBillingCampaignRequest(cache="prefer", limit=1), user=user)["main_count"],  # RJ 2026-10-29: = Campaign tab default (successful requests, no cancelled)
     # RJ 2026-10-09: pending service requests with a JIRA comment
     "pendingsr": lambda conn, user: pending_service_request_detect(user=user)["count"],
     # RJ 2026-11-24: Sanitary Status tab 1 - the page's own detect, same number the page leads with
@@ -2229,6 +2241,8 @@ _OVERVIEW_COUNTERS = {
     "hierarchy_coupleddist": lambda conn, user: hierarchy_coupled_distribution_detect(user=user)["count"],   # RJ 2026-12-01
     # RJ 2026-12-06: Dunning - the page's headline = disconnection work orders still open, last 7 days
     "dunning_open": lambda conn, user: dunning_detect(user=user)["totals"]["open"],
+    # RJ 2026-12-20: Dunning Termination tab - termination work orders still open, last 7 days
+    "dunning_term_open": lambda conn, user: dunning_detect(DunningRequest(kind="termination"), user=user)["totals"]["open"],
     "pendingbills": _ov_pendingbills,   # RJ 2026-12-10 Pending Bills
     # RJ 2026-11-04: Billing Statistics headline = distinct accounts with an INVOICED (ESTFAC0005,
     # page default status) Service bill in the current billing period. Not an anomaly - kept out
@@ -2272,11 +2286,51 @@ _DIGEST_LABELS = {
     "rebillingmonitor_lacksdata": "Disputed bills - rebilling anomaly Lacks Data (bill date)",   # RJ 2026-11-26
     "hierarchy_coupleddist": "Distribution readings on a Main coupled MP (main on 1130)",   # RJ 2026-12-01
     "dunning_open": "Dunning - disconnection work orders still open (last 7 days)",   # RJ 2026-12-06
+    "dunning_term_open": "Dunning - termination work orders still open (last 7 days)",   # RJ 2026-12-20
     "pendingbills": "Pending Bills - Water / Electricity services with no bill (January .. last month)",   # RJ 2026-12-10 Round 2
     "srquickfix_incbp": "SR Incorrect Billing Period - readings lower than previous",  # RJ 2026-11-09
 }
 alerts.register_digest_counters({k: (_DIGEST_LABELS.get(k, k), fn) for k, fn in _OVERVIEW_COUNTERS.items()
                                  if not k.startswith("anomstats") and k != "billingstats"})
+
+
+# RJ 2026-12-20: dashboards that can be e-mailed as Excel (Settings > Reports, web/reports.py). Same detect functions
+# the Overview cards use, called with the same defaults, but the whole response is kept: its "rows" become the Excel.
+# key -> (label, page that gets the "E-mail this dashboard" link, fn(user) -> response)
+from web import reports as _reports
+_reports.register_sources({
+    "fixbillingcampaign": ("FIX BILLING CAMPAIGN 2026 - successful requests", "fixbillingcampaign",
+                           lambda u: fix_billing_campaign_detect(FixBillingCampaignRequest(cache="prefer"), user=u)),
+    "fixbillingplanned": ("FIX BILLING - subsidized, planned billing", "fixbillingcampaign",
+                          lambda u: fix_billing_campaign_subsidy_planned(SubsidyPlannedRequest(cache="prefer"), user=u)),
+    "hierarchy_coupleddist": ("Hierarchy - coupled distribution readings", "hierarchy",
+                         lambda u: hierarchy_coupled_distribution_detect(user=u)),
+    "billissuance_case1": ("Bill Issuance - Case 1", "billissuance", lambda u: bill_issuance_detect(user=u)),
+    "billissuance_case5": ("Bill Issuance - Case 5 (Temp Stop PCAL)", "billissuance", lambda u: bill_issuance_case5_detect(user=u)),
+    "unusualsanitary": ("Wrong Bill Case 1 - High Sanitary", "wrongbill", lambda u: unusual_sanitary_detect(user=u)),
+    "wrongbill_case3": ("Wrong Bill Case 3", "wrongbill", lambda u: wrong_bill_sanitary_zero_detect(body=None, user=u)),
+    "doubleitb": ("DOUBLE ITB", "doubleitb", lambda u: double_itb_detect(user=u)),
+    "wrongstuckhierarchy": ("Wrong Stuck in Hierarchy ITB", "wrongstuckhierarchy", lambda u: wrong_stuck_hierarchy_detect(body=None, user=u)),
+    "wrongstuckhierarchy_sanitary": ("Wrong Stuck - Sanitary vs Water", "wrongstuckhierarchy", lambda u: wrong_stuck_hierarchy_sanitary_detect(user=u)),
+    "tnbcycledisc": ("TNB Dashboard - Cycle vs Disconnection", "tnbdashboard", lambda u: tnb_cycle_disc_detect(user=u)),
+    "disconnectiontnb": ("TNB Dashboard - TNB disconnections", "tnbdashboard", lambda u: disconnection_tnb_detect(user=u)),
+    "tnbdashboard_nottransferred": ("TNB billed - debt not transferred", "tnbdashboard", lambda u: tnb_dashboard_not_transferred_detect(user=u)),
+    "tnbdashboard_cancelled": ("TNB RCCS on a cancelled contract only", "tnbdashboard", lambda u: tnb_dashboard_cancelled_contract_detect(user=u)),
+    "tnbdashboard_wrongdest": ("TNB debt transferred to the wrong account", "tnbdashboard", lambda u: tnb_dashboard_wrong_destination_detect(user=u)),
+    "tnbdashboard_onlycancelled": ("TNB - accounts with only cancelled contracts", "tnbdashboard", lambda u: tnb_dashboard_only_cancelled_detect(user=u)),
+    "sanitarystatus_disccharged": ("Sanitary - disconnected premise still charged", "sanitarystatus", lambda u: sanitary_status_disc_charged_detect(user=u)),
+    "sanitarystatus_waterterm": ("Sanitary on - water terminated", "sanitarystatus", lambda u: sanitary_status_water_terminated_detect(user=u)),
+    "rebillingmonitor": ("Open rebilling activities", "rebillingmonitor", lambda u: rebilling_monitor_open(user=u)),
+    "rebillingmonitor_offlineerr": ("Rebilling complete - End Massive Rebilling pending", "rebillingmonitor", lambda u: rebilling_offline_error_detect(user=u)),
+    "rebillingmonitor_lacksdata": ("Disputed bills - rebilling anomaly Lacks Data", "rebillingmonitor", lambda u: rebilling_lacks_data_detect(user=u)),
+    "readingdiscrepancies": ("Readings pending validation > 3 days", "readingdiscrepancies", lambda u: reading_discrepancies_pending(user=u)),
+    "readingdiscrepancies_actreact": ("Electricity cycle active / reactive", "readingdiscrepancies", lambda u: reading_discrepancies_active_reactive(user=u)),
+    "pendingsr": ("Pending Service Requests (JIRA)", "srquickfix", lambda u: pending_service_request_detect(user=u)),
+    "dunning_open": ("Dunning - disconnection work orders", "dunning", lambda u: dunning_detect(user=u)),
+    "dunning_termination": ("Dunning - termination work orders", "dunning", lambda u: dunning_detect(DunningRequest(kind="termination"), user=u)),
+    "srquickfix_incbp": ("SR Incorrect Billing Period", "srquickfix", lambda u: sr_inc_bp_detect(None, user=u)),
+    "billingstats": ("Billing Statistics", "billingstats", lambda u: billing_stats_detect(BillingStatsRequest(), user=u)),
+})
 
 
 # RJ 2026-11-27 ("optimize all" -> page load & app speed): every app open / reload ran ~25 full detect scans for the
@@ -5225,6 +5279,7 @@ def tnb_cycle_disc_detect(user: str = Depends(require_login)):
         {c.lower(): diff_engine.cell_display(v) for c, v in zip(result.columns, r)}
         for r in result.rows
     ]
+    rows = _tnb_rccs_enrich(conn, rows, ("c_id_reading", "d_id_reading"), "id_sector_supply")   # RJ 2026-12-20
     return {
         "rows": rows,
         "count": len(rows),
@@ -6032,11 +6087,31 @@ def _find_inputs(body) -> list[str]:
 
 # Dunning (RJ 2026-12-06) - app/core/dunning.py. Read only. "create a new menu for Dunning, create a dashboard, a graph
 # KPI for the last 7 days. and use this for details" (his CSD disconnection work-order report query).
+class TableExportRequest(BaseModel):
+    # RJ 2026-12-20: shared "⬇ Excel" on every results table (web/table_export.py, sg-tabletools.js)
+    title: str = "export"
+    columns: list = Field(default_factory=list)
+    rows: list = Field(default_factory=list)
+
+
+@app.post("/api/export/xlsx")
+def table_export_xlsx(body: TableExportRequest, user: str = Depends(require_login)):
+    from web import table_export
+    try:
+        data = table_export.build(body.title, body.columns, body.rows)
+    except table_export.ExportError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    fname = table_export.file_name(body.title)
+    return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
 class DunningRequest(BaseModel):
     inputs: str = ""
     date_from: Optional[str] = None      # YYYY-MM-DD, inclusive; default = today - (days - 1)
     date_to: Optional[str] = None        # YYYY-MM-DD, inclusive; default = today
     days: int = 7
+    kind: str = "disconnection"          # RJ 2026-12-20: "disconnection" | "termination" (dunning.KINDS)
 
 
 @app.post("/api/dunning/detect")
@@ -6048,17 +6123,54 @@ def dunning_detect(body: Optional[DunningRequest] = None, user: str = Depends(re
     try:
         d_from, d_to = dunning.window(body.date_from, body.date_to, body.days)
         inputs = search_inputs.parse(body.inputs)
+        kind = (body.kind or "disconnection").lower()
+        dunning.tipologies(kind)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
-        res = mssql.run_query(conn, dunning.build_details_query(d_from, d_to, inputs), timeout_seconds=180)
+        res = mssql.run_query(conn, dunning.build_details_query(d_from, d_to, inputs, kind), timeout_seconds=180)
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     rows = dunning.shape_rows(_row_dicts(res))
-    return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
+    return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs, "kind": kind,
+            "tipologies": list(dunning.tipologies(kind)),
             "date_from": d_from.isoformat(), "date_to": d_to.isoformat(),
             "default_window": (d_from, d_to) == dunning.window(None, None, 7),   # = the Overview card's number
             **dunning.summarize(rows, d_from, d_to)}
+
+
+def _tnb_rccs_enrich(conn, rows: list[dict], reading_keys=(), supply_key=None, account_key=None) -> list[dict]:
+    """RJ 2026-12-20: every TNB tab shows a TNB RCCS + its creation date (app/core/tnb_rccs_lookup.py). A failed lookup
+    never breaks the page - the rows come back with empty RCCS fields."""
+    from app.core import tnb_rccs_lookup as trl
+    if not rows:
+        return rows
+    sql = trl.build_query([r.get(k) for r in rows for k in reading_keys],
+                          [r.get(supply_key) for r in rows] if supply_key else (),
+                          [r.get(account_key) for r in rows] if account_key else ())
+    found = []
+    if sql:
+        try:
+            found = _row_dicts(mssql.run_query(conn, sql, timeout_seconds=180))
+        except Exception as exc:  # noqa: BLE001
+            _slog.warning("TNB RCCS lookup failed: %s", exc)
+    return trl.apply(rows, found, reading_keys, supply_key, account_key)
+
+
+def _rccs_dates(conn, rows: list[dict], code_key: str, date_key: str) -> list[dict]:
+    """RJ 2026-12-20: creation date of another RCCS a row mentions by code (case 2 actual_via_rccs, case 6 other_rccs)."""
+    from app.core import tnb_rccs_lookup as trl
+    sql = trl.build_dates_by_code(r.get(code_key) for r in rows)
+    dates = {}
+    if sql:
+        try:
+            dates = {str(d.get("cod_ref_complaint")): str(d.get("create_date") or "")[:19]
+                     for d in _row_dicts(mssql.run_query(conn, sql, timeout_seconds=120))}
+        except Exception:  # noqa: BLE001
+            pass
+    for r in rows:
+        r[date_key] = dates.get(str(r.get(code_key) or ""), "")
+    return rows
 
 
 def _tnb_accounts(conn, rows: list[dict]) -> list[dict]:
@@ -6142,6 +6254,7 @@ def tnb_dashboard_wrong_destination_detect(body: Optional[FindRequest] = None, u
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     rows = _tnb_accounts(conn, tnb_dashboard.shape_wrong_destination_rows(_row_dicts(res)))
+    rows = _rccs_dates(conn, rows, "actual_via_rccs", "actual_via_rccs_date")   # RJ 2026-12-20
     return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
             "rccs_count": len({r.get("cod_ref_complaint") for r in rows}),
             "after_selection": sum(1 for r in rows if not r.get("selected_after_transfer"))}
@@ -6176,6 +6289,7 @@ def tnb_dashboard_continues_detect(body: Optional[FindRequest] = None, user: str
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     rows = _tnb_accounts(conn, tnb_dashboard.shape_continues_rows(_row_dicts(res)))
+    rows = _rccs_dates(conn, rows, "other_rccs", "other_rccs_date")   # RJ 2026-12-20
     return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs,
             "new_readings": sum(int(float(r.get("new_readings") or 0)) for r in rows)}
 
@@ -6487,6 +6601,11 @@ class FixBillingCampaignRequest(BaseModel):
     scope: str = "all"   # RJ 2026-10-21: request-based scopes (fix_billing_campaign.SCOPES)
     since: str = fix_billing_campaign.DEFAULT_SINCE
     cache: str = "refresh"   # RJ 2026-11-08: "prefer" = last loaded result, "refresh" = run
+    # RJ 2026-12-20 ("fix billing campaign is very slow ... just do paging, show first 1000"): the page used to receive
+    # every row at once (~50k rows, ~93 MB of JSON). limit = rows to return starting at offset (0 = all, the old
+    # behaviour); the totals below always cover ALL rows, so the Overview card is unchanged.
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=0, ge=0, le=100000)
 
 
 @app.post("/api/fix-billing-campaign/detect")
@@ -6541,7 +6660,10 @@ def fix_billing_campaign_detect(body: FixBillingCampaignRequest, user: str = Dep
     wallet_cancelled = sum(1 for r in rows if r.get("has_wallet")
                            and str(r.get("rccs_status") or "") == fix_billing_campaign.CANCELLED_RCCS_STATUS)
     multi_accounts = sum(1 for n in per_acc.values() if n > 1)
-    return {"rows": rows, "count": len(rows), "main_count": main_count, "multi_accounts": multi_accounts,
+    page = rows[body.offset:body.offset + body.limit] if body.limit else rows
+    has_more = bool(body.limit) and body.offset + body.limit < len(rows)
+    return {"rows": page, "offset": body.offset, "has_more": has_more,
+            "count": len(rows), "main_count": main_count, "multi_accounts": multi_accounts,
             "wallet_cancelled": wallet_cancelled,
             "cancelled_status": fix_billing_campaign.CANCELLED_RCCS_STATUS,
             "ewa_columns": ewa_cols, "scope": body.scope, "since": body.since,
@@ -7175,6 +7297,7 @@ def sanitary_tnb_twice_detect(body: Optional[FindRequest] = None, user: str = De
         rows, ms = _tnb_twice_rows(conn, inputs)
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = _tnb_rccs_enrich(conn, rows, account_key="id_payment_form")   # RJ 2026-12-20
     pairs = {r.get("grp_key") for r in rows}
     open_pairs = {r.get("grp_key") for r in rows if r.get("pair_credit") == "none"}
     return {"rows": rows, "count": len(rows), "pair_count": len(pairs), "open_pair_count": len(open_pairs),
@@ -7560,6 +7683,54 @@ def put_digest_thresholds(body: ThresholdsRequest, user: str = Depends(require_a
     return {"saved": len(saved)}
 
 
+# ---- RJ 2026-12-20: Settings > Reports - e-mail a dashboard's Excel (web/reports.py) ----------------------------
+class ReportSaveRequest(BaseModel):
+    id: str = ""
+    name: str = ""
+    source: str
+    recipients: str = ""
+    daily_time: str = ""
+    enabled: bool = True
+
+
+def _reports_call(fn, *args, **kwargs):
+    from web import reports as _rep
+    try:
+        return fn(*args, **kwargs)
+    except _rep.ReportError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/reports")
+def reports_list(user: str = Depends(require_admin)):
+    from web import reports as _rep
+    return {"sources": _rep.list_sources(), "reports": _rep.list_reports(),
+            "email_configured": bool(load_config().email.is_configured())}
+
+
+@app.put("/api/reports")
+def reports_save(body: ReportSaveRequest, user: str = Depends(require_admin)):
+    from web import reports as _rep
+    rec = _reports_call(_rep.save_report, body.model_dump())
+    _slog.info("report '%s' saved by %s", rec["name"], user)
+    return rec
+
+
+@app.delete("/api/reports/{report_id}")
+def reports_delete(report_id: str, user: str = Depends(require_admin)):
+    from web import reports as _rep
+    if not _rep.delete_report(report_id):
+        raise HTTPException(status_code=404, detail="Report not found.")
+    return {"deleted": True}
+
+
+@app.post("/api/reports/{report_id}/send")
+def reports_send(report_id: str, test: bool = False, user: str = Depends(require_admin)):
+    """Build the Excel from the dashboard's live data and e-mail it now (test=true: build only, send nothing)."""
+    from web import reports as _rep
+    return _reports_call(_rep.run_report, report_id, test_only=test)
+
+
 @app.get("/api/alerts/digest/status")
 def daily_digest_status(user: str = Depends(require_login)):
     config = load_config()
@@ -7847,6 +8018,7 @@ def disconnection_tnb_detect(user: str = Depends(require_login)):
         {c.lower(): diff_engine.cell_display(v) for c, v in zip(result.columns, r)}
         for r in result.rows
     ]
+    rows = _tnb_rccs_enrich(conn, rows, ("id_reading",), "id_sector_supply")   # RJ 2026-12-20
     return {
         "rows": rows,
         "count": len(rows),

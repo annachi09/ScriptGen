@@ -1,0 +1,87 @@
+/* =====================================================================
+   ScriptGen - All About OUC, presentation data (RJ 2026-12-20: "redo the knowledge base, it is not engaging so plain ...
+   like a professional website presentation"). Groups (colour + icon) and one plain-language line per topic for the
+   cards and the topic header. The facts stay in docs/ouc_knowledge/*.md; the drawings come from the OUC Atlas data
+   (sg-ouc-atlas-data*.js, matched by their `note` = topic id). A topic missing here still shows, with its own intro.
+   ===================================================================== */
+(function () {
+  const K = (window.OUC_KB = window.OUC_KB || {});
+
+  K.groups = {
+    start:     { label: "Start here", icon: "🧭", color: "#6366f1", blurb: "The big picture: how the pieces connect, the words people use, and the map of the system." },
+    readings:  { label: "Readings & meters", icon: "📟", color: "#14b8a6", blurb: "From the meter on the wall to a reading the system trusts." },
+    billing:   { label: "Billing", icon: "🧾", color: "#f59e0b", blurb: "How usage becomes a priced bill and then a notice the customer receives." },
+    payments:  { label: "Payments & accounts", icon: "💳", color: "#22c55e", blurb: "How money comes in, where it lands, and how an account is collected." },
+    debt:      { label: "Debt & collection", icon: "⏰", color: "#ef4444", blurb: "What happens when a notice is not paid: reminders, cuts and agencies." },
+    contracts: { label: "Contracts, supplies & requests", icon: "📑", color: "#8b5cf6", blurb: "Move-in, service requests, new supplies, work orders and locks." },
+    customer:  { label: "Customer service", icon: "🎧", color: "#ec4899", blurb: "Complaints (RCCS), the customer folder, warnings, outages and campaigns." },
+    platform:  { label: "Platform & batches", icon: "⚙️", color: "#64748b", blurb: "The engines underneath: batches, the work-flow engine and accounting." },
+  };
+
+  // topic id -> [icon, one plain line]
+  K.topics = {
+    map: ["🗺️", "A map of the whole OUC code base and which areas these notes cover."],
+    glossary: ["📖", "The words, code families and error-code conventions you meet every day."],
+    glossary_terms_usage: ["🔤", "How short terms like TNB, CSD, RIT, BOS, RS and NISS are actually used."],
+    relations_entities_deep: ["🔗", "How customer, account, contract, service, supply, measuring point and meter link together."],
+    customer_data_model: ["🧱", "The customer data model and the status codes of each record, from customer to supply."],
+    readings: ["📟", "Readings and metering: reading statuses, anomalies, routes and cycles, and the batches that load them."],
+    readings_tables_deep: ["🗄️", "The reading table in depth: its columns, types and status codes."],
+    readings_to_bill_chain: ["⛓️", "The road from a reading to usage, an item to bill and a bill."],
+    readings_estimation: ["📐", "When a reading is estimated, how the estimate is calculated and how to spot it."],
+    readings_extras: ["📈", "Load curves, net-metering credits and other reading leftovers."],
+    meter_mp_link: ["🔌", "Who links a meter to a measuring point, and when (not at move-in)."],
+    device_management: ["🛠️", "Meters and measuring equipment: the device tables and their life."],
+    irregularities_fraud: ["🚨", "Irregularities and fraud cases: how they are opened, worked and billed."],
+    billing: ["🧾", "Billing overview: bill, notice and item-to-bill statuses, the billing batches, issuance and rebilling."],
+    billing_calculation: ["🧮", "How a bill is calculated: the chain of calculation modules, concept by concept."],
+    billing_tariffs: ["🏷️", "Tariffs, block (tiered) prices, catalogue prices and the RS code."],
+    billing_fare_structure: ["🌳", "A fare is a tree: periods, concepts and prices. How it is built."],
+    billing_fare_selection: ["🎯", "How the fare of a billing service is chosen (in the request step, not derived)."],
+    billing_tax_rounding_anomalies: ["⚖️", "Tax, rounding and the billing anomalies raised during calculation."],
+    billing_printing_numbering: ["🖨️", "Bill printing, statement files and how bill and notice numbers are given."],
+    billing_balance_control: ["🔋", "Balance-control batches for prepaid telecontrol services."],
+    billing_subsidies: ["🤝", "Subsidies and benefits: three separate mechanisms in EWA."],
+    billing_authorizations: ["✅", "Approval records with levels and amount limits, and the batch that auto-approves."],
+    billing_bill_notice_deep: ["📄", "Bill, bill lines, notice and balances in depth."],
+    billing_cancel_rebill_chain: ["🔁", "How a bill is cancelled and rebilled, and how the two are linked."],
+    billing_hierarchy_deep: ["🏢", "Main and child measuring points: how a hierarchy is billed."],
+    billing_notemp: ["⏳", "The temporary notice (NOTEMP) statuses between a conformed bill and a real notice."],
+    billing_one_time_charges: ["➕", "One-time charges: the catalogue, prices and how they reach a bill."],
+    billing_period_calendar: ["📅", "Billing calendar, billing period and reading cycle (the cycle carries the status)."],
+    billing_prepaid_postpaid: ["🔀", "What makes a service prepaid or postpaid, and what changes."],
+    payments: ["💳", "Payments and collections overview: channels, banks, EFTS, autopay and wallet."],
+    payments_allocation: ["🧩", "How a payment is registered and split across notices and bills."],
+    payments_cancel_credits_cash: ["↩️", "Cancelling, bouncing and reallocating payments; credits and cash desks."],
+    payments_direct_debit_files: ["🏦", "Direct-debit enrolment files: they load mandates, not payments."],
+    payments_eft_returns: ["📥", "The bank's answer to a direct-debit file: accepted, returned, rejected."],
+    payments_ewa_remittances: ["📤", "EWA's own remittance and external-payment batches."],
+    payments_tables_deep: ["🗃️", "Payment tables in depth: the payment, its links to notices and bills."],
+    account_direct_debit_link: ["🔗", "How an account is set to direct debit or card collection."],
+    account_payment_form_deep: ["👤", "The account (payment form) in depth: statuses, collection form, links."],
+    debt: ["⏰", "Debt management overview: dunning, collection stages, cuts and write-off."],
+    debt_state_machine: ["🔄", "The unpaid-group state machine that drives the dunning steps."],
+    dunning_process: ["📨", "Dunning in depth: from an overdue notice to a letter, a cut and an agency."],
+    debt_agencies_clearing: ["🏛️", "Sending debt to collection agencies: the clearing file batches."],
+    debt_agencies_return: ["📬", "What comes back from the agency and how it is applied."],
+    contract_request_movein_flow: ["🏠", "The move-in, step by step: request, contract, service, activation."],
+    contract_request_types: ["🗂️", "Every service-request type and what it does."],
+    contract_services_deep: ["🔧", "Offered service, service type and contracted service in depth."],
+    enrolment_service_requests: ["📝", "Service requests during enrolment and contracting."],
+    enrolment_owners_buncher_mow: ["🏘️", "Supply owners, landlord agreements and other enrolment leftovers."],
+    new_supply_work_requests: ["🚧", "New supply: work requests, quotation and infrastructure fees."],
+    work_orders: ["👷", "Work orders (field activities): types, statuses and who creates them."],
+    locks: ["🔒", "What can be locked (billing, usage, account), the lock types and their effect."],
+    customer_service: ["🎧", "Customer service overview: requests, tariffs, RS codes, SMS and letters."],
+    customer_complaints_rccs: ["📣", "Complaints (RCCS): registration, statuses, who handles them and the work-flow."],
+    customer_folder: ["📂", "The customer folder screens and what each one reads."],
+    customer_warnings_alerts: ["⚠️", "Warnings and alerts on customers and supplies."],
+    customer_outages_warnings: ["🌩️", "Outages: how they are recorded and how customers are warned."],
+    customer_generator_responder: ["🔋", "Generator rental and the Responder calls batch."],
+    customer_sales_orders: ["🛒", "Sales orders: what they hold and how they end."],
+    campaigns: ["📢", "Campaigns: targeting customers and tracking the result."],
+    batch_framework: ["⚙️", "How a batch runs, is logged and is scheduled (and where to read its log)."],
+    workflow_engine: ["🔀", "The work-flow engine behind complaints, requests and work orders."],
+    accounting_erp: ["📊", "Accounting and the ERP interface batches."],
+  };
+})();

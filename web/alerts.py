@@ -402,6 +402,11 @@ _lock = threading.Lock()
 
 
 def _tick() -> None:
+    try:   # RJ 2026-12-20: daily report e-mails (web/reports.py) - independent of the alert switch below
+        from web import reports as _reports
+        _reports.tick()
+    except Exception:  # noqa: BLE001 - never let reports stop the digest / alerts
+        pass
     cfg = load_config()
     em = cfg.email
     if not em.alerts_enabled:

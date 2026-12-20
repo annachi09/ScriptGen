@@ -21,7 +21,7 @@
   const val = (sel, dflt) => { const el = document.querySelector(sel); return (el && el.value) || dflt; };
   const JOBS = [
     { kind: "detectfb", url: "/api/fix-billing-campaign/detect", sub: "campaign", btn: "#fbc-detect-btn", summary: "#fbc-summary",
-      body: () => ({ scope: "all", since: val("#fbc-since", "2026-10-16"), cache: "refresh" }) },
+      body: () => ({ scope: "all", since: val("#fbc-since", "2026-10-16"), cache: "refresh", limit: 1 }) },   // RJ 2026-12-20: the answer is not used, only the refresh
     { kind: "planned", url: "/api/fix-billing-campaign/subsidy-planned", sub: "planned", btn: "#fsp-detect-btn", summary: "#fsp-summary",
       body: () => ({ billing_period: Number(val("#fsp-bp", "10000000237")) || 10000000237, cache: "refresh" }) },
     { kind: "bfa", url: "/api/fix-billing-campaign/bfa-categories", sub: "bfacat", btn: "#fbk-detect-btn", summary: "#fbk-summary",

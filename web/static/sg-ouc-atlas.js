@@ -90,7 +90,8 @@
     nav.click();
     if (!q) return;
     setTimeout(() => {
-      const i = document.getElementById("ouckb-q");
+      if (window.oucKb && window.oucKb.search) { window.oucKb.search(q); return; }   // RJ 2026-12-20 redesigned page
+      const i = document.getElementById("ouckb-q") || document.getElementById("okb-q");
       if (i) { i.value = q; i.dispatchEvent(new Event("input", { bubbles: true })); }
     }, 300);
   }

@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/navx.css" /><!-- RJ 2026-11-18 new sidebar + tab cards -->
   <link rel="stylesheet" href="/sg-theme.css" />
   <link rel="stylesheet" href="/sg-ops.css" /><!-- RJ 2026-12-10 -->
-  <link rel="stylesheet" href="/sg-ouc-knowledge.css" /><!-- RJ 2026-12-10 All About OUC -->
+  <link rel="stylesheet" href="/sg-ouc-kb.css" /><!-- RJ 2026-12-20 All About OUC redesign (was sg-ouc-knowledge.css) -->
   <link rel="stylesheet" href="/sg-ouc-atlas.css" /><!-- RJ 2026-12-10 OUC Atlas -->
   <link rel="stylesheet" href="/sg-readings-hub.css" /><!-- RJ 2026-12-10 Readings Hub -->
   <link rel="stylesheet" href="/sg-pending-bills.css" /><!-- RJ 2026-12-10 Pending Bills -->
@@ -1327,29 +1327,9 @@
       <!-- ===== All About OUC (RJ 2026-12-10) - sg-ouc-knowledge.js - web/ouc_knowledge.py =====
            notes learned from CencoClaw (Minsait AI) in docs/ouc_knowledge/*.md; "Verify against DB" reads the lookup tables (read only) -->
       <section class="page" id="page-oucknowledge">
-        <header class="page-header">
-          <div>
-            <h1>All About OUC</h1>
-            <p class="page-subtitle">How OUC / EWA works - statuses, anomaly rules, batches, error codes and terms. Search a code or a word; press Verify to check the codes against the database.</p>
-          </div>
-        </header>
-
-        <div class="card">
-          <div class="ouckb-bar">
-            <input id="ouckb-q" class="text-input" placeholder="Search: a code (0012, 9000STSRED), a batch (INCMSSGD10), an error (BI…), a term (ITB, NISS)…" autocomplete="off" />
-            <button type="button" class="btn btn-pill" id="ouckb-clear">✕ Clear</button>
-            <button type="button" class="btn btn-primary" id="ouckb-verify-btn" title="Read only: reads the lookup tables (COD_DEVELOP / NAME_TYPE)">✔ Verify against DB</button>
-            <button type="button" class="btn btn-pill" id="ouckb-writers-btn" title="Read only: GCCOM_NOTICE_TMP grouped by status / program / user">🔍 Who sets NOTEMP?</button>
-            <a class="btn btn-pill" href="https://cencoclaw.cencoapps.com/" target="_blank" rel="noopener">💬 Ask CencoClaw ↗</a>
-          </div>
-          <div class="ouckb-chips" id="ouckb-mod-chips"></div>
-          <div class="ouckb-chips" id="ouckb-sec-chips"></div>
-        </div>
-
-        <div id="ouckb-verify" hidden></div>
-        <div id="ouckb-writers" hidden></div>
-        <div id="ouckb-home"><p class="ouckb-note">Loading…</p></div>
-        <div id="ouckb-results" hidden></div>
+        <!-- RJ 2026-12-20 redesign: the whole page is drawn by sg-ouc-kb.js (hero, journey, topic cards, topic articles) -->
+        <header class="page-header"><div><h1>All About OUC</h1></div></header>
+        <div id="okb-root"></div>
       </section>
 
       <!-- ===== Reading Validation/Modif page ===== -->
@@ -3807,9 +3787,14 @@
         <header class="page-header">
           <div>
             <h1>Dunning</h1>
-            <p class="page-subtitle">Disconnection work orders for non-payment (CSD): last 7 days graph, open vs resolved, debt, details. Read only.</p>
+            <p class="page-subtitle" id="dun-subtitle">Disconnection work orders for non-payment (CSD): last 7 days graph, open vs resolved, debt, details. Read only.</p>
           </div>
         </header>
+        <!-- RJ 2026-12-20: Termination due to non-payment - same dashboard, other work-order types (dunning.js S.kind) -->
+        <nav class="da-subnav" aria-label="Dunning">
+          <button type="button" class="da-subnav-btn is-active" data-dun-sub="disconnection" title="FOCSD../ROCSD.. 07 / 08 / 19 disconnection work orders">Disconnection</button>
+          <button type="button" class="da-subnav-btn" data-dun-sub="termination" title="FOCSDEME28, FOCSDENM28, FOCSDNET28, FOCSDWME28, FOCSDWME41, FOCSDWNM28, NECSDEME28, RNCSDEME28, ROCSDEME28, ROCSDNET28">Termination due to non-payment</button>
+        </nav>
         <div class="biss-info-banner">
           ℹ️ CSD work orders (GCGT_WO_FIELD_ACTIVITY) of the dunning types - field disconnection for non-payment FOCSD… (Electricity / Water,
           measured / non measured / net metering) and remote disconnection ROCSD… - by <strong>generation date</strong>. <strong>Open</strong> = not
@@ -3847,7 +3832,7 @@
               </div>
             </div>
             <div class="sg-find-pane" data-pane="all">
-              <p class="sg-find-desc">Every dunning disconnection work order generated in the window.</p>
+              <p class="sg-find-desc" id="dun-find-desc">Every dunning disconnection work order generated in the window.</p>
               <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="dun-detect-btn">⚡ Detect all</button></div>
             </div>
           </div>
@@ -4007,7 +3992,7 @@
             </div>
             <div class="grid-wrap" style="margin-top:12px;">
               <table class="data-grid" id="tnb1-table">
-                <thead><tr><th><input type="checkbox" id="tnb1-check-all" title="Select all shown" /></th><th>RCCS</th><th>Source account (terminated)</th>
+                <thead><tr><th><input type="checkbox" id="tnb1-check-all" title="Select all shown" /></th><th>RCCS</th><th title="GCCC_COMPLAINT.CREATE_DATE">RCCS created</th><th>Source account (terminated)</th>
                   <th title="TNBDESTACC on the RCCS">Selected account</th><th title="Where the Debt Transfer actually moved the money (transfer pairs)">Transferred account</th><th title="The account the system defaults to - detection rule not provided yet (RJ 2026-12-09)">Default by system</th><th>TNB bill</th><th>Amount</th><th>Source bill status</th><th>Debt Transfer action</th></tr></thead>
                 <tbody></tbody>
               </table>
@@ -4056,7 +4041,7 @@
             </div>
             <div class="grid-wrap" style="margin-top:12px;">
               <table class="data-grid" id="tnb5-table">
-                <thead><tr><th><input type="checkbox" id="tnb5-check-all" title="Select all shown" /></th><th>RCCS</th><th>Source account</th>
+                <thead><tr><th><input type="checkbox" id="tnb5-check-all" title="Select all shown" /></th><th>RCCS</th><th title="GCCC_COMPLAINT.CREATE_DATE">RCCS created</th><th>Source account</th>
                   <th title="TNBDESTACC on the RCCS">Selected account</th><th title="Where this bill's transfer pairs landed">Transferred account</th><th title="The account the system defaults to - detection rule not provided yet (RJ 2026-12-09)">Default by system</th><th>TNB bill</th><th>Transfer</th></tr></thead>
                 <tbody></tbody>
               </table>
@@ -4108,7 +4093,7 @@
             </div>
             <div class="grid-wrap" style="margin-top:12px;">
               <table class="data-grid" id="tnb6-table">
-                <thead><tr><th><input type="checkbox" id="tnb6-check-all" title="Select all shown" /></th><th>RCCS</th><th>Status</th><th>Account / NISS</th>
+                <thead><tr><th><input type="checkbox" id="tnb6-check-all" title="Select all shown" /></th><th>RCCS</th><th title="GCCC_COMPLAINT.CREATE_DATE">RCCS created</th><th>Status</th><th>Account / NISS</th>
                   <th title="TNBDESTACC on the RCCS">Selected account</th><th title="Where the RCCS's Debt Transfer moved the money (transfer pairs)">Transferred account</th><th title="The account the system defaults to - detection rule not provided yet (RJ 2026-12-09)">Default by system</th>
                   <th>RCCS readings</th><th>New TNB readings</th><th style="text-align:right;">New periods</th><th style="text-align:right;">New ready usage</th><th>Per period (new)</th></tr></thead>
                 <tbody></tbody>
@@ -4161,7 +4146,7 @@
             </div>
             <div class="grid-wrap" style="margin-top:12px;">
               <table class="data-grid" id="stt-table">
-                <thead><tr><th>Sector supply / date</th><th>Account</th><th>Customer</th><th>TNB bill</th><th style="text-align:right;">Amount</th>
+                <thead><tr><th>Sector supply / date</th><th>Account</th><th>Customer</th><th title="Latest TNB RCCS on the account">TNB RCCS</th><th title="GCCC_COMPLAINT.CREATE_DATE">RCCS created</th><th>TNB bill</th><th style="text-align:right;">Amount</th>
                   <th>Sanitary contract</th><th>Credit note</th></tr></thead>
                 <tbody></tbody>
               </table>
@@ -4251,7 +4236,7 @@
             </div>
             <div class="grid-wrap" style="margin-top:12px;">
               <table class="data-grid" id="tnb2-table">
-                <thead><tr><th><input type="checkbox" id="tnb2-check-all" title="Select all shown" /></th><th>RCCS</th><th>TNB status</th><th>Account</th>
+                <thead><tr><th><input type="checkbox" id="tnb2-check-all" title="Select all shown" /></th><th>RCCS</th><th title="GCCC_COMPLAINT.CREATE_DATE">RCCS created</th><th>TNB status</th><th>Account</th>
                   <th title="TNBDESTACC on the RCCS">Selected account</th><th title="Where the RCCS's Debt Transfer moved the money (transfer pairs)">Transferred account</th><th title="The account the system defaults to - detection rule not provided yet (RJ 2026-12-09)">Default by system</th>
                   <th>Cancelled contract(s)</th><th>Other contracts (same service)</th><th>TNB bill</th></tr></thead>
                 <tbody></tbody>
@@ -4300,7 +4285,7 @@
             <table class="data-grid" id="tcd-table">
               <thead>
                 <tr class="tcd-group-row">
-                  <th colspan="4"></th>
+                  <th colspan="8"></th>
                   <th colspan="10" class="tcd-group-cycle">Cycle reading</th>
                   <th colspan="10" class="tcd-group-disc">Disconnection reading</th>
                 </tr>
@@ -5201,6 +5186,7 @@
           <div class="set-nav-group" data-admin>Access</div>
           <button type="button" class="set-nav-btn" data-set="users" data-admin><span class="set-ico">👥</span><span><b>Users</b><small>Accounts and roles</small></span></button>
           <button type="button" class="set-nav-btn" data-set="access" data-admin><span class="set-ico">🧭</span><span><b>Menu access</b><small>Pages per role</small></span></button>
+          <button type="button" class="set-nav-btn" data-set="reports" data-admin><span class="set-ico">📧</span><span><b>Reports</b><small>E-mail a dashboard's Excel</small></span></button>
           <button type="button" class="set-nav-btn" data-set="thresholds" data-admin><span class="set-ico">🚨</span><span><b>Digest thresholds</b><small>Alert when a case count is too high</small></span></button>
           <button type="button" class="set-nav-btn" data-set="security" data-admin><span class="set-ico">🛡️</span><span><b>Security</b><small>Sessions, sign out everyone</small></span></button>
         </nav>
@@ -5291,6 +5277,21 @@
               </div>
             </div>
           </div>
+        </div>
+
+        <div class="card set-panel" data-set="reports">
+          <div class="card-header"><h2>📧 Reports by e-mail</h2></div>
+          <p class="hint-text">Pick a dashboard and who receives its Excel (the dashboard's data table plus a Summary sheet). Send it now, or give it a daily time. Mail goes out through Settings &gt; E-mail alerts.</p>
+          <div class="ops-note" id="rep-mail-warn" hidden>E-mail is not configured yet - fill in the SMTP server in Settings &gt; E-mail alerts first.</div>
+          <div class="form-grid">
+            <div><label class="field-label" for="rep-source">Dashboard</label><select id="rep-source" class="text-input"></select></div>
+            <div><label class="field-label" for="rep-name">Report name (optional)</label><input id="rep-name" class="text-input" maxlength="80" placeholder="e.g. Daily Fix Billing" /></div>
+            <div class="form-grid-wide"><label class="field-label" for="rep-recipients">Send to (separate with ; or ,)</label><input id="rep-recipients" class="text-input" placeholder="name@company.com; other@company.com" /></div>
+            <div><label class="field-label" for="rep-time">Send daily at (empty = manual only)</label><input id="rep-time" class="text-input" type="time" /></div>
+            <div><label class="field-label"><input id="rep-enabled" type="checkbox" checked /> Daily sending enabled</label></div>
+          </div>
+          <div class="generate-row"><button type="button" class="btn btn-primary" id="rep-save">Save report</button><button type="button" class="btn btn-secondary" id="rep-new">New</button><span class="hint-text" id="rep-result"></span></div>
+          <div class="grid-wrap"><table class="data-grid" id="rep-table"><thead><tr><th>Report</th><th>Dashboard</th><th>Recipients</th><th>Daily</th><th>Last run</th><th></th></tr></thead><tbody></tbody></table></div>
         </div>
 
         <div class="card set-panel" data-set="thresholds">
@@ -5736,11 +5737,13 @@
   <script src="/sg-motion.js"></script><!-- RJ 2026-12-06 animated KPIs (count-up, rise-in) -->
   <script src="/scriptimpact.js"></script><!-- RJ 2026-12-06 expected rows on every generated script -->
   <script src="/publish.js"></script><!-- RJ 2026-12-09 Settings > Updates > Publish a new version -->
+  <script src="/sg-reports.js"></script><!-- RJ 2026-12-20 reports by e-mail -->
+  <script src="/sg-tabletools.js"></script><!-- RJ 2026-12-20 CSV / Excel / selected-filtered bar on every table -->
   <script src="/sg-thresholds.js"></script><!-- RJ 2026-12-10 digest thresholds -->
   <script src="/sg-ops.js"></script><!-- RJ 2026-12-10 Diagnostics, Share setup, Security, What's new -->
-  <script src="/sg-ouc-knowledge.js"></script><!-- RJ 2026-12-10 All About OUC: searchable notes on how OUC / EWA works -->
   <script src="/sg-ouc-atlas-data.js"></script><script src="/sg-ouc-atlas-data2.js"></script><script src="/sg-ouc-atlas-data3.js"></script><script src="/sg-ouc-atlas-plain.js"></script><!-- RJ 2026-12-10 OUC Atlas data + 2026-12-11 plain-language layer -->
   <script src="/sg-ouc-atlas.js"></script><!-- RJ 2026-12-10 OUC Atlas engine + Present mode -->
+  <script src="/sg-ouc-kb-meta.js"></script><script src="/sg-ouc-kb.js"></script><!-- RJ 2026-12-20 All About OUC redesign: knowledge-site layout, drawings from the Atlas data -->
   <script src="/sg-readings-hub.js"></script><!-- RJ 2026-12-10 Readings Hub: one menu for reading validation / pending validation / accounts & readings -->
   <script src="/sg-pending-bills.js"></script><!-- RJ 2026-12-10 Pending Bills: pending bills by billing period -> bills -> why not issued -->
   <script src="/sg-biss-refresh.js"></script><!-- RJ 2026-12-10 Bill Issuance: Refresh re-scans all 5 cases -->

@@ -8,6 +8,9 @@
      Cancelled, Debt (each account once).
    - Graph: stacked bars per day split by Status / Service / Field-Remote (SVG, no library); click a day = filter.
    - By type / by status bars, details table with the paste-many filter, service / channel / subsidy filters, CSV.
+   - RJ 2026-12-20: tab "Termination due to non payment" - same dashboard, work-order types FOCSDEME28, FOCSDENM28,
+     FOCSDNET28, FOCSDWME28, FOCSDWME41, FOCSDWNM28, NECSDEME28, RNCSDEME28, ROCSDEME28, ROCSDNET28 (body kind).
+     Each tab keeps its own last result, so switching back is instant.
    ===================================================================== */
 (function () {
   const el = (id) => document.getElementById(id);
@@ -16,6 +19,14 @@
   const fmt = (n) => Number(n || 0).toLocaleString();
   const money = (n) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const S = { d: null, rows: [], filter: null, day: null, split: "status", days: 7, sel: new Set() };
+  S.kind = "disconnection";
+  const KIND_TEXT = {
+    disconnection: { sub: "Disconnection work orders for non-payment (CSD): last 7 days graph, open vs resolved, debt, details. Read only.",
+      find: "Every dunning disconnection work order generated in the window.", file: "dunning", none: KIND_TEXT[S.kind].none },
+    termination: { sub: "Termination due to non-payment (CSD termination work orders): last 7 days graph, open vs resolved, debt, details. Read only.",
+      find: "Every termination-due-to-non-payment work order generated in the window.", file: "dunning_termination", none: "No termination work order in this window." },
+  };
+  const cache = {};   // kind -> last response
   const MAX_SHOWN = 2000;
 
   const SPLITS = {
@@ -139,7 +150,7 @@
       <td style="text-align:right;" class="${Number(r.balance) < 0 ? "dun-money-neg" : ""}">${money(r.balance)}</td>
       <td>${r.subsidized === "Tariff Subsidized" ? `<span class="sg-pill" data-tone="info">Subsidized</span>` : `<span class="hint-text">No</span>`}</td>
       <td>${esc(r.nationality)}</td><td>${esc(r.rscode || "")}</td>
-    </tr>`).join("") || `<tr><td colspan="15" class="hint-text">${S.rows.length ? "No row matches the filter." : (S.d ? "No dunning work order in this window." : "Scanning…")}</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="15" class="hint-text">${S.rows.length ? "No row matches the filter." : (S.d ? KIND_TEXT[S.kind].none : "Scanning…")}</td></tr>`;
     const shown = rows.slice(0, MAX_SHOWN);
     el("dun-check-all").checked = shown.length > 0 && shown.every((r) => S.sel.has(String(r.work_order)));
     el("dun-export-btn").disabled = !S.rows.length;
@@ -156,8 +167,10 @@
     const btn = el("dun-detect-btn"), sbtn = el("dun-find-btn"); if (btn.disabled) return;
     btn.disabled = sbtn.disabled = true; el("dun-meta").textContent = inputs ? "Searching…" : "Scanning…";
     try {
-      const body = { inputs, date_from: el("dun-from").value || null, date_to: el("dun-to").value || null, days: S.days };
+      const body = { inputs, kind: S.kind, date_from: el("dun-from").value || null, date_to: el("dun-to").value || null, days: S.days };
       const d = await api("/api/dunning/detect", { method: "POST", body });
+      if (d.kind && d.kind !== S.kind) return;   // switched tab while scanning
+      if (!inputs) cache[S.kind] = d;
       S.d = d; S.rows = d.rows || []; S.filter = null; S.day = null; S.sel = new Set();
       sgStd.scanMeta(el("dun-meta"), { rows: d.count, elapsedMs: d.elapsed_ms, note: `${sgStd.scopeNote(d.searched)} · ${d.date_from} → ${d.date_to} · read only` });
       renderAll();
@@ -173,7 +186,7 @@
     const csv = [cols.map((c) => c.toUpperCase()).join(","), ...list.map((r) => cols.map((c) => q(r[c])).join(","))].join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    a.download = `dunning_${S.d?.date_from || ""}_${S.d?.date_to || ""}.csv`; a.click();
+    a.download = `${KIND_TEXT[S.kind].file}_${S.d?.date_from || ""}_${S.d?.date_to || ""}.csv`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
@@ -213,6 +226,20 @@
     visible().slice(0, MAX_SHOWN).forEach((r) => { if (e.target.checked) S.sel.add(String(r.work_order)); else S.sel.delete(String(r.work_order)); });
     renderTable();
   });
+
+  document.querySelectorAll("[data-dun-sub]").forEach((b) => b.addEventListener("click", () => {
+    if (S.kind === b.dataset.dunSub) return;
+    S.kind = b.dataset.dunSub;
+    document.querySelectorAll("[data-dun-sub]").forEach((x) => x.classList.toggle("is-active", x === b));
+    el("dun-subtitle").textContent = KIND_TEXT[S.kind].sub;
+    el("dun-find-desc").textContent = KIND_TEXT[S.kind].find;
+    const d = cache[S.kind];
+    S.d = d || null; S.rows = d?.rows || []; S.filter = null; S.day = null; S.sel = new Set();
+    if (d) sgStd.scanMeta(el("dun-meta"), { rows: d.count, elapsedMs: d.elapsed_ms, note: `${sgStd.scopeNote(d.searched)} · ${d.date_from} → ${d.date_to} · read only` });
+    else el("dun-meta").textContent = "Not scanned yet";
+    renderAll();
+    if (!d) scan("");
+  }));
 
   setPreset(7);
   renderAll();

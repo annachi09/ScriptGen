@@ -316,7 +316,8 @@ const SG_SCAN_COUNTERS = [
   ["/api/sanitary-status/tnb-twice/detect", "sanitarystatus_tnbtwice", (d) => (d.searched?.length ? null : d.open_pair_count)],   // RJ 2026-12-09
   ["/api/sanitary-status/subsidy-reverse/detect", "sanitarystatus_subsidyrev", (d) => (d.searched?.length || !d.default_period ? null : d.account_count)],   // RJ 2026-12-06 (current period only)
   // RJ 2026-12-06: only the default window (last 7 days, no search) is the Overview number
-  ["/api/dunning/detect", "dunning_open", (d) => (d.searched?.length || !d.default_window ? null : d.totals?.open)],
+  ["/api/dunning/detect", "dunning_open", (d) => (d.searched?.length || !d.default_window || (d.kind && d.kind !== "disconnection") ? null : d.totals?.open)],
+  ["/api/dunning/detect", "dunning_term_open", (d) => (d.searched?.length || !d.default_window || d.kind !== "termination" ? null : d.totals?.open)],   // RJ 2026-12-20
   // RJ 2026-12-10: Pending Bills - the card = Water / Elec services with no bill (Round 2), page defaults only (default window, no search)
   ["/api/pending-bills/services", "pendingbills", (d) => (d.searched?.length || !d.default_window ? null : d.total?.services)],
   ["/api/tnb-dashboard/not-transferred/detect", "tnbdashboard_nottransferred", (d) => d.count],   // RJ 2026-11-25
@@ -330,15 +331,16 @@ const SG_SCAN_COUNTERS = [
 ];
 function sgSyncOverviewCount(path, data) {
   try {
-    const hit = data && SG_SCAN_COUNTERS.find(([p]) => p === path);
-    if (!hit) return;
-    const n = hit[2](data);
-    if (typeof n !== "number" || !Number.isFinite(n)) return;
-    overviewLive[hit[1]] = n;
-    delete overviewLiveErr[hit[1]];
-    const card = OVERVIEW_CARDS.find((c) => c.key === hit[1]);
-    if (card) overviewUpdateCard(card, null);   // also refreshes the tab cards (navxRefresh)
-    else window.navxRefresh?.();
+    // RJ 2026-12-20: one endpoint can feed several cards (Dunning disconnection / termination) - try every match
+    for (const hit of (data ? SG_SCAN_COUNTERS.filter(([p]) => p === path) : [])) {
+      const n = hit[2](data);
+      if (typeof n !== "number" || !Number.isFinite(n)) continue;
+      overviewLive[hit[1]] = n;
+      delete overviewLiveErr[hit[1]];
+      const card = OVERVIEW_CARDS.find((c) => c.key === hit[1]);
+      if (card) overviewUpdateCard(card, null);   // also refreshes the tab cards (navxRefresh)
+      else window.navxRefresh?.();
+    }
   } catch (_) { /* a counter sync must never break the scan itself */ }
 }
 
@@ -980,7 +982,13 @@ const OVERVIEW_CARDS = [
     // RJ 2026-12-06: Dunning - headline = disconnection work orders still open, generated in the last 7 days
     key: "dunning_open", icon: "🔌", label: "Dunning - disconnection WOs still open (7 days)", color: "#38bdf8",
     desc: "CSD disconnection work orders for non-payment generated in the last 7 days, not Resolved / Cancelled / Interrupted.",
-    page: "dunning", group: "Dunning",
+    page: "dunning", subAttr: "data-dun-sub", subValue: "disconnection", group: "Dunning",
+  },
+  {
+    // RJ 2026-12-20: Dunning - Termination due to non-payment tab, same headline
+    key: "dunning_term_open", icon: "⛔", label: "Dunning - termination WOs still open (7 days)", color: "#38bdf8",
+    desc: "Termination-due-to-non-payment work orders (FOCSD..28 / 41, NECSD, RNCSD, ROCSD..28) generated in the last 7 days, not Resolved / Cancelled / Interrupted.",
+    page: "dunning", subAttr: "data-dun-sub", subValue: "termination", group: "Dunning",
   },
   {
     // RJ 2026-12-10: Pending Bills - headline = Water / Electricity services with no bill (Round 2), January .. last month
@@ -6774,6 +6782,12 @@ const TCD_COLUMNS = [
   { key: "billing_period", label: "Billing Period" },
   { key: "usage_name", label: "Usage" },
   { key: "in_contract", label: "In Contract" },
+  // RJ 2026-12-20: "if you are showing tnb rccs, show their creation date" - the TNB RCCS opened for the reading
+  // (else latest TNB RCCS on the supply's accounts), from app/core/tnb_rccs_lookup.py
+  { key: "tnb_rccs", label: "TNB RCCS" },
+  { key: "tnb_rccs_date", label: "RCCS created" },
+  { key: "tnb_rccs_status_en", label: "RCCS status" },
+  { key: "tnb_rccs_source", label: "RCCS found via" },
   ...TCD_SIDE_COLS.map(([k, l]) => ({ key: `c_${k}`, label: l, side: "c" })),
   ...TCD_SIDE_COLS.map(([k, l]) => ({ key: `d_${k}`, label: l, side: "d" })),
 ];
@@ -8844,6 +8858,12 @@ const DTNB_COLUMNS = [
   { key: "ready_usage", label: "Ready Usage" },
   { key: "read_status", label: "Read Status" },
   { key: "ind_estimate", label: "Estimated" },
+  // RJ 2026-12-20: "if you are showing tnb rccs, show their creation date" - the TNB RCCS opened for the reading
+  // (else latest TNB RCCS on the supply's accounts), from app/core/tnb_rccs_lookup.py
+  { key: "tnb_rccs", label: "TNB RCCS" },
+  { key: "tnb_rccs_date", label: "RCCS created" },
+  { key: "tnb_rccs_status_en", label: "RCCS status" },
+  { key: "tnb_rccs_source", label: "RCCS found via" },
   { key: "id_contracted_service", label: "Nearest Contracted Service", contract: true },
   { key: "contract_status", label: "Contract Status", contract: true },
   { key: "contract_from_date", label: "Contract From", date: true, contract: true },
@@ -13808,7 +13828,9 @@ function fbcRenderDash() {
       }).join("") + `<td class="fbc-mx-total"><b>${tot.toLocaleString()}</b></td></tr>`;
   }).join("") + (types.length > 1 ? `<tr class="fbc-mx-foot"><th class="fbc-mx-type">Total</th>${sts.map((s) => `<td><b>${types.reduce((a, t) => a + (cell.get(t + "|" + s) || 0), 0).toLocaleString()}</b></td>`).join("")}<td class="fbc-mx-total"><b>${mRows.length.toLocaleString()}</b></td></tr>` : "");
 }
-function fbcRender() {
+function fbcRender(tableOnly) {
+  tableOnly = tableOnly === true;   // event listeners pass an Event here
+  if (!tableOnly) {   // RJ 2026-12-20: "Show more" only redraws the table, not the whole dashboard
   fbcRenderDash();
   // issues
   const isRows = fbcRows.filter((r) => fbcMatch(r, "issue"));
@@ -13828,12 +13850,18 @@ function fbcRender() {
   if (fbcF.range) labels.push(`Credit: ${fbcF.range}`);
   if (fbcF.issue) labels.push(`Check: ${fbcF.issue}`);
   $("#fbc-active-filters").textContent = labels.join(" · ");
+  }
 
   // table: grouped two-row header
   const groups = fbcColumns();
   const cols = groups.flatMap(([g, color, cs]) => cs.map((c, i) => ({ key: c[0], label: c[1], kind: c[2] || "", color, first: i === 0 })));
   const rows = fbcVisibleRows();
-  const MAX = 3000;
+  // RJ 2026-12-20: "show first 1000 and just add more if i reach the end" - the grid shows 1000 rows and grows by
+  // 1000 each time the "Show more" row is reached (or clicked). A new filter / sort / search starts at 1000 again.
+  const showSig = [JSON.stringify(fbcF), fbcSortKey, fbcSortDir, fbcTerms.join("|"), $("#fbc-incl-cancel").checked,
+    ...["dt-from", "dt-to", "cr-min", "cr-max"].map((x) => $("#fbc-" + x)?.value ?? "")].join("§");
+  if (showSig !== fbcShowSig) { fbcShowSig = showSig; fbcShowN = FBC_PAGE_FIRST; }
+  const MAX = fbcShowN;
   const pageRows = rows.slice(0, MAX);
   fbcPageRows = pageRows;
   const pageAllSel = pageRows.length > 0 && pageRows.every((r) => fbcSel.has(fbcKey(r)));
@@ -13872,19 +13900,30 @@ function fbcRender() {
       return `<td class="${c.first ? "fbc-gstart " : ""}${c.kind === "money" || c.kind === "num" ? "hx-num" : ""}${c.kind === "mono" ? " hx-mono" : ""}" style="--g:${c.color}">${v}</td>`;
     }).join("") + `</tr>`;
   }).join("") || `<tr><td colspan="${cols.length + 1}" class="hint-text">${fbcRows.length ? "No customers match the current filters." : "No rows."}</td></tr>`;
-  if (rows.length > MAX) $("#fbc-table tbody").insertAdjacentHTML("beforeend", `<tr><td colspan="${cols.length + 1}" class="hint-text">Showing the first ${MAX.toLocaleString()} of ${rows.length.toLocaleString()} - narrow the filters, use "Select all filtered" or Export CSV (filtered) for all.</td></tr>`);
+  if (rows.length > MAX) {
+    $("#fbc-table tbody").insertAdjacentHTML("beforeend", `<tr id="fbc-more-row"><td colspan="${cols.length + 1}" class="hint-text"><button type="button" class="btn btn-secondary" id="fbc-more-btn">⬇ Show ${FBC_PAGE_FIRST.toLocaleString()} more</button> Showing ${MAX.toLocaleString()} of ${rows.length.toLocaleString()} - scrolling to the end adds more; "Select all filtered" and Export CSV (filtered) always cover all of them.</td></tr>`);
+    const more = () => { fbcShowN += FBC_PAGE_FIRST; fbcRender(true); };
+    $("#fbc-more-btn").addEventListener("click", more);
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); more(); } }, { rootMargin: "200px" });
+      io.observe($("#fbc-more-row"));
+    }
+  }
   renderFilteredCount("#fbc-filtered-count", rows.length, fbcRows.length);
   $("#fbc-export-btn").disabled = rows.length === 0;
   $("#fbc-copy-btn").disabled = rows.length === 0;
   $("#fbc-sel-row").hidden = fbcRows.length === 0;
-  fbcSelInfo();
+  fbcSelInfo(rows);
 }
+// RJ 2026-12-20: grid paging state (see fbcRender)
+const FBC_PAGE_FIRST = 1000, FBC_PAGE_NEXT = 5000;
+let fbcShowN = FBC_PAGE_FIRST, fbcShowSig = "", fbcLoadToken = 0;
 // ---- RJ 2026-10-25: "add to export only selected rows, also add select in current page,
 // select all filtered" - row selection kept across filters/sorts (key = account + request id).
 let fbcSel = new Set(), fbcPageRows = [];
 const fbcKey = (r) => `${r.account ?? ""}|${r.req_id ?? ""}`;
-function fbcSelInfo() {
-  const filteredKeys = new Set(fbcVisibleRows().map(fbcKey));
+function fbcSelInfo(vis) {
+  const filteredKeys = new Set((vis || fbcVisibleRows()).map(fbcKey));   // RJ 2026-12-20: reuse the list fbcRender already built (it sorted all rows twice)
   const inFilter = [...fbcSel].filter((k) => filteredKeys.has(k)).length;
   $("#fbc-sel-count").textContent = fbcSel.size
     ? `${fbcSel.size.toLocaleString()} selected${inFilter !== fbcSel.size ? ` (${inFilter.toLocaleString()} in the current filter)` : ""}`
@@ -14534,12 +14573,51 @@ $("#dsan-export-btn").addEventListener("click", () => {
   a.download = `double_itb_sanitary_only_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 });
+// RJ 2026-12-20: the Campaign tab used to download all ~50k rows (~93 MB of JSON) before showing anything. Now the
+// first FBC_PAGE_FIRST rows arrive and render at once, and the rest follow in the background in pages
+// (/api/fix-billing-campaign/detect offset/limit - later pages always read the server's saved result, never re-run
+// the query). The dashboard cards are complete when the last page is in; until then the summary says "loading".
+function fbcSummaryText(data, loadingNote) {
+  const accN = new Set(fbcRows.map((r) => r.account)).size;
+  const canc = fbcRows.filter(fbcIsCancelled).length;
+  const wN = new Set(fbcRows.filter((r) => r.has_wallet).map((r) => r.id_wallet)).size;
+  const capped = data.row_cap && data.count >= data.row_cap ? ` (capped at ${Number(data.row_cap).toLocaleString()})` : "";
+  if (loadingNote) return loadingNote;
+  return `${accN.toLocaleString()} account(s) enrolled in fixed billing (EWA_GCCOM_FIXED_BILLING, active) - each with its latest successful request / RCCS ·${wN.toLocaleString()} wallet(s) · ${canc.toLocaleString()} cancelled RCCS (${fbcRows.filter((r) => r.has_wallet && fbcIsCancelled(r)).length.toLocaleString()} with a wallet) · ${new Set(fbcRows.filter((r) => fbcRccsN(r) > 1).map((r) => r.account)).size.toLocaleString()} account(s) marked Multi RCCS${capped} - successful requests after ${data.since} - ${fbcCacheNote(data)}.`;
+}
+async function fbcStreamRest(first, body, token) {
+  const total = first.count || 0;
+  let offset = fbcRows.length;
+  while (offset < total) {
+    if (token !== fbcLoadToken) return;   // a newer Scan started - drop this one
+    $("#fbc-summary").textContent = `⏳ ${offset.toLocaleString()} of ${total.toLocaleString()} rows loaded - the first ${FBC_PAGE_FIRST.toLocaleString()} are in the grid already; the dashboard numbers are final when all rows are in…`;
+    const more = await api("/api/fix-billing-campaign/detect", { method: "POST", body: { ...body, cache: "prefer", offset, limit: FBC_PAGE_NEXT } });
+    if (token !== fbcLoadToken) return;
+    if (more.cached_at !== first.cached_at) {   // the saved result was replaced meanwhile (idle refresh / Scan elsewhere)
+      showToast("The data was refreshed while loading - reloading it.", true);
+      const b = $("#fbc-detect-btn"); b.dataset.prefer = "1"; b.click();
+      return;
+    }
+    const rows = more.rows || [];
+    if (!rows.length) break;
+    rows.forEach((r) => { r.category = fbcCategory(r); });
+    for (const r of rows) fbcRows.push(r);
+    offset += rows.length;
+  }
+  fbcMarkShared(fbcRows);
+  fbcRecount();
+  $("#fbc-summary").textContent = fbcSummaryText(first);
+  fbcRender();
+}
 $("#fbc-detect-btn").addEventListener("click", async () => {
   const btn = $("#fbc-detect-btn");
+  const token = ++fbcLoadToken;
   btn.disabled = true;
   $("#fbc-summary").textContent = "Loading (about 15s)…";
   try {
-    const data = await api("/api/fix-billing-campaign/detect", { method: "POST", body: { scope: $("#fbc-scope").value, since: $("#fbc-since").value || "2026-10-16", cache: fbcCacheMode("detect", btn) } });
+    const body = { scope: $("#fbc-scope").value, since: $("#fbc-since").value || "2026-10-16", cache: fbcCacheMode("detect", btn), offset: 0, limit: FBC_PAGE_FIRST };
+    const data = await api("/api/fix-billing-campaign/detect", { method: "POST", body });
+    if (token !== fbcLoadToken) return;
     window.fbcLastData = data;
     fbcRows = data.rows || [];
     fbcSel.clear();   // RJ 2026-10-25: a new Scan starts with no rows selected
@@ -14548,25 +14626,22 @@ $("#fbc-detect-btn").addEventListener("click", async () => {
     fbcUpdateTerms();
     fbcEwaCols = data.ewa_columns || [];
     fbcF = { kpi: null, beh: null, rst: null, rtype: null, range: null, issue: null, fday: null };
+    fbcShowSig = "";   // grid back to the first page
     if (data.cancelled_status) FBC_CANCELLED = data.cancelled_status;
     // RJ 2026-11-01: the "Cancelled RCCS - with a wallet" scope needs cancelled rows shown
     if ($("#fbc-scope").value === "cancelled_with_wallet") $("#fbc-incl-cancel").checked = true;
     fbcRecount();
     $("#fbc-dash").hidden = false; $("#fbc-filter-row").hidden = false; $("#fbc-range-row").hidden = false; $("#fbc-acts-title").hidden = false;
-    const capped = data.row_cap && data.count >= data.row_cap ? ` (capped at ${Number(data.row_cap).toLocaleString()})` : "";
-    // RJ 2026-10-28: one row per account + RCCS (successful requests); this tab = 1 RCCS accounts
-    const accN = new Set(fbcRows.map((r) => r.account)).size;
-    const canc = fbcRows.filter(fbcIsCancelled).length;
-    // RJ 2026-10-29: all successful requests shown; multi-RCCS accounts are only marked
-    // RJ 2026-11-01: cancelled RCCS included by default; "Wallet with cancelled RCCS" card filters them
-    const wN = new Set(fbcRows.filter((r) => r.has_wallet).map((r) => r.id_wallet)).size;
-    $("#fbc-summary").textContent = `${accN.toLocaleString()} account(s) enrolled in fixed billing (EWA_GCCOM_FIXED_BILLING, active) - each with its latest successful request / RCCS ·${wN.toLocaleString()} wallet(s) · ${canc.toLocaleString()} cancelled RCCS (${fbcRows.filter((r) => r.has_wallet && fbcIsCancelled(r)).length.toLocaleString()} with a wallet) · ${new Set(fbcRows.filter((r) => fbcRccsN(r) > 1).map((r) => r.account)).size.toLocaleString()} account(s) marked Multi RCCS${capped} - successful requests after ${data.since} - ${fbcCacheNote(data)}.`;
+    // RJ 2026-10-28 / 10-29 / 11-01: one row per account + RCCS; all successful requests shown; cancelled included by default
+    $("#fbc-summary").textContent = fbcSummaryText(data, data.has_more ? `⏳ ${fbcRows.length.toLocaleString()} of ${(data.count || 0).toLocaleString()} rows loaded - the rest are loading in the background…` : "");
+    if (!data.has_more) $("#fbc-summary").textContent = fbcSummaryText(data);
     fbcRender();
-  } catch (err) {
-    $("#fbc-summary").textContent = "";
-    showToast(err.message, true);
-  } finally {
     btn.disabled = false;
+    if (data.has_more) await fbcStreamRest(data, body, token);
+  } catch (err) {
+    if (token === fbcLoadToken) { $("#fbc-summary").textContent = ""; showToast(err.message, true); }
+  } finally {
+    if (token === fbcLoadToken) btn.disabled = false;
   }
 });
 $("#fbc-copy-btn").addEventListener("click", async () => {

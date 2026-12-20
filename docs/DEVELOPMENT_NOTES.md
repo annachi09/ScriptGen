@@ -5948,3 +5948,20 @@ RJ: "show the information we learned as workflow diagrams, animated, a professio
 - Learned the same day: `GCCOM_READINGS_ITEMSTOBILL` (119.8M rows) links items to readings, correcting an earlier note; new notes for tariffs, one-time charges, services, hierarchy, dunning.
 - **2026-12-11 plain-language rework** (RJ: "information is so bad like copy pasted"): new `sg-ouc-atlas-plain.js` (`A.plain`: stage stories, per-step text aligned by position with the flows in data2 / data3, five read-first ideas, 15 troubleshooting symptoms). Engine shows plain text first, technical detail under "Under the hood"; new tab Troubleshoot; load order is data, data2, data3, plain, engine. When a flow step is added or reordered in data2 / data3, update the same index in the plain file.
 - Checked: `node --check` on all five JS files; headless Chrome render of the menu in light and dark theme (all tabs, machine Play, full slide show, no console errors); real `index.html` loads with 8 tabs and no page errors. Not checked: a click-through inside a signed-in ScriptGen session.
+
+
+### 2026-12-20 - Reports by e-mail + Fix Billing Campaign paging
+- **Reports** (RJ: send the Excel of a chosen dashboard to chosen e-mails; link from the dashboards): `web/reports.py` (storage `data/report_schedules.json`, ~26 sources reusing the Overview detect functions, openpyxl write-only workbook with Summary + Data sheets, 200,000-row / 22 MB limits, `tick()` for the daily send called from `alerts._tick`), admin routes `/api/reports*` in `server.py`, UI `sg-reports.js` + Settings > Reports panel. SMTP = Settings > E-mail alerts.
+- **Fix Billing Campaign** (RJ: "very slow ... do paging, show first 1000"): the detect endpoint takes `offset`/`limit` (0 = all); the page shows the first 1000 at once and streams the rest in 5000-row pages from the saved result; grid shows 1000 rows + "Show more". Totals always cover all rows; the dashboard is final when loading completes.
+- `tools/smoke_check.py`: parenthesis check now ignores comments and string literals.
+- Verified: syntax checks, smoke_check, sandbox tests of reports.py. Not live-tested (needs restart).
+
+### 2026-12-20 (b) - TNB RCCS created, Dunning termination, table export bar
+- TNB: "RCCS created" column on cases 1, 2, 3, 6; case 8 shows the latest TNB RCCS creation date. Cases 4 / 5 / 7 have no RCCS (open question to RJ).
+- Dunning: `kind` = disconnection | termination (dunning.TERMINATION_TIPOLOGIES); tabs on the page; Overview card + report source for termination.
+- `sg-tabletools.js` + `web/table_export.py`: every result table gets the "selected / filtered" count and CSV / Excel where the page has none (Excel reuses the page's CSV export when it exists).
+
+### 2026-12-20 (c) - All About OUC redesign
+- RJ: "redo the knowledge base, it is not engaging so plain ... like a professional website presentation". Scope: All About OUC only.
+- New `web/static/sg-ouc-kb.js` / `.css` / `-meta.js` (groups, icons, one plain line per topic). Drawings come from the OUC Atlas data files (journey, flows + plain text, machines, traps) matched by `note` = topic id - when a note is added to the Atlas data with a `note`, its topic page shows the drawing automatically.
+- `web/ouc_knowledge.py`: `topics()`, `topic(id)` (blocks: h / p / ul / ol (+ nums) / table / code). Routes `/api/ouc-knowledge/topics`, `/topic`.

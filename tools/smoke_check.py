@@ -25,6 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+_TOKEN = re.compile(r"'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/", re.S)
 fails: list[str] = []
 skipped: list[str] = []
 checked = 0
@@ -66,8 +67,11 @@ def check_sql(label: str, sql) -> None:
         parsed = sqlparse.parse(sql)
         if not parsed or not any(str(s).strip() for s in parsed):
             fail(f"{label}: sqlparse found no statement")
-        elif sql.count("(") != sql.count(")"):
-            fail(f"{label}: unbalanced parentheses")
+        else:
+            # strip string literals and comments first (an apostrophe or ")" inside a comment is not SQL)
+            bare = _TOKEN.sub(lambda m: "''" if m.group(0).startswith("'") else "", sql)
+            if bare.count("(") != bare.count(")"):
+                fail(f"{label}: unbalanced parentheses")
     except ImportError:
         print("sqlparse is not installed (pip install sqlparse) - SQL parse check skipped.")
         raise SystemExit(2)
