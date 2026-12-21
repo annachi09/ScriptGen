@@ -6,6 +6,9 @@
      Pending validation > 3d -> readingdiscrepancies, tab "pending" (live count = the Overview counter `readingdiscrepancies`)
      Accounts & readings     -> tempdashboard, tab "accounts"
    (RJ: no "Unbilled readings" and no "Active / reactive" cards.)
+   RJ 2026-12-21 "readings hub, also merge the 2": Reading Discrepancies is merged in as tabs (Pending validation > 3 days,
+   Unbilled readings, Active / reactive - same element ids, app.js / readingactreact.js unchanged) + new tab Monthly readers
+   (sg-monthly-readers.js). This page's launcher content is now the "Hub" tab; cards with data-rhub-tab switch tabs here.
    Loaded after app.js (uses $, api, showToast, overviewNavigateTo, overviewLive, HX_REFRESH, hxInstallRefreshButtons).
    The header "Refresh" button (added by app.js for every page listed in HX_REFRESH) re-reads the count from the database.
    ===================================================================== */
@@ -24,6 +27,8 @@
     });
   }
   document.getElementById("page-readingshub")?.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-rhub-tab]");   // RJ 2026-12-21: cards for this page's own tabs
+    if (tab) { document.querySelector(`#page-readingshub .da-subnav-btn[data-rdisc-sub="${tab.dataset.rhubTab}"]`)?.click(); return; }
     const card = e.target.closest("[data-rhub-go]");
     if (!card) return;
     const [page, attr, val] = card.dataset.rhubGo.split("|");
@@ -81,10 +86,10 @@
   }
 
   // ---- header Refresh button (same one every other menu has) ----
-  if (typeof HX_REFRESH !== "undefined") {
-    HX_REFRESH[PAGE] = () => ({ fn: () => loadCounts(true) });
-    if (typeof hxInstallRefreshButtons === "function") hxInstallRefreshButtons();
-  }
+  // RJ 2026-12-21: app.js HX_REFRESH.readingshub now picks per tab (Hub tab -> this function; the merged Reading
+  // Discrepancies tabs -> their own Scan buttons; Monthly readers -> #mrd-detect-btn).
+  window.rhubRefresh = () => loadCounts(true);
+  if (typeof hxInstallRefreshButtons === "function") hxInstallRefreshButtons();
 
   // ---- first open (and every later open): show what this user may see, load the count once per visit ----
   let counted = false;

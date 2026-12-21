@@ -13,7 +13,7 @@ icons and the active bar.
 | (top) | indigo | Overview |
 | Monitor (read only) | sky `#38bdf8` | Anomaly Statistics, Billing Statistics, Temp Dashboard, Pending Service Requests, Rebilling Monitor, Sanitary Status, TNB Dashboard (Summary + 4 TNB cases, incl. the former TNB Cycle & Disconnection / TNB Disconnections menus), Dunning (2026-12-06) |
 | Billing fixes | amber `#f59e0b` | Bill Issuance Validator, Pending Bills (2026-12-10), Double ITBs, Wrong Bills, Wrong Billed Consumption, Incorrect Billing Period, Fix Billing Campaign 2026 |
-| Reading fixes | emerald `#34d399` | Diff Dates Anomalies, Hierarchy Analysis, Reading Validation, Stuck Hierarchy ITBs, Reading Discrepancies |
+| Reading fixes | emerald `#34d399` | Readings Hub (incl. Reading Discrepancies tabs + Monthly readers, 2026-12-21), Diff Dates Anomalies, Hierarchy Analysis, Reading Validation, Stuck Hierarchy ITBs |
 | Quick fixes | violet `#a78bfa` | SR Quick Fix, MP Tools, Reprocess EFTS |
 | Lookup & SQL | indigo `#818cf8` | Workspace, Script, AI Assist, Bulk Checker |
 | Admin & help | slate `#94a3b8` | History, Dashboard, Documentation, Tools, Settings |
@@ -76,3 +76,24 @@ colours / radii - extend sg-theme.css instead.
 
 Pilot: Double ITBs (has a read-only tab and a fix tab). Then 2-3 pages per session:
 MP Tools, SR Quick Fix, Reading Discrepancies, Stuck Hierarchy ITBs, Bill Issuance, ...
+
+## 6. Tab cards and buttons (RJ 2026-12-21: "make this as our standard ... apply accross our project")
+
+**Tab cards** (`.da-subnav` -> `navx.css` / `navx.js decorateTabs`): one card per tab, same height, filling the row
+(`auto-fit, minmax(150px, 1fr)`). Each card = label, one big number (the tab's own count or its Overview counter -
+red when > 0, green when 0, never a coloured pill), and a one-line description from the button's `title` (or the
+Overview card's `desc`). New tabs: give the button a `title` with what the tab lists.
+
+**Buttons** (`sg-buttons.css` loaded last + `sg-buttons.js`): every `.btn / .btn-pill / .btn-pill-sm` in a page -
+8px radius, 32px (28px for `-sm`), 13px semibold, 1px border; primary = Scan / Detect all / Search-go / Generate /
+`.btn-primary` (solid accent); Query used = quiet ghost. sg-buttons.js puts one line icon in front of the label
+from what the button says and drops the old emoji: Refresh (spins while disabled), Scan / Detect, Search, Query used,
+CSV (blue), Excel (green), Copy, Download, Generate, Clear, E-mail, Filter, Run. "Export CSV" reads "CSV".
+Write new buttons as plain text (`<button class="btn btn-pill">Refresh</button>`) - no emoji needed. A button with
+its own markup inside is left alone; opt out with `data-sg-btn="off"`. The shared table bar puts its Excel next to
+the page's own CSV button.
+
+## 7. Menu v2 / v3 (RJ 2026-12-21: "make sure all v2 and v3 are also updated")
+
+New menu or new top-level tab -> add it to `web/static/v2/v2-map.js` (tool / `v(id, label, desc, page, attr, val, legacy)`).
+The smoke check lists anything missing. Check the page once at `/v2/` and `/v3/`.

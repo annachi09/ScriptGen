@@ -6,7 +6,9 @@
    POST /api/sanitary-status/subsidy-mismatch/detect { inputs } (app/core/wrong_bill_subsidy_mismatch.py) - one row per live sanitary + the water it is billed with (BILLTRIGGER_SECSUPPLY).
    Listed on billing-service tariffs only: water tariff W-D2 and sanitary tariff not W-SAN02 / W-SAN03 (W-SAN01).
    Latest bill = the sanitary's latest bill with SANITARY lines (any period; not Cancelled / Rebilled / credit note).
-   Read only. Auto-scan / Refresh: app.js HX_REFRESH.sanitarystatus.
+   Auto-scan / Refresh: app.js HX_REFRESH.sanitarystatus.
+   RJ 2026-12-21 fix script: ticked rows -> POST /api/sanitary-status/subsidy-mismatch/generate { keys, program, audit_user, clean }:
+   sanitary GCCOM_BILLING_SERVICE.ID_FARE -> W-SAN03 (10000000022), GCCOM_CONTRACTED_SERVICE.COD_EXCTARIFF -> EXCTARIF01 Subsidy.
    ===================================================================== */
 (function () {
   const el = (id) => document.getElementById(id);
@@ -69,6 +71,22 @@
     el("wbsub-check-all").checked = rows.length > 0 && rows.slice(0, 2000).every((r) => S.sel.has(key(r)));
     el("wbsub-export-btn").disabled = el("wbsub-copy-btn").disabled = !S.rows.length;
     el("wbsub-export-btn").textContent = S.sel.size ? `⬇ Export CSV (${S.sel.size} ticked)` : "⬇ Export CSV";
+    el("wbsub-gen-btn").disabled = !S.sel.size;
+    el("wbsub-gen-btn").textContent = S.sel.size ? `Generate script (${fmt(S.sel.size)} ticked)` : "Generate script (tick rows)";
+  }
+  const panel = sgStd.scriptPanel({ out: "wbsub-out", rollback: "wbsub-rb", copy: "wbsub-copy", download: "wbsub-dl", rbCopy: "wbsub-rb-copy", rbDownload: "wbsub-rb-dl",
+    name: () => `sanitary_subsidy_fix_${new Date().toISOString().slice(0, 10)}` });
+  async function generate() {
+    const b = el("wbsub-gen-btn"); b.disabled = true;
+    try {
+      const d = await api("/api/sanitary-status/subsidy-mismatch/generate", { method: "POST", body: {
+        keys: [...S.sel], program: el("wbsub-program").value, audit_user: el("wbsub-user").value, clean: el("wbsub-clean").checked } });
+      panel.show(d.sql, d.rollback_sql);
+      el("wbsub-out").hidden = false; el("wbsub-out-actions").hidden = false;
+      el("wbsub-gen-summary").textContent = `${d.accounts} account(s): ${d.billing_services} billing service tariff(s), ${d.contracts} exceptional tariff(s)${d.gone ? ` · ${d.gone} no longer matching` : ""} · saved in History`;
+      showToast("Script generated.");
+    } catch (err) { showToast(err.message, true); }
+    finally { b.disabled = !S.sel.size; }
   }
 
   async function scan(inputs = "") {
@@ -101,6 +119,7 @@
   el("wbsub-detect-btn").addEventListener("click", () => scan(""));
   sgStd.find(document.querySelector('[data-sg-find="wbsub"]'), { onSearch: (t) => scan(t) });
   el("wbsub-export-btn").addEventListener("click", exportCsv);
+  el("wbsub-gen-btn").addEventListener("click", generate);
   el("wbsub-copy-btn").addEventListener("click", async () => {
     const accts = [...new Set(visible().map((r) => r.reference))];
     try { await navigator.clipboard.writeText(accts.join("\n")); showToast(`${accts.length} account(s) copied.`); }

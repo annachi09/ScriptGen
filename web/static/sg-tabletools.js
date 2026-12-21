@@ -19,6 +19,7 @@
   const fmt = (n) => Number(n || 0).toLocaleString();
   const num = (s) => Number(String(s).replace(/,/g, ""));
   const tools = new WeakMap();   // table -> bar element
+  let seq = 0;
 
   const css = document.createElement("style");
   css.textContent = `.sg-tt-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0;font-size:12.5px}
@@ -149,17 +150,22 @@
 
   function attach(table) {
     const own = ownButtons(table);
+    const tid = `t${++seq}`;
     const bar = document.createElement("div");
     bar.className = "sg-tt-bar";
     bar.innerHTML = `<span class="sg-tt-count"></span><span class="sg-tt-btns">
-      ${own.csv ? "" : '<button type="button" class="btn btn-pill-sm" data-tt="csv" title="Download the rows on screen (ticked ones if any) as CSV">⬇ CSV</button>'}
-      ${own.xlsx ? "" : '<button type="button" class="btn btn-pill-sm" data-tt="xlsx" title="Download as Excel - same rows as the CSV export">⬇ Excel</button>'}</span>`;
-    bar.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-tt]"); if (!b) return;
-      if (b.dataset.tt === "csv") exportCsv(table); else exportExcel(table, b);
-    });
+      ${own.csv ? "" : `<button type="button" class="btn btn-pill-sm" data-tt="csv" data-tt-for="${tid}" title="Download the rows on screen (ticked ones if any) as CSV">⬇ CSV</button>`}
+      ${own.xlsx ? "" : `<button type="button" class="btn btn-pill-sm" data-tt="xlsx" data-tt-for="${tid}" title="Download as Excel - same rows as the CSV export">⬇ Excel</button>`}</span>`;
     const anchor = table.closest(".grid-wrap") || table;
     anchor.parentNode.insertBefore(bar, anchor);
+    (bar.closest(".card") || bar.parentNode).addEventListener("click", (e) => {
+      const b = e.target.closest("[data-tt]");
+      if (!b || b.dataset.ttFor !== tid) return;
+      if (b.dataset.tt === "csv") exportCsv(table); else exportExcel(table, b);
+    });
+    // RJ 2026-12-21 button standard: when the page has its own CSV button, our Excel goes right next to it
+    const x = bar.querySelector('[data-tt="xlsx"]');
+    if (x && own.csv && own.csv.parentNode) own.csv.after(x);
     tools.set(table, bar);
   }
   function update(table) {

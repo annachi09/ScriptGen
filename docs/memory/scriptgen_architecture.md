@@ -57,6 +57,16 @@ Team copies install from GitHub Releases (`annachi09/ScriptGen`) with `ScriptGen
 
 ## Round record (newest first)
 
+### 2026-12-21 - Readings Hub: merge Reading Discrepancies + Monthly readers tab
+RJ: "in the reading menu, create a new tab. Monthly readings from Readers ... EWA_GCGT_RE_ROUTE_INTERFACE.unload data ... re_route ...
+re_cycle ... per billing period ... the reader and the meters he read ... no read code ... estimated ... the itinerary (ext_route_ref)"
+-> "readings hub, also merge the 2" + include comments. Investigation live: one interface row per route (~2,470 / month, 24 readers),
+ID_READER = route's reader, 0 invalid JSON; EXT_ROUTE_REF is on GCGT_RE_ROUTE_MASTER (not route / cycle); JSON has no NISS -> MP joins;
+readingDate epoch ms UTC. Whole-month detail = 21,794 rows / ~16 s (transfer) -> summary first (1-2 s), meters per reader / itinerary /
+search (< 2 s). Merge kept every element id so the moved tabs' code did not change; old page id handled by `SG_PAGE_ALIAS` + the
+menu-access alias. Lesson: a page id is referenced in ~12 places (owner map, Overview cards, HX_REFRESH, HX_AUTO_PAGES, hxAutoKey,
+menu access, release menus, v2-map, server report names, pending_bills fix_page) - grep the id before moving / merging a page.
+
 ### 2026-12-10 - Pending Bills menu, Round 1
 RJ: "Create a new menu Pending bills ... group by each billing period ... click the billing period ... explanation why it is still
 not billed ... we will build little by little ... use this query ... show first your design and plan". Design canvas (3 screens) ->
@@ -119,3 +129,13 @@ Follow-up same day: rule "wherever a TNB RCCS is shown, show its creation date".
 
 ### Round 2026-12-20 (c) - All About OUC redesign
 `sg-ouc-kb.js` replaces `sg-ouc-knowledge.js` on the page (old file kept, not loaded). Topic pages pull Atlas drawings by `note`. A new note in docs/ouc_knowledge appears automatically (group by file-name prefix in `ouc_knowledge.GROUPS`; add an icon + plain line in `sg-ouc-kb-meta.js`). Open item: RJ to see it live.
+
+- **2026-12-21 UI standard - tab cards + buttons:** tab cards (navx.css) = label / big number (red >0, green 0) / `title` line, auto-fit row. Buttons: `web/static/sg-buttons.css` (loaded last) + `sg-buttons.js` (MutationObserver) - 8px radius, 32/28px, primary = Scan/Detect/Search-go/Generate, Query used = ghost, line icons from the label (refresh spins while disabled, CSV blue, Excel green), emoji dropped, "Export CSV" -> "CSV"; opt out `data-sg-btn="off"`. sg-tabletools Excel sits next to the page CSV. See UI_STANDARD.md section 6.
+
+- **2026-12-21 Known anomalies case 2 WATERNOTBI + Menu v2/v3:** `app/core/known_waternotbi.py`, `/api/known-anomalies/waternotbi/{count,detect,generate}`, `sg-known-waternotbi.js` in `#kna-v2`; case switch + `window.sgKnown` in sg-known-anomalies.js (tab count = sum). Fix: Sanitary ITB 00->01, Water ITB 00->01 only when it is the single Water item of the period, anomaly ESTAN00005. Menu v2/v3 share `v2/v2-map.js` - every new menu/tab goes there (smoke_check `check_menu_v2_map`). dunning.js KIND_TEXT self-reference fixed (page was dead since 12-20).
+
+- **2026-12-21 Bill Issuance case priority:** Case 5 (temp stops 5002/5003/5004NOTEMP) > 1 > 2 > 3 > 4 - every case removes the accounts of the cases before it (detect AND generate/release). Case 5 ids via light `build_case5_account_ids_query` (1.6 s) in server `_biss_case5_sql`; helpers `_biss_split`, `_biss_pf`. New cases must join this chain.
+
+- **2026-12-21 Sanitary subsidy fix script:** Sanitary > Subsidized water, sanitary not subsidized now generates: sanitary GCCOM_BILLING_SERVICE.ID_FARE -> 10000000022 (W-SAN03) + GCCOM_CONTRACTED_SERVICE.COD_EXCTARIFF -> EXCTARIF01 Subsidy (live pairing W-SAN01=EXCTARIF06, W-SAN03=EXCTARIF01, W-SAN02=EXCTARIF00/07). `wrong_bill_subsidy_mismatch.build_fix_script`, POST /api/sanitary-status/subsidy-mismatch/generate.
+
+- **2026-12-21 Known anomalies case 3 ERRTARIFF:** `app/core/known_errtariff.py`, `/api/known-anomalies/errtariff/{count,detect}`, `sg-known-errtariff.js` in `#kna-v3`; billing-class check vs the account's other contracted services (Rate 176 out, live vs ended). Read only.

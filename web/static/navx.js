@@ -61,7 +61,7 @@
     ai: "Ask the AI to write, explain or speed up a SQL query.",
     dateanomaly: "Readings whose dates don't match their billing period - find them and build the full correction script.",
     hierarchy: "Primary / secondary hierarchies with a pending primary - see each secondary's readings and usage.",
-    readingshub: "Look up a NISS or account, pending validation (> 3 days) with a live count, accounts & readings - all reading work in one place.",
+    readingshub: "Look up a NISS or account, readings pending validation, unbilled readings, active / reactive splits and what each reader sent per month - all reading work in one place.",   // RJ 2026-12-21 + Reading Discrepancies merged in
     readingvalidation: "Look up a NISS or account's readings, fix values, dates, type or status and get update + rollback.",
     wrongstuckhierarchy: "Items to bill stuck in hierarchy while the primary is already billed - release them to Pending.",
     doubleitb: "Supplies with two items to bill in the same period - spot the duplicate and cancel it safely.",

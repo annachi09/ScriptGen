@@ -1,0 +1,72 @@
+/* =====================================================================
+   ScriptGen - button standard (RJ 2026-12-21): "do something better about the button, refresh, scan, query, csv,
+   excel make it better and more proffesional and apply accross our project". Loaded LAST. One system for every
+   .btn / .btn-pill / .btn-pill-sm inside a page:
+   - secondary (default): white / card surface, 1px border, 8px radius, 32px high, 13px semibold;
+   - primary: Scan / Detect all / Search-go / Generate and .btn-primary - solid accent;
+   - small (.btn-pill-sm / .btn-sm): 28px;
+   - line icons (sg-buttons.js puts an inline SVG in front of the label): refresh, scan, search, query, csv, excel,
+     copy, download, generate, clear, email, filter; CSV / Excel / Query keep a coloured icon.
+   The page-header hero keeps its translucent white buttons (sg-theme.css), now with the same shape.
+   ===================================================================== */
+.page .btn, .page .btn-pill, .page .btn-pill-sm, .page .btn-secondary,
+:root[data-theme="dark"] .page .btn-pill, :root[data-theme="dark"] .page .btn-pill-sm {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
+  border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; letter-spacing: -.005em; line-height: 1; white-space: nowrap;
+  border: 1px solid var(--card-border, #e2e8f0); background: var(--card-bg, #fff); color: var(--text-primary, #0f172a);
+  box-shadow: 0 1px 1px rgba(15, 23, 42, .04); cursor: pointer; text-decoration: none;
+  transition: background .12s, border-color .12s, color .12s, box-shadow .12s, transform .06s;
+}
+.page .btn:hover:not(:disabled), .page .btn-pill:hover:not(:disabled), .page .btn-pill-sm:hover:not(:disabled), .page .btn-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary, #0f172a) 4%, var(--card-bg, #fff));
+  border-color: color-mix(in srgb, var(--text-primary, #0f172a) 22%, transparent); color: var(--text-primary, #0f172a);
+}
+.page .btn:active:not(:disabled), .page .btn-pill:active:not(:disabled), .page .btn-pill-sm:active:not(:disabled) { transform: translateY(1px); }
+.page .btn:focus-visible, .page .btn-pill:focus-visible, .page .btn-pill-sm:focus-visible {
+  outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #6366f1) 35%, transparent);
+}
+.page .btn:disabled, .page .btn-pill:disabled, .page .btn-pill-sm:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
+.page .btn-pill-sm, .page .btn-sm, .page .sg-query-btn { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.page .btn-block { width: 100%; }
+
+/* primary */
+.page .btn-primary, .page [data-sg-btn="scan"], .page [data-sg-btn="generate"], .page .sg-find-go,
+:root[data-theme="dark"] .page .btn-primary {
+  background: var(--accent, #4f46e5); border-color: transparent; color: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .12), inset 0 1px 0 rgba(255, 255, 255, .12);
+}
+.page .btn-primary:hover:not(:disabled), .page [data-sg-btn="scan"]:hover:not(:disabled),
+.page [data-sg-btn="generate"]:hover:not(:disabled), .page .sg-find-go:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent, #4f46e5) 88%, #000); border-color: transparent; color: #fff;
+}
+:root[data-theme="dark"] .page .btn-primary, :root[data-theme="dark"] .page [data-sg-btn="scan"],
+:root[data-theme="dark"] .page [data-sg-btn="generate"], :root[data-theme="dark"] .page .sg-find-go { color: #fff; }
+
+/* query used = quiet ghost button */
+.page .sg-query-btn, .page [data-sg-btn="query"] { background: transparent; border-color: transparent; box-shadow: none; color: var(--text-secondary, #475569); }
+.page .sg-query-btn:hover:not(:disabled), .page [data-sg-btn="query"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent, #6366f1) 8%, transparent); color: var(--accent, #6366f1); border-color: transparent;
+}
+
+/* icons */
+.sg-ico { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.btn-pill-sm .sg-ico, .btn-sm .sg-ico, .sg-query-btn .sg-ico { width: 14px; height: 14px; }
+.page [data-sg-btn="excel"] .sg-ico { color: #16a34a; }
+.page [data-sg-btn="csv"] .sg-ico { color: #0284c7; }
+.page [data-sg-btn="email"] .sg-ico { color: #7c3aed; }
+.page [data-sg-btn="clear"] .sg-ico { color: #94a3b8; }
+.page [data-sg-btn="refresh"]:disabled .sg-ico, .page [data-sg-btn="refresh"].is-loading .sg-ico { animation: sg-spin .9s linear infinite; }
+@keyframes sg-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .page [data-sg-btn="refresh"] .sg-ico { animation: none !important; } }
+
+/* page-header hero (gradient): translucent white, same shape */
+.page:not(#page-billingstats) > .page-header .btn, .page:not(#page-billingstats) > .page-header .btn-pill,
+.page:not(#page-billingstats) > .page-header .btn-pill-sm {
+  background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .32); color: #fff; box-shadow: none;
+}
+.page:not(#page-billingstats) > .page-header .btn:hover:not(:disabled), .page:not(#page-billingstats) > .page-header .btn-pill:hover:not(:disabled),
+.page:not(#page-billingstats) > .page-header .btn-pill-sm:hover:not(:disabled) { background: rgba(255, 255, 255, .24); color: #fff; border-color: rgba(255, 255, 255, .5); }
+.page:not(#page-billingstats) > .page-header [data-sg-btn] .sg-ico { color: #fff; }
+
+/* button groups line up */
+.card-header-actions, .key-panel-row, .sg-find-side { gap: 8px; }

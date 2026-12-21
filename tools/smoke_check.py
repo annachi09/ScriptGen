@@ -131,6 +131,34 @@ def check_static_refs() -> None:
             fail(f"index.html references /{ref} which does not exist in web/static")
 
 
+def check_menu_v2_map() -> None:
+    """RJ 2026-12-21 "on all our changes make sure all v2 and v3 are also updated": every classic menu page and every
+    top-level tab of a mapped page must be in web/static/v2/v2-map.js (used by Menu v2 and Menu v3).
+    Inner switches (a .da-subnav inside a tab's own sub-page) are not menu tabs and are skipped."""
+    static = ROOT / "web" / "static"
+    html = (static / "index.html").read_text(encoding="utf-8")
+    mp = (static / "v2" / "v2-map.js").read_text(encoding="utf-8")
+    views, pages = set(), set()
+    for m in re.finditer(r'v\("[^"]*",\s*"[^"]*",\s*"(?:[^"\\]|\\.)*",\s*"([^"]*)"(?:,\s*"([^"]*)",\s*"([^"]*)")?', mp):
+        pages.add(m.group(1)); views.add((m.group(1), m.group(2) or "", m.group(3) or ""))
+    for pg in sorted(set(re.findall(r'class="nav-item[^"]*"[^>]*data-page="([^"]+)"', html))):
+        if pg not in pages:
+            fail(f"Menu v2/v3: classic menu page '{pg}' is not in v2/v2-map.js")
+    starts = [(m.start(), m.group(1)) for m in re.finditer(r'<(?:section|div)[^>]*id="page-([a-z0-9]+)"', html)]
+    for i, (pos, pg) in enumerate(starts):
+        if pg not in pages:
+            continue
+        body = html[pos: starts[i + 1][0] if i + 1 < len(starts) else len(html)]
+        for sub in re.finditer(r'<div class="da-subnav[^"]*"[^>]*>(.*?)</div>', body, re.S):
+            before = body[:sub.start()]
+            if before.count('class="da-subpage') > before.count("<!-- /da-subpage"):   # inside a tab: inner switch
+                continue
+            for b in re.finditer(r'<button[^>]*class="[^"]*da-subnav-btn[^"]*"[^>]*>', sub.group(1)):
+                attrs = [(k, v) for k, v in re.findall(r'(data-[a-z0-9-]+)="([^"]*)"', b.group(0)) if k != "data-sg-btn"]
+                if attrs and (pg, attrs[0][0], attrs[0][1]) not in views:
+                    fail(f"Menu v2/v3: tab {pg} [{attrs[0][0]}={attrs[0][1]}] is not in v2/v2-map.js")
+
+
 def check_compile() -> None:
     for pattern in ("web/*.py", "app/**/*.py", "run_web.py"):
         for py in ROOT.glob(pattern):
@@ -144,6 +172,7 @@ def main() -> int:
     check_compile()
     check_static_refs()
     check_owner_map()
+    check_menu_v2_map()
     check_builders()
     print(f"SQL builders checked: {checked}")
     if skipped:

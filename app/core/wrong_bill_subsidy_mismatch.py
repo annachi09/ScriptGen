@@ -141,3 +141,71 @@ def build_query(billing_period: int | None = None, inputs: list[str] | None = No
     return "\nWITH " + pairs_sql(where) + "\n" + select_sql(
         "BILLED_NONSUB",
         "lc.SAN_SUB_LINES = 0 AND lc.SAN_LINES > 0", "lc.SAN_NONSUB_LINES > 0", "subsidized", find_sql(inputs))
+
+
+# --- Correction script (RJ 2026-12-21) ----------------------------------------------------------------------------
+# RJ: "for sanitary not subsidized, water subsidized, the correction script is to change the tariff of sanitary to
+# Subsidized, in BIlling service, then changed the exceptional tariff of sanitary in GCCOM_CONTRACTED_SERVICE to
+# subsidized exceptional_tariff".
+# Targets confirmed live 2026-12-21 on active sanitary contracts: W-SAN03 "Sanitary Charges Subsidy" (10000000022) is
+# paired with COD_EXCTARIFF EXCTARIF01 "Subsidy" (146,496 contracts); W-SAN01 with EXCTARIF06 "Non-Subsidized".
+# Per row: GCCOM_BILLING_SERVICE.ID_FARE -> 10000000022, then GCCOM_CONTRACTED_SERVICE.COD_EXCTARIFF -> EXCTARIF01,
+# each guarded on the value read at scan time and stamped; rollback restores both.
+FIX_FARE = SAN_SUB_FARE                # W-SAN03 Sanitary Charges Subsidy
+FIX_EXCTARIFF = "EXCTARIF01"           # Subsidy
+FIX_DEFAULT_PROGRAM = "SAN_SUBSIDY_FIX"
+FIX_DEFAULT_USER = "RMA"
+BS_TBL = "OUC_COMMON_ADMIN.GCCOM_BILLING_SERVICE"
+CS_TBL = "OUC_COMMON_ADMIN.GCCOM_CONTRACTED_SERVICE"
+
+
+def _lit(v) -> str:
+    return "'" + str(v).replace("'", "''") + "'"
+
+
+def _int(v):
+    try:
+        return int(float(str(v).replace(",", "")))
+    except (TypeError, ValueError):
+        return None
+
+
+def build_fix_script(rows: list[dict], *, program: str = FIX_DEFAULT_PROGRAM, user: str = FIX_DEFAULT_USER,
+                     clean: bool = False) -> tuple[str, str, dict]:
+    """(script, rollback, counts). rows = detect rows (lower-case keys: san_bs, san_cs, san_fare, san_exc, reference)."""
+    usr, prog, rprog = _lit(user), _lit(program), _lit(program + " ROLLBACK")
+    stamp = f"UPDATE_DATE = GETDATE(), UPDATE_USER = {usr}, UPDATE_PROGRAM = {prog}"
+    rstamp = f"UPDATE_DATE = GETDATE(), UPDATE_USER = {usr}, UPDATE_PROGRAM = {rprog}"
+    out, rb, bs_n, cs_seen = [], [], 0, set()
+    if not clean:
+        out.append(f"-- Sanitary not subsidized, water subsidized ({program}): sanitary tariff -> W-SAN03 Sanitary Charges Subsidy "
+                   f"({FIX_FARE}) in GCCOM_BILLING_SERVICE, exceptional tariff -> {FIX_EXCTARIFF} (Subsidy) in GCCOM_CONTRACTED_SERVICE\n")
+    rb.append(f"-- ROLLBACK of sanitary subsidy fix ({program})\n")
+    for r in rows:
+        bs, cs, fare = _int(r.get("san_bs")), _int(r.get("san_cs")), _int(r.get("san_fare"))
+        if bs is None or cs is None:
+            continue
+        exc = str(r.get("san_exc") or "").strip()
+        fare_guard = f"ID_FARE = {fare}" if fare is not None else "ID_FARE IS NULL"
+        if not clean:
+            out.append(f"-- account {r.get('reference')}  sanitary NISS {r.get('san_niss')}  CS {cs}: "
+                       f"{r.get('san_rate') or fare} / {exc or '(none)'} -> W-SAN03 / {FIX_EXCTARIFF}")
+        if fare != FIX_FARE:
+            bs_n += 1
+            out.append(f"UPDATE {BS_TBL}\nSET ID_FARE = {FIX_FARE}, {stamp}\n"
+                       f"WHERE ID_BILLING_SERVICE = {bs} AND ID_CONTRACTED_SERVICE = {cs} AND {fare_guard};")
+            rb.append(f"UPDATE {BS_TBL}\nSET ID_FARE = {fare if fare is not None else 'NULL'}, {rstamp}\n"
+                      f"WHERE ID_BILLING_SERVICE = {bs} AND ID_FARE = {FIX_FARE} AND UPDATE_PROGRAM = {prog};")
+        if cs not in cs_seen and exc != FIX_EXCTARIFF:
+            cs_seen.add(cs)
+            exc_guard = f"COD_EXCTARIFF = {_lit(exc)}" if exc else "COD_EXCTARIFF IS NULL"
+            out.append(f"UPDATE {CS_TBL}\nSET COD_EXCTARIFF = '{FIX_EXCTARIFF}', {stamp}\n"
+                       f"WHERE ID_CONTRACTED_SERVICE = {cs} AND {exc_guard};")
+            rb.append(f"UPDATE {CS_TBL}\nSET COD_EXCTARIFF = {_lit(exc) if exc else 'NULL'}, {rstamp}\n"
+                      f"WHERE ID_CONTRACTED_SERVICE = {cs} AND COD_EXCTARIFF = '{FIX_EXCTARIFF}' AND UPDATE_PROGRAM = {prog};")
+        if not clean:
+            out.append("")
+    if not bs_n and not cs_seen:
+        raise ValueError("Nothing to change - the selected sanitary contracts are already W-SAN03 / EXCTARIF01.")
+    return "\n".join(out), "\n".join(rb), {"billing_services": bs_n, "contracts": len(cs_seen),
+                                            "accounts": len({r.get('reference') for r in rows})}

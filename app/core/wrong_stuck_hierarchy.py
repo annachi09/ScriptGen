@@ -163,6 +163,64 @@ ITB_STATUS_PENDING = "STTOBILL01"
 WATER_DONE_STATUSES = (ITB_STATUS_PRIMARY_BILLED, ITB_STATUS_PENDING)
 
 
+# --- Tab 2 fix script (RJ, 2026-12-21) ------------------------------------
+# "Wrong Stuck in Hierarchy ITB, make same script generator in Sanitary from water changing the status of itb from 0009
+# to 0001": the ticked rows' SANITARY items to bill STTOBILL09 -> STTOBILL01 (the water item is already billed / pending,
+# so it is not touched). Same shape as the Billed Primary script (guarded on the old status, chunked IN list, stamped),
+# plus a rollback guarded on the new status AND the program, so it only undoes this script's rows.
+# Live 2026-12-21: 4 rows, all 12-December 2026, water STTOBILL07 (e.g. 1049937038, sanitary ITB 1044096320).
+SANITARY_SCRIPT_DEFAULT_PROGRAM = "WRONG_ITB_SANITARY_STATUS"
+
+
+def build_sanitary_correction_script(item_ids: list, *, program: str = SANITARY_SCRIPT_DEFAULT_PROGRAM,
+                                     user: str = CORRECTION_SCRIPT_DEFAULT_USER, clean: bool = False) -> str:
+    if not item_ids:
+        raise ValueError("No items to bill to update.")
+    released = format_sql_literal(ITB_STATUS_RELEASED)
+    stuck = format_sql_literal(ITB_STATUS_STUCK_IN_HIERARCHY)
+    prog, usr = format_sql_literal(program), format_sql_literal(user)
+    parts = []
+    if not clean:
+        parts.append(f"-- Wrong Stuck in Hierarchy ITB > Sanitary Stuck, Water Billed/Pending: {len(item_ids)} sanitary "
+                     f"item(s) to bill {ITB_STATUS_STUCK_IN_HIERARCHY} -> {ITB_STATUS_RELEASED}\n"
+                     f"-- (the account's water item for the same period + billing date is already billed / pending)\n")
+    for start in range(0, len(item_ids), CORRECTION_CHUNK_SIZE):
+        id_list = ",\n       ".join(format_sql_literal(i) for i in item_ids[start:start + CORRECTION_CHUNK_SIZE])
+        parts.append("update GCCOM_ITEMS_TO_BILL\n"
+                     f"set STATUS         = {released},\n"
+                     f"    UPDATE_PROGRAM = {prog},\n"
+                     f"    UPDATE_USER    = {usr},\n"
+                     "    UPDATE_DATE    = getdate()\n"
+                     "where ID_ITEM_TO_BILL in\n"
+                     f"      ({id_list})\n"
+                     f"  and STATUS = {stuck};\n")
+    return "\n".join(parts)
+
+
+def build_sanitary_rollback_script(item_ids: list, *, program: str = SANITARY_SCRIPT_DEFAULT_PROGRAM,
+                                   user: str = CORRECTION_SCRIPT_DEFAULT_USER, clean: bool = False) -> str:
+    if not item_ids:
+        raise ValueError("No items to bill to roll back.")
+    released = format_sql_literal(ITB_STATUS_RELEASED)
+    stuck = format_sql_literal(ITB_STATUS_STUCK_IN_HIERARCHY)
+    prog, usr = format_sql_literal(program), format_sql_literal(user)
+    rb_prog = format_sql_literal(f"{program}_ROLLBACK"[:100])
+    parts = [] if clean else [f"-- ROLLBACK of {program}: {len(item_ids)} sanitary item(s) to bill "
+                              f"{ITB_STATUS_RELEASED} -> {ITB_STATUS_STUCK_IN_HIERARCHY} (only rows this script changed)\n"]
+    for start in range(0, len(item_ids), CORRECTION_CHUNK_SIZE):
+        id_list = ",\n       ".join(format_sql_literal(i) for i in item_ids[start:start + CORRECTION_CHUNK_SIZE])
+        parts.append("update GCCOM_ITEMS_TO_BILL\n"
+                     f"set STATUS         = {stuck},\n"
+                     f"    UPDATE_PROGRAM = {rb_prog},\n"
+                     f"    UPDATE_USER    = {usr},\n"
+                     "    UPDATE_DATE    = getdate()\n"
+                     "where ID_ITEM_TO_BILL in\n"
+                     f"      ({id_list})\n"
+                     f"  and STATUS = {released}\n"
+                     f"  and UPDATE_PROGRAM = {prog};\n")
+    return "\n".join(parts)
+
+
 def build_sanitary_stuck_water_done_query() -> str:
     stuck = format_sql_literal(ITB_STATUS_STUCK_IN_HIERARCHY)
     statuses = ", ".join(format_sql_literal(s) for s in CONTRACT_STATUSES)

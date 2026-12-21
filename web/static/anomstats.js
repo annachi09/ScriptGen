@@ -619,6 +619,7 @@
       t = setTimeout(() => { S._refocus = true; render(); S._refocus = false; }, 250);
     });
     $$(".da-subnav-btn[data-as-kind]").forEach((b) => b.addEventListener("click", () => {
+      if (!KINDS[b.dataset.asKind]) return;   // RJ 2026-12-21: "known" tab is sg-known-anomalies.js
       S.kind = b.dataset.asKind;
       $$(".da-subnav-btn[data-as-kind]").forEach((x) => x.classList.toggle("is-active", x === b));
       render();

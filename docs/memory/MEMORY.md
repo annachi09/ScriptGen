@@ -18,13 +18,18 @@ behaviour, add one dated line under "Rounds" here and a fuller entry in `scriptg
 - Settings -> Updates: update / roll back not yet run end-to-end on a ScriptGen.bat install.
 - Bill Issuance top tab cards: Case 2 / Case 3 scans don't push their count to the cards (not in `SG_SCAN_COUNTERS`).
 - Bill Issuance "Refresh all cases" (2026-12-10): built, live run pending a signed-in browser session.
-- Readings Hub (2026-12-10): built, live click-through pending a signed-in session; no Overview card by design.
+- Readings Hub (2026-12-10): built, live click-through pending a signed-in session; no Overview card by design. 2026-12-21: Reading Discrepancies merged in + Monthly readers tab - endpoints live after the restart (click-through of the real endpoints pending). Release menus still list `readingdiscrepancies` (it unlocks the Hub); the next publish may want `readingshub` added.
 - Shared server / Docker deployment: parked (needs an always-on internal machine + IT approval).
 - v1.0.0 / v1.1.0 release texts are still bullet-only on GitHub; the next Publish rewrites them ("Older releases" step) - check its step result.
 - Memory: the old out-of-repo memory file (`scriptgen_architecture.md` in Claude's own folder) was never found.
 - Pending Bills (2026-12-10): Round 1 + Round 2 verified live through the API (1,200 services at 22:15); 2b (point type, account services, bills already created, accounts held by another service - Nov 2,118) built, restart + page click-through pending. Next ideas: 0012 bills -> NOTEMP state / locks; 0015 accounts whose missing service is not Water / Elec (Rate 176, sanitary); account view (Round 3). Nov 2026 has 7,049 bills at 0015 - check if that period is still issuing.
 
 ## Rounds (newest first, one line each)
+- 2026-12-21 (17:31) Pending Bills names the anomaly: ITBANOM -> billing anomaly type (HOLDPREVBI / ERRTARIFF / ...), RDANOM -> reading anomaly types via GCGT_RE_ANOMALY_SET (most severe first); chips per type. Restart needed.
+- 2026-12-21 (16:46) Monthly IBOS Reading (renamed from Monthly readers): month banner + "Excel report" (Summary per reader + All readings) / "Excel summary" (`web/monthly_reader_report.py`); month-switch race fixed. Report route needs a restart.
+- 2026-12-21 Wrong Stuck in Hierarchy > Sanitary tab: script generator (sanitary ITB 09 -> 01 + rollback, `sg-wsh-sanitary-fix.js`); Known anomalies > Incorrect tariff grouped by service, one row per anomaly x compared service with its NISS. Live-checked after the 16:36 restart.
+- 2026-12-21 Readings Hub: Reading Discrepancies merged in as tabs (hub / monthly / pending / unbilled / actreact, `SG_PAGE_ALIAS` keeps old links) + new tab Monthly readers (Route App JSON `EWA_GCGT_RE_ROUTE_INTERFACE.UNLOAD_DATA` via OPENJSON: per period readers -> itineraries (EXT_ROUTE_REF) -> meters, no-read code, estimated, comment). `app/core/monthly_readers.py`, `web/monthly_readers.py`, `sg-monthly-readers.js`.
+- 2026-12-21 Anomalies Statistics tab 'Known technical anomalies', variant 1 SANWATUSG (23 pending): Sanitary ITB vs Water ITB of the same account+period; script copies the Water READY_USAGE total to the Sanitary READINGS_ITEMSTOBILL row + XML <consumption>, ITB 00->01, anomaly ESTAN00005. `app/core/known_anomalies.py`, `sg-known-anomalies.js`.
 - 2026-12-20 (c) All About OUC redesign: `sg-ouc-kb.js/.css/-meta.js` - hero + journey + topic cards; topic pages with at-a-glance, workflow timeline, lifecycle SVG (from Atlas data by `note`), traps, chapters with labelled chips; `/api/ouc-knowledge/topics|topic`. Atlas unchanged (links call `oucKb.search`).
 - 2026-12-20 (b) TNB 'RCCS created' column (cases 1/2/3/6, case 8 latest RCCS date); Dunning 'Termination due to non-payment' tab (kind=termination, 10 WO types, Overview card dunning_term_open); shared table bar `sg-tabletools.js` + `/api/export/xlsx` (CSV/Excel where missing, 'selected / filtered' count). Update scripts per page: waiting for RJ's fixes.
 - 2026-12-20 Reports by e-mail (Settings > Reports: `web/reports.py` + `sg-reports.js`, Excel of a dashboard's rows, send now + daily time, SMTP from E-mail alerts) and Fix Billing Campaign paging (detect `offset`/`limit`, first 1000 rows then background stream, 'Show more' grid). Not live-tested yet.
@@ -65,3 +70,13 @@ behaviour, add one dated line under "Rounds" here and a fuller entry in `scriptg
 - 2026-11-23 Reprocess EFTS menu.
 - 2026-11-22 Dev harness (`/harness`, guard hook).
 - Before 2026-11-22: see `docs/DEVELOPMENT_NOTES.md` (full build log since 2026-09).
+
+- **2026-12-21 UI standard - tab cards + buttons:** tab cards (navx.css) = label / big number (red >0, green 0) / `title` line, auto-fit row. Buttons: `web/static/sg-buttons.css` (loaded last) + `sg-buttons.js` (MutationObserver) - 8px radius, 32/28px, primary = Scan/Detect/Search-go/Generate, Query used = ghost, line icons from the label (refresh spins while disabled, CSV blue, Excel green), emoji dropped, "Export CSV" -> "CSV"; opt out `data-sg-btn="off"`. sg-tabletools Excel sits next to the page CSV. See UI_STANDARD.md section 6.
+
+- **2026-12-21 Known anomalies case 2 WATERNOTBI + Menu v2/v3:** `app/core/known_waternotbi.py`, `/api/known-anomalies/waternotbi/{count,detect,generate}`, `sg-known-waternotbi.js` in `#kna-v2`; case switch + `window.sgKnown` in sg-known-anomalies.js (tab count = sum). Fix: Sanitary ITB 00->01, Water ITB 00->01 only when it is the single Water item of the period, anomaly ESTAN00005. Menu v2/v3 share `v2/v2-map.js` - every new menu/tab goes there (smoke_check `check_menu_v2_map`). dunning.js KIND_TEXT self-reference fixed (page was dead since 12-20).
+
+- **2026-12-21 Bill Issuance case priority:** Case 5 (temp stops 5002/5003/5004NOTEMP) > 1 > 2 > 3 > 4 - every case removes the accounts of the cases before it (detect AND generate/release). Case 5 ids via light `build_case5_account_ids_query` (1.6 s) in server `_biss_case5_sql`; helpers `_biss_split`, `_biss_pf`. New cases must join this chain.
+
+- **2026-12-21 Sanitary subsidy fix script:** Sanitary > Subsidized water, sanitary not subsidized now generates: sanitary GCCOM_BILLING_SERVICE.ID_FARE -> 10000000022 (W-SAN03) + GCCOM_CONTRACTED_SERVICE.COD_EXCTARIFF -> EXCTARIF01 Subsidy (live pairing W-SAN01=EXCTARIF06, W-SAN03=EXCTARIF01, W-SAN02=EXCTARIF00/07). `wrong_bill_subsidy_mismatch.build_fix_script`, POST /api/sanitary-status/subsidy-mismatch/generate.
+
+- **2026-12-21 Known anomalies case 3 ERRTARIFF:** `app/core/known_errtariff.py`, `/api/known-anomalies/errtariff/{count,detect}`, `sg-known-errtariff.js` in `#kna-v3`; billing-class check vs the account's other contracted services (Rate 176 out, live vs ended). Read only.

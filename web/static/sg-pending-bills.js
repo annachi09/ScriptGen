@@ -277,7 +277,7 @@
     if (!p) return;
     st.period = { id: p.id, name: p.name }; st.detail = null; st.est = null; st.sdetail = null; st.hier = null; st.hdet = null; st.hProblem = "";
     if (el("pbl-hpanel")) el("pbl-hpanel").hidden = true;
-    st.detailStatus = st.statusFilter || ""; st.detailService = ""; st.sReason = st.reasonFilter || ""; st.sService = st.serviceFilter || ""; st.sPoint = "";
+    st.detailStatus = st.statusFilter || ""; st.detailService = ""; st.sReason = st.reasonFilter || ""; st.sService = st.serviceFilter || ""; st.sPoint = ""; st.sAnom = "";
     st.dtab = tab || st.mtab || "svc";
     showDetail();
     el("pbl-detail-title").textContent = `${p.name}`;
@@ -314,23 +314,58 @@
     }
   }
 
+  // RJ 2026-12-21: "for the pending bill, if the reason is anomaly, specify the anomaly" - billing anomaly type
+  // (ITBANOM) or every reading anomaly type of the pending reading anomaly, most severe first (RDANOM); chips per type.
+  const LEVEL_TONE = { Blocking: "bad", "Stop billing": "warn", Warning: "neutral" };
+  function anomCell(x) {
+    if (x.reason.code === "RDANOM" && (x.re_types || []).length) {
+      return x.re_types.map((t) => `<div class="pbl-anom"><span class="sg-pill" data-tone="${LEVEL_TONE[t.level_name] || "neutral"}" title="${esc(t.level)}">${esc(t.level_name)}</span> ` +
+        `<code>${esc(t.code)}</code> ${esc(t.name)}</div>`).join("") +
+        `<div class="pbl-sub">reading anomaly ${esc(x.re_anomalous)} · ${esc(x.re_status === "1000ANMSTA" ? "pending to resolve" : x.re_status || "")} · since ${esc((x.re_date || "").slice(0, 10))}</div>`;
+    }
+    if (!x.anomalous_status) return `<span class="pbl-sub">-</span>`;
+    return (x.anomaly_code ? `<div class="pbl-anom"><code>${esc(x.anomaly_code)}</code> ${esc(x.anomaly_name || "")}</div>` : "") +
+      `${sgStd.pill(x.anomalous_status)}<div class="pbl-sub">${esc(x.id_anomalous)} · since ${esc((x.anomaly_date || "").slice(0, 10))}</div>`;
+  }
+  function renderAnomChips(r) {
+    let box = el("pbl-sdetail-anoms");
+    if (!box) {
+      box = document.createElement("div"); box.id = "pbl-sdetail-anoms"; box.className = "pbl-anom-chips";
+      el("pbl-sdetail-kpis").after(box);
+      box.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-pbl-anom]"); if (!b) return;
+        st.sAnom = st.sAnom === b.dataset.pblAnom ? "" : b.dataset.pblAnom; renderSvcDetail();
+      });
+    }
+    const list = r.by_anomaly || [];
+    box.hidden = !list.length;
+    const label = { ITBANOM: "Billing anomalies (item to bill STTOBILL00)", RDANOM: "Reading anomalies (5000STSRED)" };
+    box.innerHTML = ["ITBANOM", "RDANOM"].filter((c) => list.some((a) => a.reason === c)).map((c) =>
+      `<div class="pbl-anom-row"><span class="pbl-anom-lbl">${esc(label[c])}</span>` +
+      list.filter((a) => a.reason === c).map((a) => { const k = `${a.reason}|${a.code}`;
+        return `<button type="button" class="pbl-anom-chip${st.sAnom === k ? " is-active" : ""}" data-pbl-anom="${esc(k)}" title="${esc(a.code)}${a.level ? " · " + esc(a.level) : ""}">` +
+          `${esc(a.name || a.code)} <b>${fmt(a.services)}</b></button>`; }).join("") + `</div>`).join("");
+  }
+
   function svcDetailRows() {
     const r = st.sdetail; if (!r) return [];
     const q = sgStd.terms(el("pbl-sf-search"));
     return r.rows.filter((x) => (!st.sReason || x.reason.code === st.sReason) && (!st.sService || x.service === st.sService) &&
+      (!st.sAnom || (x.anomaly && `${x.reason.code}|${x.anomaly.code}` === st.sAnom)) &&
       (!st.sPoint || x.point === st.sPoint) &&
-      sgStd.matches(q, [x.reference, x.niss, x.id_contracted_service, x.id_payment_form, x.main_niss, ...(x.bills || []).map((b) => b.id_bill)]));
+      sgStd.matches(q, [x.reference, x.niss, x.id_contracted_service, x.id_payment_form, x.main_niss, x.anomaly?.text, ...(x.bills || []).map((b) => b.id_bill)]));
   }
 
   function renderSvcDetail() {
     const r = st.sdetail; if (!r) return;
     sgStd.kpis(el("pbl-sdetail-kpis"), r.by_reason.slice(0, 5).map((x) => ({ key: x.code, label: x.label, value: x.services, sub: x.fix_label ? `fix in ${x.fix_label}` : "", tone: "neutral", tip: x.why })),
       { active: st.sReason || null, onPick: (k) => { st.sReason = k && st.sReason !== k ? k : ""; el("pbl-sf-reason").value = st.sReason; renderSvcDetail(); } });
+    renderAnomChips(r);
     const rows = svcDetailRows(); const shown = rows.slice(0, 2000);
     el("pbl-sdetail-body").innerHTML = shown.map((x) => {
       const rd = x.read_status ? `${sgStd.pill(x.read_status)}<div class="pbl-sub">${esc((x.reading_date || "").slice(0, 10))} · ${esc(x.reading_type === "TIPTL00005" ? "direct connection" : "cycle")}</div>` : `<span class="pbl-sub">none in the period</span>`;
       const itb = x.itb_status ? `${sgStd.pill(x.itb_status)}<div class="pbl-sub">${esc(x.id_itb)}</div>` : `<span class="pbl-sub">none</span>`;
-      const an = x.anomalous_status ? `${sgStd.pill(x.anomalous_status)}<div class="pbl-sub">since ${esc((x.anomaly_date || "").slice(0, 10))}</div>` : `<span class="pbl-sub">-</span>`;
+      const an = anomCell(x);
       const bills = (x.bills || []).map((b) => `<span class="pbl-bill" data-t="${tone(b.status)}" title="Bill ${esc(b.id_bill)} · ${esc(b.status)}">${esc(b.service)} ${esc(short(b.status))}</span>`).join("");
       const acct = `<b>${fmt(x.n_svc)} service${x.n_svc === 1 ? "" : "s"}</b> · ${fmt(x.n_svc_billed)} with a bill` +
         `<div class="pbl-bills">${bills || `<span class="pbl-sub">no bill created yet</span>`}</div>`;
@@ -344,7 +379,9 @@
         `<td><b>${esc(x.service)}</b><div class="pbl-sub">${esc(x.cs_status)} · CS ${esc(x.id_contracted_service)}</div></td>` +
         `<td>${point}</td>` +
         `<td>${rd}</td><td>${itb}</td><td>${an}</td>` +
-        `<td><span class="pbl-why-inline" style="--c:${esc(x.reason.color)}"><i class="pbl-sw2"></i><b>${esc(x.reason.label)}</b></span><div class="pbl-why">${esc(x.reason.why)}</div></td>` +
+        `<td><span class="pbl-why-inline" style="--c:${esc(x.reason.color)}"><i class="pbl-sw2"></i><b>${esc(x.reason.label)}</b></span>` +
+        (x.anomaly ? `<div class="pbl-anom-why"><code>${esc(x.anomaly.code)}</code> ${esc(x.anomaly.name)}${x.anomaly.level ? ` · ${esc(x.anomaly.level)}` : ""}</div>` : "") +
+        `<div class="pbl-why">${esc(x.reason.why)}</div></td>` +
         `<td>${x.reason.fix_page ? `<a href="#" data-pbl-fix="${esc(x.reason.fix_page)}">${esc(x.reason.fix_label)} →</a>` : "-"}</td></tr>`;
     }).join("") || `<tr><td colspan="10" class="hint-text">No service matches the filters.</td></tr>`;
     el("pbl-sdetail-count").textContent = `${fmt(rows.length)} of ${fmt(r.rows.length)} services shown${rows.length > shown.length ? " (first 2,000 drawn - Export CSV for all)" : ""}`;
@@ -355,11 +392,11 @@
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const head = ["Account", "ID_PAYMENT_FORM", "NISS", "Account services", "Services with a bill", "Bills already created", "Service", "ID_CONTRACTED_SERVICE", "Service status",
       "Point", "ID_MEASURING_POINT", "Point status", "Main MP", "Main NISS", "ID_READING", "READ_STATUS", "READING_TYPE", "READING_DATE",
-      "ID_ITEM_TO_BILL", "ITB status", "ID_ANOMALOUS", "Anomaly status", "Anomaly date", "Why", "Fix in"];
+      "ID_ITEM_TO_BILL", "ITB status", "ID_ANOMALOUS", "Anomaly status", "Anomaly date", "Why", "Anomaly (type)", "Reading anomaly id", "Fix in"];
     const lines = [head.join(",")].concat(rows.map((x) => [x.reference, x.id_payment_form, x.niss, x.n_svc, x.n_svc_billed,
       (x.bills || []).map((b) => `${b.service} ${b.status} ${b.id_bill}`).join("; "), x.service, x.id_contracted_service, x.cs_status,
       x.point, x.id_mp, x.mp_status, x.id_main_mp, x.main_niss, x.id_reading,
-      x.read_status, x.reading_type, x.reading_date, x.id_itb, x.itb_status, x.id_anomalous, x.anomalous_status, x.anomaly_date, x.reason.label, x.reason.fix_label].map(q).join(",")));
+      x.read_status, x.reading_type, x.reading_date, x.id_itb, x.itb_status, x.id_anomalous, x.anomalous_status, x.anomaly_date, x.reason.label, x.anomaly?.text || "", x.re_anomalous || "", x.reason.fix_label].map(q).join(",")));
     download(`pending_bills_services_${st.period?.id}.csv`, lines.join("\n"));
   }
 

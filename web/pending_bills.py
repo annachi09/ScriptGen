@@ -288,6 +288,35 @@ def missing_services(conn, from_ym: str | None = None, to_ym: str | None = None,
         return {**payload, "cached": False, "age_s": 0}
 
 
+RE_LEVELS = {"3000ANMLEV": "Blocking", "2000ANMLEV": "Stop billing", "1000ANMLEV": "Warning"}
+RE_STATUS = {"1000ANMSTA": "Pending to resolve"}
+
+
+def _re_types(text) -> list[dict]:
+    """'3000ANMLEV~1600ANMCOD~Previous cycle anomalous|...' -> [{level, level_name, code, name}] (most severe first)."""
+    out = []
+    for part in str(text or "").split("|"):
+        if not part:
+            continue
+        lvl, code, name = (part.split("~", 2) + ["", ""])[:3]
+        out.append({"level": lvl, "level_name": RE_LEVELS.get(lvl, lvl), "code": code, "name": name.strip()})
+    return out
+
+
+def anomaly_of(x: dict) -> dict | None:
+    """The anomaly behind an anomaly reason: {kind, code, name, level?, text} - ITBANOM = the billing anomaly's type,
+    RDANOM = the reading anomaly's types (first = most severe)."""
+    code = x["reason"]["code"]
+    if code == "ITBANOM" and (x.get("anomaly_code") or x.get("anomaly_name")):
+        return {"kind": "billing", "code": x.get("anomaly_code") or "", "name": x.get("anomaly_name") or "",
+                "text": f"{x.get('anomaly_code') or ''} {x.get('anomaly_name') or ''}".strip()}
+    if code == "RDANOM" and x.get("re_types"):
+        t = x["re_types"]
+        return {"kind": "reading", "code": t[0]["code"], "name": t[0]["name"], "level": t[0]["level_name"],
+                "text": "; ".join(f"{y['code']} {y['name']} ({y['level_name']})" for y in t)}
+    return None
+
+
 def missing_services_detail(conn, period_id: int, from_ym: str | None = None, to_ym: str | None = None, *,
                             refs: list[str] | None = None) -> dict:
     d_from, d_to = default_window()
@@ -308,6 +337,10 @@ def missing_services_detail(conn, period_id: int, from_ym: str | None = None, to
             "reading_date": _iso(r.get("reading_date")), "id_itb": _num(r.get("id_item_to_bill")), "itb_status": r.get("itb_status"),
             "id_anomalous": _num(r.get("id_anomalous")), "anomalous_status": r.get("anomalous_status"),
             "anomaly_date": _iso(r.get("detection_date")), "reason": _reason_meta(r.get("reason") or "OTHER"),
+            # RJ 2026-12-21 "if the reason is anomaly, specify the anomaly": billing anomaly type + reading anomaly types
+            "anomaly_code": r.get("anomaly_cod"), "anomaly_name": (r.get("anomaly_name") or "").strip() or None,
+            "re_anomalous": _num(r.get("re_id_anomalous")), "re_status": r.get("re_status"), "re_date": _iso(r.get("re_date")),
+            "re_types": _re_types(r.get("re_types")),
             # RJ 2026-12-10 2b: measuring point type, the main point of a secondary, the account's services + bills
             "id_mp": _num(r.get("id_mp")), "point": point_kind(r.get("mp_type")), "mp_type": r.get("mp_type"),
             "mp_status": r.get("mp_status"), "id_main_mp": _num(r.get("id_main_mp")), "main_niss": r.get("main_niss"),
@@ -315,7 +348,14 @@ def missing_services_detail(conn, period_id: int, from_ym: str | None = None, to
         })
     by_reason: dict[str, int] = {}
     by_point: dict[str, int] = {}
+    by_anomaly: dict = {}
     for x in out:
+        a = x["anomaly"] = anomaly_of(x)
+        if a:
+            k = (x["reason"]["code"], a["code"])
+            e = by_anomaly.setdefault(k, {"reason": k[0], "code": a["code"], "name": a["name"], "kind": a["kind"],
+                                          "level": a.get("level"), "services": 0})
+            e["services"] += 1
         by_reason[x["reason"]["code"]] = by_reason.get(x["reason"]["code"], 0) + 1
         by_point[x["point"]] = by_point.get(x["point"], 0) + 1
     return {
@@ -323,6 +363,7 @@ def missing_services_detail(conn, period_id: int, from_ym: str | None = None, to
         "accounts": len({x["reference"] for x in out}), "truncated": len(out) >= pb.DETAIL_MAX_ROWS,
         "by_reason": [{**_reason_meta(c), "services": by_reason[c]} for c in pb.MISSING_REASONS if by_reason.get(c)],
         "by_point": by_point,
+        "by_anomaly": sorted(by_anomaly.values(), key=lambda e: (e["reason"], -e["services"])),
         "elapsed_ms": int((time.time() - t0) * 1000),
     }
 

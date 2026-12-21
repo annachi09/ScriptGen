@@ -1980,6 +1980,18 @@ def case5_main_issue(row: dict) -> str:
     return CASE5_NO_ISSUE
 
 
+def build_case5_account_ids_query() -> str:
+    """RJ 2026-12-21: "if a case is detected already in a case, should not be detected again on the next case,
+    50002, 50003, 50004 and so on is prioritized to be detected first in the 5th case". Case 5 now comes FIRST
+    (priority 5 > 1 > 2 > 3 > 4): every account it holds is removed from Cases 1-4. This is Case 5's own account set
+    (same population as build_case5_temp_stop_query's #n step: a 5002 / 5003 / 5004NOTEMP notice on a bill still
+    Invoicing) without its per-account checks - live 2026-12-21: 1.6 s, 16,418 accounts, identical to the full scan."""
+    return (f"SELECT DISTINCT nt.ID_PAYMENT_FORM\n"
+            f"FROM {_qualified(NOTICE_SCHEMA, NOTICE_TABLE)} nt WITH (NOLOCK)\n"
+            f"JOIN {_qualified(BILL_SCHEMA, BILL_TABLE)} b WITH (NOLOCK) ON b.ID_BILL = nt.ID_BILL\n"
+            f"WHERE nt.COD_STATUS IN {TEMP_STOP_NOTICE_IN} AND b.BILLING_STATUS = {format_sql_literal(BILL_STATUS_ISSUING)}")
+
+
 def build_case5_temp_stop_query() -> str:
     """One row per account with a 5002NOTEMP notice on an Invoicing bill + per-account checks
     (counts of held bills hitting each check). Live ~23 s, ~39.5k accounts on 2026-11-08."""

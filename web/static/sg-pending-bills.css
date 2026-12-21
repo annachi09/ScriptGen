@@ -114,3 +114,16 @@
 .pbl-verdict h3 { margin: 4px 0 2px; font-size: 17px; }
 .pbl-verdict p { margin: 0; font-size: 13px; opacity: .85; max-width: 820px; }
 #pbl-hier-kpis, #pbl-hp-kpis { margin-bottom: 12px; }
+
+/* RJ 2026-12-21: the anomaly behind "Item to bill anomalous" / "Reading anomalous" */
+.pbl-anom { font-size: 12px; line-height: 1.5; white-space: nowrap; }
+.pbl-anom code, .pbl-anom-why code { font-size: 11px; padding: 0 4px; border-radius: 4px; background: rgba(220, 38, 38, .08); color: #b91c1c; }
+.pbl-anom-why { font-size: 12px; font-weight: 600; margin-top: 3px; }
+.pbl-anom-chips { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 4px; }
+.pbl-anom-chips[hidden] { display: none; }
+.pbl-anom-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pbl-anom-lbl { font-size: 12px; font-weight: 600; opacity: .7; margin-right: 4px; }
+.pbl-anom-chip { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px; cursor: pointer; color: inherit;
+  border: 1px solid var(--border, #e5e7eb); background: var(--surface, #fff); }
+.pbl-anom-chip b { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.pbl-anom-chip.is-active { background: #dc2626; border-color: #dc2626; color: #fff; }

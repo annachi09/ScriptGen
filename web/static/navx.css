@@ -174,7 +174,15 @@
 .navx-tab-n.is-hot { color: var(--tab-accent); }
 .navx-tab-sub { font-size: 11.5px; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .navx-tab-sub:empty { display: none; }
-.navx-cards .wb-tab-count { font-size: 18px; font-weight: 700; color: var(--tab-accent); }
+/* RJ 2026-12-21 "this part looks bad": a page's own count inside a tab card = the same big number as the other
+   cards (no pill - the old .is-alarm red pill clashed with the blue number); red only when there is something to do. */
+.navx-cards .wb-tab-count, .navx-cards .wb-tab-count.is-alarm, .navx-cards .wb-tab-count.is-zero {
+  display: block; order: 2; margin: 2px 0 0; padding: 0; min-width: 0; border-radius: 0; background: none;
+  font-size: 22px; line-height: 1.15; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; text-align: left; }
+.navx-cards .wb-tab-count.is-alarm { color: #ef4444; }
+.navx-cards .wb-tab-count.is-zero { color: #10b981; }
+.navx-cards .da-subnav-btn .navx-tab-meta { order: 3; }
+.da-subnav.navx-cards { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 
 /* =====================================================================================================
    RJ 2026-11-18 (later): "i dont like the menu its too big the text looks like not done professionally,

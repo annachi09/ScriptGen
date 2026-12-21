@@ -155,9 +155,11 @@ const SG_ENDPOINT_OWNER = [
   ["/api/temp-dashboard/sanitary-last-bill-date", "tempdashboard", "sanlbd"],
   ["/api/temp-dashboard/duplicate-rccs", "tempdashboard", "duprccs"],
   ["/api/temp-dashboard/subsidy-missing-bill", "fixbillingcampaign", "subsidy"],   // RJ 2026-10-23: tab moved to FIX BILLING
-  ["/api/reading-discrepancies/pending-validation", "readingdiscrepancies", "pending"],
-  ["/api/reading-discrepancies/active-reactive/", "readingdiscrepancies", "actreact"],   // RJ 2026-12-09 case 3 (before the catch-all below)
-  ["/api/reading-discrepancies/", "readingdiscrepancies", "unbilled"],
+  // RJ 2026-12-21: Reading Discrepancies merged into Readings Hub (same tabs) + new tab Monthly readers
+  ["/api/reading-discrepancies/pending-validation", "readingshub", "pending"],
+  ["/api/reading-discrepancies/active-reactive/", "readingshub", "actreact"],   // RJ 2026-12-09 case 3 (before the catch-all below)
+  ["/api/reading-discrepancies/", "readingshub", "unbilled"],
+  ["/api/monthly-readers/", "readingshub", "monthly"],
   ["/api/fix-billing-campaign/subsidy-planned", "fixbillingcampaign", "planned"],
   ["/api/fix-billing-campaign/bfa-categories", "fixbillingcampaign", "bfacat"],   // RJ 2026-11-01
   ["/api/billing-stats/", "billingstats", null],   // RJ 2026-11-04 Billing Statistics
@@ -186,6 +188,7 @@ const SG_ENDPOINT_OWNER = [
   ["/api/disconnection-tnb/", "tnbdashboard", "disctnb"],   // RJ 2026-11-25: now TNB Dashboard case 4
   ["/api/bulk-checker/", "bulkchecker", ""],
   ["/api/anomaly-stats/", "anomalystats", ""],
+  ["/api/known-anomalies/", "anomalystats", ""],   // RJ 2026-12-21 Known technical anomalies tab
   ["/api/dashboard/", "dashboard", ""],
   ["/api/overview/", "overview", ""],
 ];
@@ -317,6 +320,9 @@ const SG_SCAN_COUNTERS = [
   ["/api/sanitary-status/subsidy-reverse/detect", "sanitarystatus_subsidyrev", (d) => (d.searched?.length || !d.default_period ? null : d.account_count)],   // RJ 2026-12-06 (current period only)
   // RJ 2026-12-06: only the default window (last 7 days, no search) is the Overview number
   ["/api/dunning/detect", "dunning_open", (d) => (d.searched?.length || !d.default_window || (d.kind && d.kind !== "disconnection") ? null : d.totals?.open)],
+  ["/api/known-anomalies/sanwatusg/detect", "known_sanwatusg", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-21
+  ["/api/known-anomalies/waternotbi/detect", "known_waternotbi", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-21
+  ["/api/known-anomalies/errtariff/detect", "known_errtariff", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-21
   ["/api/dunning/detect", "dunning_term_open", (d) => (d.searched?.length || !d.default_window || d.kind !== "termination" ? null : d.totals?.open)],   // RJ 2026-12-20
   // RJ 2026-12-10: Pending Bills - the card = Water / Elec services with no bill (Round 2), page defaults only (default window, no search)
   ["/api/pending-bills/services", "pendingbills", (d) => (d.searched?.length || !d.default_window ? null : d.total?.services)],
@@ -617,7 +623,9 @@ function startupSync() {
 // /api/login response - treated as "show everything" so a page never
 // flashes hidden before that first response lands.
 function applyMenuVisibilityToUI() {
-  const allowed = state.allowedMenus;
+  let allowed = state.allowedMenus;
+  // RJ 2026-12-21: Reading Discrepancies is now a set of Readings Hub tabs - having either menu shows the Hub
+  if (allowed && allowed.includes("readingdiscrepancies") && !allowed.includes("readingshub")) allowed = [...allowed, "readingshub"];
   // RJ 2026-11-18: "show only favorites" (Overview always kept)
   const favOnly = typeof favState !== "undefined" && favState.only && favState.favorites.length;
   $$(".nav-item[data-page]").forEach((btn) => {
@@ -991,6 +999,24 @@ const OVERVIEW_CARDS = [
     page: "dunning", subAttr: "data-dun-sub", subValue: "termination", group: "Dunning",
   },
   {
+    // RJ 2026-12-21: Anomalies Statistics - Known technical anomalies, variant 1 SANWATUSG
+    key: "known_sanwatusg", icon: "💧", label: "Known anomaly - Water vs Sanitary consumption", color: "#38bdf8",
+    desc: "Pending SANWATUSG anomalies: Sanitary item to bill whose consumption differs from the Water READY_USAGE - ready fix script.",
+    page: "anomalystats", subAttr: "data-as-kind", subValue: "known", group: "Anomalies",
+  },
+  {
+    // RJ 2026-12-21: Anomalies Statistics - Known technical anomalies, case 2 WATERNOTBI
+    key: "known_waternotbi", icon: "🚰", label: "Known anomaly - Water not yet Billed (WATERNOTBI)", color: "#0891b2",
+    desc: "Pending WATERNOTBI anomalies: Sanitary (and Water) items to bill to STTOBILL01, anomaly cancelled - ready fix script.",
+    page: "anomalystats", subAttr: "data-as-kind", subValue: "known", group: "Anomalies",
+  },
+  {
+    // RJ 2026-12-21: Anomalies Statistics - Known technical anomalies, case 3 ERRTARIFF
+    key: "known_errtariff", icon: "🏷️", label: "Known anomaly - Incorrect tariff (ERRTARIFF)", color: "#f97316",
+    desc: "Pending ERRTARIFF (tariff vs RSC + exceptional tariff) with the billing-class check against the account's other services - read only.",
+    page: "anomalystats", subAttr: "data-as-kind", subValue: "known", group: "Anomalies",
+  },
+  {
     // RJ 2026-12-10: Pending Bills - headline = Water / Electricity services with no bill (Round 2), January .. last month
     key: "pendingbills", icon: "⏳", label: "Pending Bills - services with no bill", color: "#f59e0b",
     desc: "Water / Electricity services with no bill on accounts still waiting for their notice (0015), January up to last month - and why.",
@@ -1033,16 +1059,16 @@ const OVERVIEW_CARDS = [
   },
   // RJ 2026-10-21: cards for the menus added after the Overview was built
   {
-    key: "readingdiscrepancies", icon: "🔍", label: "Reading Discrepancies", color: "#8b5cf6",
+    key: "readingdiscrepancies", icon: "🔍", label: "Readings Hub - pending validation > 3 days", color: "#8b5cf6",
     desc: "Readings pending validation for more than 3 days (last 6 months).",
-    page: "readingdiscrepancies", subAttr: "data-rdisc-sub", subValue: "pending", group: "Hierarchy & readings",
+    page: "readingshub", subAttr: "data-rdisc-sub", subValue: "pending", group: "Hierarchy & readings",   // RJ 2026-12-21: now a Readings Hub tab
   },
   {
     // RJ 2026-12-09: "Ele Active reactive reading, 1 is sent to bill, 1 anomalous for the same period and sector supply,
     // same reading date. cycle reading" - headline = pairs
     key: "readingdiscrepancies_actreact", icon: "⚡", label: "Active / reactive - sent to bill vs anomalous", color: "#8b5cf6",
     desc: "Electricity cycle readings, same supply, period and date: one of active / reactive Sent to bill, the other Anomalous.",
-    page: "readingdiscrepancies", subAttr: "data-rdisc-sub", subValue: "actreact", group: "Hierarchy & readings",
+    page: "readingshub", subAttr: "data-rdisc-sub", subValue: "actreact", group: "Hierarchy & readings",   // RJ 2026-12-21: now a Readings Hub tab
   },
   {
     key: "fixbillingcampaign", icon: "💳", label: "FIX BILLING CAMPAIGN 2026", color: "#10b981",
@@ -1068,7 +1094,11 @@ const OVERVIEW_CARDS = [
 // does), then optionally clicks a sub-nav button inside it so the
 // analyst lands on the exact case/tab the card was about, not just the
 // page's own default sub-tab.
+// RJ 2026-12-21: pages merged into another page keep working from old links (Pending Bills "fix in", reports, landing).
+const SG_PAGE_ALIAS = { readingdiscrepancies: ["readingshub", "data-rdisc-sub", "pending"] };
+
 function overviewNavigateTo(page, subAttr, subValue) {
+  if (SG_PAGE_ALIAS[page]) { const a = SG_PAGE_ALIAS[page]; page = a[0]; if (!subAttr) { subAttr = a[1]; subValue = a[2]; } }
   const navBtn = document.querySelector(`.nav-item[data-page="${page}"]`);
   if (!navBtn) return;
   if (navBtn.hidden) { showToast("You don't have access to that page."); return; }
@@ -5224,12 +5254,13 @@ const BISS_KPI_PRED = {
     electricity: (r) => r.pattern === "stuck_bill" && String(r.offered_service_next) === "1",
     water: (r) => r.pattern === "stuck_bill" && String(r.offered_service_next) === "19",
   },
+  // RJ 2026-12-21 "case 2 ... is again not matching it's cards": cards = the sub-tabs, one tab per account
+  // (Missing Rate bill first, then period mismatch) so Missing Rate + Period mismatch = Needs action exactly.
   biss2: {
     needsaction: (a) => !a.complete,
-    missingbill: (a) => a.missing_bill_count > 0,
+    missingbill: (a) => biss2MissingRate(a),
     complete: (a) => a.complete,
-    // RJ 2026-11-08: period mismatch only (was needs_update_count, which also counts missing bills)
-    services: (a) => !a.complete && a.period_mismatch_count > 0,
+    services: (a) => !a.complete && !biss2MissingRate(a),
   },
   biss3: {
     active: (r) => r.with_active_contract === "YES",
@@ -5247,7 +5278,7 @@ const BISS_KPI_CLEAR = { billiss: ["rows"], biss2: ["accounts"], biss3: ["rows",
 // cards takes the first).
 const BISS_ROW_KPI_ORDER = {
   billiss: ["electricity", "water", "stuck", "newcontract"],
-  biss2: ["missingbill", "needsaction", "complete"],
+  biss2: ["missingbill", "services", "complete"],
   biss3: ["active", "inactive"],
 };
 function kpiRowTag(tr, kpi) {
@@ -5514,6 +5545,8 @@ $("#billiss-detect-btn").addEventListener("click", async () => {
     $("#billiss-summary").textContent = data.possibly_truncated
       ? `${billissRows.length} row(s) found (${data.stuck_bill_count} Stuck Bill, ${data.new_contract_match_count} New Contract Match - one or both may be capped at their own limit, list may be incomplete).`
       : `${billissRows.length} row(s) found: ${data.stuck_bill_count} Stuck Bill (up to ${data.max_periods_ahead} billing period(s) ahead), ${data.new_contract_match_count} New Contract Match.`;
+    // RJ 2026-12-21: Case 5 (temp stop 5002 / 5003 / 5004) is detected first - its accounts are not repeated here
+    if (data.excluded_case5_accounts) $("#billiss-summary").textContent += ` ${data.excluded_case5_accounts} account(s) hidden because they're already in Case 5 (temp stop).`;
   } catch (err) {
     showToast(err.message || "Scan failed.", true);
   } finally {
@@ -5721,14 +5754,17 @@ function biss2VisibleIndices(ignoreFilters = false) {
 
 // Case 2 sub-tabs (RJ 2026-09-30): "1. Accounts with missing rate bill,
 // 2 is accounts needing action period mismatch, 3 accounts already complete".
+// RJ 2026-12-21: an account needing action sits in ONE tab - Missing Rate bill first (fix the Rate bill, then it
+// moves to Period mismatch on the next scan), so the two tab counts add up to "Accounts needing action".
+function biss2MissingRate(a) { return !a.complete && (a.missing_services || []).includes("Rate"); }
 const BISS2_TABS = {
   "missing-rate": {
-    match: (a) => (a.missing_services || []).includes("Rate"),
+    match: (a) => biss2MissingRate(a),
     mode: "missing_rate",
     hint: "Terminated accounts whose Rate final bill is missing. Generate = anomaly INSERTs (GCCOM_ANOMALOUS + GCCOM_DETECTED_ANOMALY) + COD_PERIODICITY fix where NULL.",
   },
   "period-mismatch": {
-    match: (a) => !a.complete && a.period_mismatch_count > 0,
+    match: (a) => !a.complete && !biss2MissingRate(a),
     mode: "period_mismatch",
     hint: "Accounts with a final bill in the wrong billing period (still Invoicing). Generate = GCCOM_BILL + GCCOM_ITEMS_TO_BILL period UPDATEs.",
   },
@@ -5779,22 +5815,21 @@ function biss2RenderKpiRow() {
   // RJ 2026-11-08: "the cards are not updated" - this card summed needs_update_count, which also
   // counts MISSING bills (79 live) while its tab "Needs action - period mismatch" shows 0. It now
   // counts only services whose final bill exists but sits in the wrong period, same as the tab.
-  const servicesNeedingUpdate = biss2Accounts.filter((a) => !a.complete)
-    .reduce((sum, a) => sum + (a.period_mismatch_count || 0), 0);
-  // RJ, 2026-09-14: surface the missing-bill reason on its own card too,
-  // not just as a filter option - see biss2VisibleIndices' own comment.
-  const missingBillAccounts = biss2Accounts.filter((a) => a.missing_bill_count > 0).length;
+  // RJ 2026-12-21 "again not matching it's cards": the cards are the sub-tabs, counted in accounts, one tab per
+  // account - Missing Rate bill + Period mismatch = Needs action, Needs action + Complete = total.
+  const missingRate = biss2Accounts.filter(BISS2_TABS["missing-rate"].match).length;
+  const periodMismatch = biss2Accounts.filter(BISS2_TABS["period-mismatch"].match).length;
   const cards = [
     ["accounts", "🧾", "Terminated accounts with a pending notice", total],
     ["needsaction", "⚠️", "Accounts needing action", needsAction],
-    ["missingbill", "❓", "Accounts with a missing bill", missingBillAccounts],
+    ["missingbill", "❓", "Missing Rate bill", missingRate],
+    ["services", "🔧", "Needs action - period mismatch", periodMismatch],
     ["complete", "✅", "Accounts already Complete", complete],
-    ["services", "🔧", "Services needing a period update", servicesNeedingUpdate],
   ];
   hxGaugesAbove("#biss2-kpi-row", [
     { label: "Accounts needing action", count: needsAction, total, c1: "#f59e0b", c2: "#f97316" },
     { label: "Accounts already complete", count: complete, total, c1: "#10b981", c2: "#22c55e" },
-    { label: "Accounts with a missing bill", count: missingBillAccounts, total, c1: "#ef4444", c2: "#ec4899" },
+    { label: "Missing Rate bill", count: missingRate, total, c1: "#ef4444", c2: "#ec4899" },
   ]);
   $("#biss2-kpi-row").innerHTML = bissKpiCardsHtml("biss2", cards);
 }
@@ -5807,7 +5842,7 @@ bissKpiWire("biss2", "#biss2-kpi-row", () => { biss2Selected = new Set(); biss2R
   // RJ 2026-10-07: "automatically select also the tab, if the same kpi is
   // selected" - a KPI with its own sub-tab switches to that tab (so the right
   // script card shows); the others go to All with the matching Status.
-  const KPI_TAB = { complete: "complete", services: "period-mismatch" };
+  const KPI_TAB = { complete: "complete", services: "period-mismatch", missingbill: "missing-rate" };   // RJ 2026-12-21: card = tab
   if (kpi && KPI_TAB[kpi]) { biss2Tab = KPI_TAB[kpi]; bissKpi.biss2 = null; return; }
   biss2Tab = "all";
   const sf = $("#biss2-status-filter");
@@ -5816,7 +5851,7 @@ bissKpiWire("biss2", "#biss2-kpi-row", () => { biss2Selected = new Set(); biss2R
 });
 
 // Tab -> KPI card it corresponds to, so the KPI lights up with its tab.
-const BISS2_TAB_KPI = { complete: "complete", "period-mismatch": "services" };
+const BISS2_TAB_KPI = { complete: "complete", "period-mismatch": "services", "missing-rate": "missingbill" };
 function biss2ActiveKpi() {
   if (BISS2_TAB_KPI[biss2Tab]) return BISS2_TAB_KPI[biss2Tab];
   if (biss2Tab !== "all") return null;
@@ -6002,6 +6037,7 @@ $("#biss2-detect-btn").addEventListener("click", async () => {
     $("#biss2-summary").textContent = data.possibly_truncated
       ? `${data.account_count}+ account(s) with a pending notice found (row cap of ${data.limit} hit - list may be incomplete, try a shorter lookback), ${data.accounts_needing_action} needing action (${data.accounts_with_missing_bill} with a missing bill).`
       : `${data.account_count} terminated account(s) with a pending notice found, ${data.accounts_needing_action} needing action (${data.accounts_with_missing_bill} with a missing bill).`;
+    if (data.excluded_case5_accounts) $("#biss2-summary").textContent += ` ${data.excluded_case5_accounts} account(s) hidden because they're already in Case 5 (temp stop).`;
     if (data.excluded_case1_accounts) $("#biss2-summary").textContent += ` ${data.excluded_case1_accounts} account(s) hidden because they're already in Case 1.`;
   } catch (err) {
     showToast(err.message || "Scan failed.", true);
@@ -6307,6 +6343,7 @@ $("#biss3-detect-btn").addEventListener("click", async () => {
     $("#biss3-summary").textContent = data.possibly_truncated
       ? `${data.row_count}+ row(s) found (capped at ${data.limit} - list may be incomplete, try narrowing the period filter), ${data.account_count} distinct account(s).`
       : `${data.row_count} row(s) found, ${data.account_count} distinct account(s), ${data.with_active_contract_count} with an active contract.`;
+    if (data.excluded_higher_case_accounts) $("#biss3-summary").textContent += ` ${data.excluded_higher_case_accounts} account(s) hidden because they're already in Case 5, 1 or 2.`;
   } catch (err) {
     showToast(err.message || "Scan failed.", true);
   } finally {
@@ -6373,6 +6410,7 @@ function biss4RenderKpiRow(data) {
   const cards = [
     ["accounts", "🧾", "Unclassified accounts", biss4Accounts.length],
     ["bills", "📄", "Pending bills across them", totalBills],
+    ["case5", "5️⃣", "Excluded - Case 5 (temp stop)", data?.case5_account_count ?? "—"],   // RJ 2026-12-21: Case 5 first
     ["case1", "1️⃣", "Excluded - Case 1", data?.case1_account_count ?? "—"],
     ["case1nc", "1️⃣", "Excluded - New Contract Match", data?.new_contract_match_account_count ?? "—"],
     ["case2", "2️⃣", "Excluded - Case 2", data?.case2_account_count ?? "—"],
@@ -7165,6 +7203,8 @@ const WSHS_COLUMNS = [
   { key: "status_water", label: "Status (Water)" },
 ];
 let wshsRows = [];
+// RJ 2026-12-21: tab 2 now has a script generator (sg-wsh-sanitary-fix.js) - ticked sanitary ID_ITEM_TO_BILL
+let wshsSelected = new Set();
 let wshsSortKey = null;
 let wshsSortDir = 1;
 
@@ -7190,7 +7230,9 @@ function wshsVisibleRows() {
 
 function wshsRenderTable() {
   const head = document.querySelector("#wshs-table thead tr");
-  head.innerHTML = WSHS_COLUMNS.map((c) => {
+  const visible = wshsVisibleRows();
+  const allOn = visible.length > 0 && visible.every((r) => wshsSelected.has(String(r.id_item_to_bill_sanitary)));
+  head.innerHTML = `<th><input type="checkbox" id="wshs-check-all" title="Tick / untick every row shown"${allOn ? " checked" : ""} /></th>` + WSHS_COLUMNS.map((c) => {
     const arrow = wshsSortKey === c.key ? `<span class="stats-table-sort-arrow">${wshsSortDir === 1 ? "▲" : "▼"}</span>` : "";
     return `<th class="stats-table-th-sortable" data-sort="${c.key}">${escapeHtml(c.label)}${arrow}</th>`;
   }).join("");
@@ -7202,9 +7244,10 @@ function wshsRenderTable() {
   }));
   const rows = wshsVisibleRows();
   document.querySelector("#wshs-table tbody").innerHTML = rows.length
-    ? rows.map((r) => "<tr>" + WSHS_COLUMNS.map((c) => `<td>${escapeHtml(wshsFmt(c, r[c.key]))}</td>`).join("") + "</tr>").join("")
-    : `<tr><td colspan="${WSHS_COLUMNS.length}" class="hint-text">${wshsRows.length ? "No rows match the current filters." : "No sanitary items stuck while water is billed/pending."}</td></tr>`;
+    ? rows.map((r) => { const id = String(r.id_item_to_bill_sanitary); return `<tr><td><input type="checkbox" class="wshs-row-check" data-id="${escapeHtml(id)}"${wshsSelected.has(id) ? " checked" : ""} /></td>` + WSHS_COLUMNS.map((c) => `<td>${escapeHtml(wshsFmt(c, r[c.key]))}</td>`).join("") + "</tr>"; }).join("")
+    : `<tr><td colspan="${WSHS_COLUMNS.length + 1}" class="hint-text">${wshsRows.length ? "No rows match the current filters." : "No sanitary items stuck while water is billed/pending."}</td></tr>`;
   renderFilteredCount("#wshs-filtered-count", rows.length, wshsRows.length);
+  if (typeof window.wshsSelectionChanged === "function") window.wshsSelectionChanged();
   const n = rows.length;
   hxRenderDashboard("wshs-dash", {
     gauges: n ? [
@@ -7226,6 +7269,7 @@ $("#wshs-detect-btn").addEventListener("click", async () => {
   try {
     const data = await api("/api/wrong-stuck-hierarchy/sanitary/detect", { method: "POST" });
     wshsRows = data.rows || [];
+    wshsSelected = new Set(wshsRows.map((r) => String(r.id_item_to_bill_sanitary)));   // like Billed Primary: every row starts ticked
     const periods = new Map();
     wshsRows.forEach((r) => { if (r.id_billing_period && !periods.has(r.id_billing_period)) periods.set(r.id_billing_period, r.description || r.id_billing_period); });
     const pIds = [...periods.keys()].sort((a, b) => Number(b) - Number(a));
@@ -11274,7 +11318,14 @@ const HX_REFRESH = {
   bulkchecker: () => ({ fn: () => bcRunSearch({ refresh: true }) }),
   rebillingmonitor: () => ({ btn: { tagged: "#rbm-detect-btn", offlineerr: "#rbx-detect-btn", lacksdata: "#rld-detect-btn" }[hxActiveSub("data-rbm-sub")] || "#rbo-detect-btn" }),
   tempdashboard: () => ({ btn: ({ sanitary: "#tsan-detect-btn", wsstatus: "#tws-detect-btn", ddi: "#tddi-detect-btn", rccslist: "#trl-detect-btn", sanlbd: "#tslb-detect-btn", duprccs: "#tdr-detect-btn" })[hxActiveSub("data-tmpd-sub")] || "#tmpd-detect-btn" }),
-  readingdiscrepancies: () => ({ btn: ({ unbilled: "#rdu-detect-btn", actreact: "#rar-detect-btn" })[hxActiveSub("data-rdisc-sub")] || "#rdisc-detect-btn" }),   // RJ 2026-12-09 + case 3
+  // RJ 2026-12-21: Reading Discrepancies merged into Readings Hub - one Refresh, per tab (hub = the card counts,
+  // sg-readings-hub.js window.rhubRefresh; monthly = sg-monthly-readers.js Scan)
+  readingshub: () => {
+    const sub = hxActiveSub("data-rdisc-sub") || "hub";
+    if (sub === "hub") return { fn: () => (typeof window.rhubRefresh === "function" ? window.rhubRefresh() : null) };
+    if (sub === "monthly") return { btn: "#mrd-detect-btn" };
+    return { btn: ({ unbilled: "#rdu-detect-btn", actreact: "#rar-detect-btn" })[sub] || "#rdisc-detect-btn" };
+  },
   fixbillingcampaign: () => ({ btn: ({ planned: "#fsp-detect-btn", subsidy: "#tsub-detect-btn", bfacat: "#fbk-detect-btn", cancel: "#fbx-detect-btn" })[hxActiveSub("data-fbc-sub")] || "#fbc-detect-btn" }),   // RJ 2026-11-29: + Cancellation
   srquickfix: () => ({ btn: ({ sanh2o: "#sh2o-detect-btn", pending: "#psr-detect-btn" })[hxActiveSub("data-srq-sub")] || "#srq-detect-btn" }),   // RJ 2026-12-09 + Pending SRs tab
   sanitarystatus: () => ({ btn: ({ waterterm: "#sst2-detect-btn", subsidy: "#wbsub-detect-btn", subsidyrev: "#wbsr-detect-btn", highsan: "#usan-detect-btn", san0: "#wbsz-detect-btn" })[hxActiveSub("data-sst-sub")] || "#sst1-detect-btn" }),   // RJ 2026-11-24 / 12-06 tabs 2-3
@@ -11342,19 +11393,20 @@ document.addEventListener("keydown", (e) => {
 // are left alone; Wrong Bill and Anomalies Statistics already auto-load.
 const HX_AUTO_PAGES = new Set(["hierarchy", "wrongstuckhierarchy", "doubleitb",
   "wrongbilledconsumption", "billissuance", "incorrectbillingperiod", "dateanomaly", "rebillingmonitor", "srquickfix",   // RJ 2026-12-09 srquickfix: only its Pending SRs tab auto-loads (hxAutoTarget)
-  "readingdiscrepancies", "fixbillingcampaign", "sanitarystatus", "dunning"]);
+  "readingshub", "fixbillingcampaign", "sanitarystatus", "dunning"]);   // RJ 2026-12-21 readingdiscrepancies -> readingshub
 const hxAutoLoaded = new Set();
 let hxAutoTimer = null;
 
 function hxAutoKey(page) {
-  const sub = { dateanomaly: "data-da-sub", wrongstuckhierarchy: "data-wsh-sub", billissuance: "data-biss-sub", rebillingmonitor: "data-rbm-sub", tnbdashboard: "data-tnbd-sub", hierarchy: "data-hier-sub", sanitarystatus: "data-sst-sub", srquickfix: "data-srq-sub" }[page];
+  const sub = { dateanomaly: "data-da-sub", wrongstuckhierarchy: "data-wsh-sub", billissuance: "data-biss-sub", rebillingmonitor: "data-rbm-sub", tnbdashboard: "data-tnbd-sub", hierarchy: "data-hier-sub", sanitarystatus: "data-sst-sub", srquickfix: "data-srq-sub", readingshub: "data-rdisc-sub" }[page];
   return sub ? `${page}:${hxActiveSub(sub) || ""}` : page;
 }
 
 function hxAutoTarget(page) {
   if (!HX_AUTO_PAGES.has(page) || !HX_REFRESH[page]) return null;
   if (page === "dateanomaly" && hxActiveSub("data-da-sub") !== "detectall") return null;
-  if (page === "srquickfix" && hxActiveSub("data-srq-sub") !== "pending") return null;   // RJ 2026-12-09: the quick fixes stay manual, as before
+  if (page === "srquickfix" && hxActiveSub("data-srq-sub") !== "pending") return null;
+  if (page === "readingshub" && hxActiveSub("data-rdisc-sub") !== "pending") return null;   // RJ 2026-12-21: other Hub tabs load themselves   // RJ 2026-12-09: the quick fixes stay manual, as before
   const t = HX_REFRESH[page]();
   return t && t.btn ? document.querySelector(t.btn) : null;
 }

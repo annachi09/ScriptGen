@@ -22,7 +22,7 @@
   S.kind = "disconnection";
   const KIND_TEXT = {
     disconnection: { sub: "Disconnection work orders for non-payment (CSD): last 7 days graph, open vs resolved, debt, details. Read only.",
-      find: "Every dunning disconnection work order generated in the window.", file: "dunning", none: KIND_TEXT[S.kind].none },
+      find: "Every dunning disconnection work order generated in the window.", file: "dunning", none: "No disconnection work order in this window." },
     termination: { sub: "Termination due to non-payment (CSD termination work orders): last 7 days graph, open vs resolved, debt, details. Read only.",
       find: "Every termination-due-to-non-payment work order generated in the window.", file: "dunning_termination", none: "No termination work order in this window." },
   };

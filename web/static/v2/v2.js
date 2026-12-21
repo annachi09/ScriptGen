@@ -94,6 +94,9 @@
     .page > .page-header .btn-pill-sm, .page > .page-header .hx-refresh-btn { background: var(--card-bg) !important;
       border: 1px solid var(--card-border) !important; color: var(--text-primary) !important; box-shadow: none !important; }
     .page > .page-header details.hx-hint[open] { background: var(--card-bg) !important; border: 1px solid var(--card-border); }
+    /* RJ 2026-12-21 button standard (sg-buttons.css): header buttons are flat here, so their icons follow the text colour */
+    .page > .page-header [data-sg-btn] .sg-ico { color: currentColor !important; }
+    .page > .page-header [data-sg-btn="excel"] .sg-ico { color: #16a34a !important; } .page > .page-header [data-sg-btn="csv"] .sg-ico { color: #0284c7 !important; }
     /* surfaces: flat, 1px border, no lift */
     .page .card { box-shadow: none !important; border-radius: 12px !important; padding: 18px 20px !important; }
     .page .card:hover { box-shadow: none !important; }

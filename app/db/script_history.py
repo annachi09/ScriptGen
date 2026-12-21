@@ -86,6 +86,10 @@ KIND_REBILLING_LACKS_DATA = "rebilling_lacks_data_bill_date"
 KIND_EFTS_REPROCESS = "efts_reprocess"
 # RJ 2026-11-29: FIX BILLING CAMPAIGN tab "Cancellation" (fixed billing off + wallet behaviour RCCSCRDU03)
 KIND_FB_CANCEL = "fix_billing_cancellation"
+# RJ 2026-12-21: Anomalies Statistics tab "Known technical anomalies" - SANWATUSG water vs sanitary consumption
+KIND_KNOWN_SANWATUSG = "known_anomaly_sanwatusg"
+KIND_KNOWN_WATERNOTBI = "known_anomaly_waternotbi"   # RJ 2026-12-21
+KIND_SANITARY_SUBSIDY_FIX = "sanitary_subsidy_fix"       # RJ 2026-12-21
 
 
 @dataclass

@@ -78,7 +78,7 @@ MENU_LABELS = {
     "anomalystats": "Anomaly Statistics",
     "rebillingmonitor": "Rebilling Monitor",
     "tempdashboard": "Temp Dashboard",
-    "readingdiscrepancies": "Reading Discrepancies",  # RJ 2026-10-13
+    "readingdiscrepancies": "Reading Discrepancies (now Readings Hub tabs)",  # RJ 2026-10-13; RJ 2026-12-21 merged into Readings Hub - either id shows the Hub
     "fixbillingcampaign": "Fix Billing Campaign 2026",  # RJ 2026-10-18
     "billingstats": "Billing Statistics",  # RJ 2026-11-04
     "srquickfix": "Service Requests",  # RJ 2026-11-09; 2026-12-09 "merge pending SR and SR QUICK FIX" (pendingsr is its Pending SRs tab now)

@@ -419,7 +419,8 @@ def build_missing_services_detail_query(period_id: int, from_ym: str, to_ym: str
     return _missing_services_cte(from_ym, to_ym, refs=refs, period_id=period_id) + (
         f"SELECT TOP {int(limit)} x.REFERENCE, x.ID_PAYMENT_FORM, x.ID_CONTRACTED_SERVICE, x.ID_OFFERED_SERVICE, x.CS_STATUS,\n"
         "       ss.NISS, x.ID_READING, x.READ_STATUS, x.READING_TYPE, x.READING_DATE, x.ID_ITEM_TO_BILL, x.ITB_STATUS,\n"
-        "       an.ID_ANOMALOUS, an.ANOMALOUS_STATUS, an.DETECTION_DATE, x.REASON,\n"
+        "       an.ID_ANOMALOUS, an.ANOMALOUS_STATUS, an.DETECTION_DATE, an.ANOMALY_COD, an.ANOMALY_NAME, x.REASON,\n"
+        "       ra.RE_ID_ANOMALOUS, ra.RE_STATUS, ra.RE_DATE, rt.RE_TYPES,\n"
         "       x.ID_MP, x.MP_TYPE, x.MP_STATUS, x.ID_MAIN_MP, mss.NISS AS MAIN_NISS,\n"
         "       ac.N_SVC, ac.N_SVC_BILLED, bl.BILLS\n"
         "FROM x\n"
@@ -439,10 +440,31 @@ def build_missing_services_detail_query(period_id: int, from_ym: str, to_ym: str
         "             OUTER APPLY (SELECT TOP 1 co.NAME_TYPE FROM GCCOM_COMPANY_OFFERED_SERVICE co\n"
         "                          WHERE co.ID_OFFERED_SERVICE = b4.ID_OFFERED_SERVICE) o\n"
         "             WHERE b4.ID_PAYMENT_FORM = x.ID_PAYMENT_FORM AND b4.ID_BILLING_PERIOD = x.ID_BILLING_PERIOD) bl\n"
-        "OUTER APPLY (SELECT TOP 1 a.ID_ANOMALOUS, a.ANOMALOUS_STATUS, a.DETECTION_DATE FROM GCCOM_BILLING_SERVICE bs\n"
+        # RJ 2026-12-21: "for the pending bill, if the reason is anomaly, specify the anomaly" - the billing anomaly's type
+        # (ID_PRINCIPAL_ANOMALY -> GCCOM_BILL_ANOMALY_COMPANY, English name from GCTS_DICTIONARY like Anomaly Statistics)
+        "OUTER APPLY (SELECT TOP 1 a.ID_ANOMALOUS, a.ANOMALOUS_STATUS, a.DETECTION_DATE, c.ANOMALY_COD,\n"
+        "                    COALESCE(dc.TEXT, c.DESCRIPTION) AS ANOMALY_NAME FROM GCCOM_BILLING_SERVICE bs\n"
         "             JOIN GCCOM_ANOMALOUS a ON a.ID_BILLING_SERVICE = bs.ID_BILLING_SERVICE\n"
+        "             LEFT JOIN OUC_ADMIN.GCCOM_BILL_ANOMALY_COMPANY c ON c.ID_BILL_ANOM_COMP = a.ID_PRINCIPAL_ANOMALY\n"
+        "             LEFT JOIN GCTS_DICTIONARY dc ON dc.ID = c.NAME_TYPE_XI18N AND dc.LOCALE = 'EN'\n"
         f"             WHERE bs.ID_CONTRACTED_SERVICE = x.ID_CONTRACTED_SERVICE AND a.ANOMALOUS_STATUS IN ({an})\n"
         "             ORDER BY a.DETECTION_DATE DESC, a.ID_ANOMALOUS DESC) an\n"
+        # reading anomalous (RDANOM): reading -> GCGT_RE_ANOMALY_SET.ID_READING (RJ's join hint 2026-10-06) -> header
+        # (pending 1000ANMSTA first, then newest) -> its detail anomalies -> param -> master; every type, most severe first.
+        # Live Nov 2026: all 49 RDANOM readings linked (GCGT_RE_ANOMALY.ID_READING alone only reached 11).
+        "OUTER APPLY (SELECT TOP 1 h.ID_ANOMALOUS AS RE_ID_ANOMALOUS, h.STATUS AS RE_STATUS, h.ANOMALY_DATE AS RE_DATE\n"
+        "             FROM OUC_COMMON_ADMIN.GCGT_RE_ANOMALY_SET s\n"
+        "             JOIN OUC_COMMON_ADMIN.GCGT_RE_ANOMALOUS h ON h.ID_ANOMALOUS = s.ID_ANOMALOUS\n"
+        "             WHERE x.REASON = 'RDANOM' AND s.ID_READING = x.ID_READING\n"
+        "             ORDER BY CASE WHEN h.STATUS = '1000ANMSTA' THEN 0 ELSE 1 END, h.ANOMALY_DATE DESC, h.ID_ANOMALOUS DESC) ra\n"
+        "OUTER APPLY (SELECT STRING_AGG(CAST(CONCAT(t.LVL, '~', t.CODE, '~', t.NAME) AS varchar(400)), '|')\n"
+        "                    WITHIN GROUP (ORDER BY t.LVL DESC, t.CODE) AS RE_TYPES\n"
+        "             FROM (SELECT DISTINCT p.ANOMALY_LEVEL AS LVL, m.ANOMALY_CODE AS CODE, COALESCE(dm.TEXT, m.ANOMALY_NAME) AS NAME\n"
+        "                   FROM OUC_COMMON_ADMIN.GCGT_RE_ANOMALY y\n"
+        "                   LEFT JOIN OUC_COMMON_ADMIN.GCGT_RE_ANOMALY_PARAM p ON p.ID_ANOMALY_PARAM = y.ID_ANOMALY_PARAM\n"
+        "                   LEFT JOIN OUC_COMMON_ADMIN.GCGT_RE_ANOMALY_MASTER m ON m.ID_ANOMALY_MASTER = p.ID_ANOMALY_MASTER\n"
+        "                   LEFT JOIN GCTS_DICTIONARY dm ON dm.ID = m.ANOMALY_NAME_XI18N AND dm.LOCALE = 'EN'\n"
+        "                   WHERE y.ID_ANOMALOUS = ra.RE_ID_ANOMALOUS) t) rt\n"
         "ORDER BY x.REASON, x.ID_OFFERED_SERVICE, x.REFERENCE;"
     )
 

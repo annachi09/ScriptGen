@@ -900,6 +900,51 @@ def pending_bills_services_period(period_id: int, body: PendingBillsRequest, use
                                refs=_find_inputs(body))
 
 
+# RJ 2026-12-21: Readings Hub tab "Monthly readers" - per billing period, each reader and the meters he read (what the
+# Route App sent: EWA_GCGT_RE_ROUTE_INTERFACE.UNLOAD_DATA JSON), no-read code, estimated, itinerary (EXT_ROUTE_REF).
+# Logic in web/monthly_readers.py, SQL in app/core/monthly_readers.py; these are the thin hooks. Read only.
+class MonthlyReadersRequest(BaseModel):
+    period_id: int
+    reader_id: Optional[int] = None
+    route_id: Optional[int] = None
+    inputs: str = ""              # Search: NISS / meter serial / itinerary ref / reading id / MP id
+    fresh: bool = False           # Refresh: rescan instead of the 10-minute cache
+
+
+@app.get("/api/monthly-readers/periods")
+def monthly_readers_periods(user: str = Depends(require_login)):
+    from web import monthly_readers
+    return _pending_bills_call(monthly_readers.periods)
+
+
+@app.post("/api/monthly-readers/summary")
+def monthly_readers_summary(body: MonthlyReadersRequest, user: str = Depends(require_login)):
+    from web import monthly_readers
+    return _pending_bills_call(monthly_readers.summary, body.period_id, fresh=body.fresh)
+
+
+class MonthlyReadersReportRequest(BaseModel):
+    period_id: int
+    full: bool = True             # True = Summary per reader + All readings; False = summary sheet only
+
+
+@app.post("/api/monthly-readers/report.xlsx")
+def monthly_readers_report(body: MonthlyReadersReportRequest, user: str = Depends(require_login)):
+    """RJ 2026-12-21: formatted Excel report - sheet 1 summary per reader, sheet 2 every reading of the month
+    (web/monthly_reader_report.py)."""
+    from web import monthly_reader_report
+    content, fname, _info = _pending_bills_call(monthly_reader_report.build_report, body.period_id, full=body.full)
+    return Response(content=content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{fname}"'})
+
+
+@app.post("/api/monthly-readers/meters")
+def monthly_readers_meters(body: MonthlyReadersRequest, user: str = Depends(require_login)):
+    from web import monthly_readers
+    return _pending_bills_call(monthly_readers.meters, body.period_id, reader_id=body.reader_id,
+                               route_id=body.route_id, inputs=_find_inputs(body))
+
+
 # RJ 2026-12-10 Round 2c: hierarchies of a period (main, secondaries, which is problematic and why) + View hierarchy.
 class PendingBillsHierarchyRequest(BaseModel):
     pending_reasons: dict[str, int] = Field(default_factory=dict)   # the period's missing services under this main, by reason
@@ -2241,6 +2286,10 @@ _OVERVIEW_COUNTERS = {
     "hierarchy_coupleddist": lambda conn, user: hierarchy_coupled_distribution_detect(user=user)["count"],   # RJ 2026-12-01
     # RJ 2026-12-06: Dunning - the page's headline = disconnection work orders still open, last 7 days
     "dunning_open": lambda conn, user: dunning_detect(user=user)["totals"]["open"],
+    # RJ 2026-12-21: Known technical anomaly SANWATUSG (water vs sanitary consumption) still pending
+    "known_sanwatusg": lambda conn, user: known_sanwatusg_detect(user=user)["count"],
+    "known_waternotbi": lambda conn, user: known_waternotbi_detect(user=user)["count"],   # RJ 2026-12-21
+    "known_errtariff": lambda conn, user: known_errtariff_count(user=user)["count"],   # RJ 2026-12-21
     # RJ 2026-12-20: Dunning Termination tab - termination work orders still open, last 7 days
     "dunning_term_open": lambda conn, user: dunning_detect(DunningRequest(kind="termination"), user=user)["totals"]["open"],
     "pendingbills": _ov_pendingbills,   # RJ 2026-12-10 Pending Bills
@@ -2286,6 +2335,9 @@ _DIGEST_LABELS = {
     "rebillingmonitor_lacksdata": "Disputed bills - rebilling anomaly Lacks Data (bill date)",   # RJ 2026-11-26
     "hierarchy_coupleddist": "Distribution readings on a Main coupled MP (main on 1130)",   # RJ 2026-12-01
     "dunning_open": "Dunning - disconnection work orders still open (last 7 days)",   # RJ 2026-12-06
+    "known_sanwatusg": "Known anomaly - water vs sanitary consumption mismatch (SANWATUSG) pending",   # RJ 2026-12-21
+    "known_waternotbi": "Known anomaly - water not yet billed (WATERNOTBI) pending",   # RJ 2026-12-21
+    "known_errtariff": "Known anomaly - incorrect tariff (ERRTARIFF) pending",   # RJ 2026-12-21
     "dunning_term_open": "Dunning - termination work orders still open (last 7 days)",   # RJ 2026-12-20
     "pendingbills": "Pending Bills - Water / Electricity services with no bill (January .. last month)",   # RJ 2026-12-10 Round 2
     "srquickfix_incbp": "SR Incorrect Billing Period - readings lower than previous",  # RJ 2026-11-09
@@ -2327,6 +2379,9 @@ _reports.register_sources({
     "readingdiscrepancies_actreact": ("Electricity cycle active / reactive", "readingdiscrepancies", lambda u: reading_discrepancies_active_reactive(user=u)),
     "pendingsr": ("Pending Service Requests (JIRA)", "srquickfix", lambda u: pending_service_request_detect(user=u)),
     "dunning_open": ("Dunning - disconnection work orders", "dunning", lambda u: dunning_detect(user=u)),
+    "known_sanwatusg": ("Known anomaly - water vs sanitary consumption mismatch", "anomalystats", lambda u: known_sanwatusg_detect(user=u)),
+    "known_waternotbi": ("Known anomaly - water not yet billed (WATERNOTBI)", "anomalystats", lambda u: known_waternotbi_detect(user=u)),
+    "known_errtariff": ("Known anomaly - incorrect tariff (ERRTARIFF)", "anomalystats", lambda u: known_errtariff_detect(user=u)),
     "dunning_termination": ("Dunning - termination work orders", "dunning", lambda u: dunning_detect(DunningRequest(kind="termination"), user=u)),
     "srquickfix_incbp": ("SR Incorrect Billing Period", "srquickfix", lambda u: sr_inc_bp_detect(None, user=u)),
     "billingstats": ("Billing Statistics", "billingstats", lambda u: billing_stats_detect(BillingStatsRequest(), user=u)),
@@ -3672,15 +3727,21 @@ def bill_issuance_detect(
     new_contract_limit = bill_issuance_validator.NEW_CONTRACT_MATCH_DEFAULT_LIMIT
     try:
         # Independent SELECTs - run in parallel (RJ 2026-10-02 query optimization).
-        stuck_result, new_contract_result = _run_queries_parallel(conn, [
+        stuck_result, new_contract_result, case5_result = _run_queries_parallel(conn, [
             bill_issuance_validator.build_stuck_bills_query(limit=stuck_limit, max_periods_ahead=max_periods_ahead),
             bill_issuance_validator.build_new_contract_match_query(limit=new_contract_limit),
+            _biss_case5_sql(),
         ])
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    stuck_rows = [dict(zip(stuck_result.columns, r)) for r in stuck_result.rows]
-    new_contract_rows = [dict(zip(new_contract_result.columns, r)) for r in new_contract_result.rows]
+    # RJ 2026-12-21 case priority: accounts held by a temp stop belong to Case 5, not Case 1.
+    case5_ids = _biss_ids(case5_result)
+    stuck_all = [dict(zip(stuck_result.columns, r)) for r in stuck_result.rows]
+    new_contract_all = [dict(zip(new_contract_result.columns, r)) for r in new_contract_result.rows]
+    stuck_rows = [r for r in stuck_all if _biss_pf(r) not in case5_ids]
+    new_contract_rows = [r for r in new_contract_all if _biss_pf(r) not in case5_ids]
+    excluded_case5 = len({_biss_pf(r) for r in stuck_all + new_contract_all} & case5_ids)
 
     rows = [
         {
@@ -3730,9 +3791,10 @@ def bill_issuance_detect(
         "rows": rows,
         "stuck_bill_count": len(stuck_rows),
         "new_contract_match_count": len(new_contract_rows),
-        "possibly_truncated": len(stuck_rows) >= stuck_limit or len(new_contract_rows) >= new_contract_limit,
+        "possibly_truncated": len(stuck_all) >= stuck_limit or len(new_contract_all) >= new_contract_limit,
         "limit": stuck_limit,
         "max_periods_ahead": max_periods_ahead,
+        "excluded_case5_accounts": excluded_case5,
     }
 
 
@@ -3871,17 +3933,20 @@ def bill_issuance_generate_release(
     stuck_limit = bill_issuance_validator.BILL_ISSUANCE_DEFAULT_LIMIT
     new_contract_limit = bill_issuance_validator.NEW_CONTRACT_MATCH_DEFAULT_LIMIT
     try:
-        stuck_result, new_contract_result = _run_queries_parallel(conn, [
+        stuck_result, new_contract_result, case5_result = _run_queries_parallel(conn, [
             bill_issuance_validator.build_stuck_bills_query(
                 limit=stuck_limit, max_periods_ahead=body.max_periods_ahead,
             ),
             bill_issuance_validator.build_new_contract_match_query(limit=new_contract_limit),
+            _biss_case5_sql(),
         ])
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    stuck_rows = [dict(zip(stuck_result.columns, r)) for r in stuck_result.rows]
-    new_contract_rows = [dict(zip(new_contract_result.columns, r)) for r in new_contract_result.rows]
+    # RJ 2026-12-21 case priority: never release a Case 5 (temp stop) account from Case 1.
+    case5_ids = _biss_ids(case5_result)
+    stuck_rows = [r for r in (dict(zip(stuck_result.columns, x)) for x in stuck_result.rows) if _biss_pf(r) not in case5_ids]
+    new_contract_rows = [r for r in (dict(zip(new_contract_result.columns, x)) for x in new_contract_result.rows) if _biss_pf(r) not in case5_ids]
 
     bill_ids = []
     for r in stuck_rows:
@@ -3950,11 +4015,13 @@ def bill_issuance_case1_new_contract_match_detect(user: str = Depends(require_lo
 
     limit = bill_issuance_validator.NEW_CONTRACT_MATCH_DEFAULT_LIMIT
     try:
-        result = mssql.run_query(conn, bill_issuance_validator.build_new_contract_match_query(limit=limit))
+        result, case5_result = _run_queries_parallel(conn, [
+            bill_issuance_validator.build_new_contract_match_query(limit=limit), _biss_case5_sql()])
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    rows = [dict(zip(result.columns, r)) for r in result.rows]
+    case5_ids = _biss_ids(case5_result)   # RJ 2026-12-21: Case 5 first
+    rows = [r for r in (dict(zip(result.columns, x)) for x in result.rows) if _biss_pf(r) not in case5_ids]
     return {
         "rows": [
             {
@@ -4095,6 +4162,28 @@ def _biss_case2_sql() -> str:
     return bill_issuance_validator.build_terminated_period_mismatch_query(limit=None, days_back=None)
 
 
+# RJ 2026-12-21: "if a case is detected already in a case, should not be detected again on the next case, 50002,
+# 50003, 50004 and so on is prioritized to be detected first in the 5th case" - priority is now
+# Case 5 (temp stops) > Case 1 > Case 2 > Case 3 > Case 4: Case 5's accounts are removed from every other case
+# (detect AND generate). Light id-only query (~1.6 s) instead of Case 5's full ~50 s scan.
+def _biss_case5_sql() -> str:
+    return bill_issuance_validator.build_case5_account_ids_query()
+
+
+def _biss_split(conn, main_sql: str, groups: dict[str, list[str]]):
+    """Main query + each group's id queries in one parallel batch -> (main_result, {group: id set})."""
+    order = [(g, q) for g, qs in groups.items() for q in qs]
+    results = _run_queries_parallel(conn, [main_sql] + [q for _, q in order])
+    sets: dict[str, set[str]] = {g: set() for g in groups}
+    for (g, _), r in zip(order, results[1:]):
+        sets[g] |= _biss_ids(r)
+    return results[0], sets
+
+
+def _biss_pf(r) -> str:
+    return diff_engine.cell_display(_da_col(r, "ID_PAYMENT_FORM"))
+
+
 def _biss_with_exclusions(conn, main_sql: str, exclusion_sqls: list[str]):
     """Query optimization (RJ 2026-10-02): runs a case's main query AND the
     higher cases' exclusion queries in one parallel batch (they are all
@@ -4140,23 +4229,29 @@ def bill_issuance_case2_detect(days_back: int | None = None, user: str = Depends
     limit = bill_issuance_validator.TERMINATED_PERIOD_DEFAULT_LIMIT
     effective_days_back = days_back if days_back is not None else bill_issuance_validator.TERMINATED_PERIOD_LOOKBACK_DAYS_DEFAULT
     try:
-        result, case1_ids = _biss_with_exclusions(
+        result, ex = _biss_split(
             conn,
             bill_issuance_validator.build_terminated_period_mismatch_query(
                 limit=limit, days_back=effective_days_back or None,
             ),
-            _biss_case1_sqls(),
+            {"case5": [_biss_case5_sql()], "case1": _biss_case1_sqls()},
         )
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    # RJ 2026-12-21: Case 5 first, then Case 1 - an account shows in one case only
+    case5_ids = ex["case5"]
+    case1_ids = ex["case1"] | case5_ids
 
     all_rows = [dict(zip(result.columns, r)) for r in result.rows]
     # Case priority: accounts already in Case 1 don't show in Case 2.
     rows = [r for r in all_rows if diff_engine.cell_display(_da_col(r, "ID_PAYMENT_FORM")) not in case1_ids]
-    excluded_case1 = len({diff_engine.cell_display(_da_col(r, "ID_PAYMENT_FORM")) for r in all_rows} & case1_ids)
+    _all_pf = {diff_engine.cell_display(_da_col(r, "ID_PAYMENT_FORM")) for r in all_rows}
+    excluded_case5 = len(_all_pf & case5_ids)
+    excluded_case1 = len(_all_pf & (ex["case1"] - case5_ids))
     accounts = _case2_group_rows_by_account(rows)
     return {
         "excluded_case1_accounts": excluded_case1,
+        "excluded_case5_accounts": excluded_case5,
         "accounts": accounts,
         "account_count": len(accounts),
         "accounts_needing_action": sum(1 for a in accounts if not a["complete"]),
@@ -4229,12 +4324,12 @@ def bill_issuance_case2_generate(
             bill_issuance_validator.build_terminated_period_mismatch_query(
                 limit=limit, days_back=effective_days_back or None,
             ),
-            _biss_case1_sqls(),
+            [_biss_case5_sql()] + _biss_case1_sqls(),
         )
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    # Case priority: never script an account that belongs to Case 1.
+    # Case priority: never script an account that belongs to Case 5 (RJ 2026-12-21) or Case 1.
     rows = [dict(zip(result.columns, r)) for r in result.rows]
     rows = [r for r in rows if diff_engine.cell_display(_da_col(r, "ID_PAYMENT_FORM")) not in case1_ids]
     updates = []
@@ -4374,13 +4469,13 @@ def bill_issuance_case3_detect(
                 with_active_contract=active_filter,
                 limit=limit,
             ),
-            _biss_case1_sqls() + [_biss_case2_sql()],
+            [_biss_case5_sql()] + _biss_case1_sqls() + [_biss_case2_sql()],   # RJ 2026-12-21: Case 5 first
         )
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     all_rows = [dict(zip(result.columns, r)) for r in result.rows]
-    # Case priority: accounts already in Case 1 or Case 2 don't show in Case 3.
+    # Case priority: accounts already in Case 5 (temp stop, RJ 2026-12-21), Case 1 or Case 2 don't show in Case 3.
     rows = [r for r in all_rows if diff_engine.cell_display(_da_col(r, "ID_PAYMENT_FORM")) not in higher_ids]
     excluded_higher = len({diff_engine.cell_display(_da_col(r, "ID_PAYMENT_FORM")) for r in all_rows} & higher_ids)
     out_rows = [
@@ -4638,7 +4733,7 @@ def bill_issuance_case4_detect(user: str = Depends(require_login)):
         # connection each) - same SQL, same results, wait = slowest one
         # instead of the sum (live: ~14s -> ~6s).
         (case1_result, new_contract_match_result, case2_result, case3_result,
-         unclassified_result) = _run_queries_parallel(conn, [
+         unclassified_result, case5_result) = _run_queries_parallel(conn, [
             bill_issuance_validator.build_stuck_bills_query(limit=None),
             bill_issuance_validator.build_new_contract_match_query(limit=None),
             bill_issuance_validator.build_terminated_period_mismatch_query(limit=None, days_back=None),
@@ -4646,6 +4741,7 @@ def bill_issuance_case4_detect(user: str = Depends(require_login)):
                 year=bill_issuance_validator.ALL_CONTRACT_STATUS_DEFAULT_YEAR, limit=None,
             ),
             bill_issuance_validator.build_unclassified_query(limit=None),
+            _biss_case5_sql(),   # RJ 2026-12-21: Case 5 (temp stops) has priority over every case
         ])
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -4655,7 +4751,8 @@ def bill_issuance_case4_detect(user: str = Depends(require_login)):
         return {diff_engine.cell_display(row[idx]) for row in result.rows}
 
     excluded_ids = (
-        _account_ids(case1_result)
+        _account_ids(case5_result)
+        | _account_ids(case1_result)
         | _account_ids(new_contract_match_result)
         | _account_ids(case2_result)
         | _account_ids(case3_result)
@@ -4675,6 +4772,7 @@ def bill_issuance_case4_detect(user: str = Depends(require_login)):
         "new_contract_match_account_count": len(_account_ids(new_contract_match_result)),
         "case2_account_count": len(_account_ids(case2_result)),
         "case3_account_count": len(_account_ids(case3_result)),
+        "case5_account_count": len(_account_ids(case5_result)),   # RJ 2026-12-21
         "possibly_truncated": possibly_truncated,
         "limit": limit,
     }
@@ -5354,6 +5452,55 @@ def wrong_stuck_hierarchy_sanitary_detect(user: str = Depends(require_login)):
         "account_count": len({r.get("reference") for r in rows}),
         "period_count": len({r.get("id_billing_period") for r in rows}),
     }
+
+
+class WrongStuckSanitaryGenerateRequest(BaseModel):
+    # RJ 2026-12-21: tab 2 "Sanitary Stuck, Water Billed/Pending" script generator (sanitary ITB STTOBILL09 -> STTOBILL01)
+    item_ids: list[str] = []  # ID_ITEM_TO_BILL_SANITARY of each ticked row
+    program: str = wrong_stuck_hierarchy.SANITARY_SCRIPT_DEFAULT_PROGRAM
+    audit_user: str = wrong_stuck_hierarchy.CORRECTION_SCRIPT_DEFAULT_USER
+    clean: bool = False
+
+
+@app.post("/api/wrong-stuck-hierarchy/sanitary/generate")
+def wrong_stuck_hierarchy_sanitary_generate(body: WrongStuckSanitaryGenerateRequest, user: str = Depends(require_editor)):
+    """Same safety pattern as the Billed Primary generate: the tab's detection is re-run here and only sanitary items that
+    are BOTH ticked and still detected go into the script (ids come from the database, not the browser). Script + rollback
+    are recorded in History."""
+    config = load_config()
+    conn = config.get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    scope = {str(x).strip() for x in body.item_ids if str(x).strip()}
+    if not scope:
+        raise HTTPException(status_code=400, detail="Select at least one row to correct.")
+    program = body.program.strip() or wrong_stuck_hierarchy.SANITARY_SCRIPT_DEFAULT_PROGRAM
+    audit_user = body.audit_user.strip() or wrong_stuck_hierarchy.CORRECTION_SCRIPT_DEFAULT_USER
+    try:
+        result = mssql.run_query(conn, wrong_stuck_hierarchy.build_sanitary_stuck_water_done_query())
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    seen, item_ids = set(), []
+    for r in result.rows:
+        iid = str(_da_col(dict(zip(result.columns, r)), "ID_ITEM_TO_BILL_SANITARY"))
+        if iid in scope and iid not in seen:
+            seen.add(iid)
+            item_ids.append(int(iid) if iid.isdigit() else iid)
+    if not item_ids:
+        raise HTTPException(status_code=400, detail="None of the selected sanitary items are still stuck - re-scan.")
+    sql_text = wrong_stuck_hierarchy.build_sanitary_correction_script(item_ids, program=program, user=audit_user, clean=body.clean)
+    rollback = wrong_stuck_hierarchy.build_sanitary_rollback_script(item_ids, program=program, user=audit_user, clean=body.clean)
+    n_stmt = -(-len(item_ids) // wrong_stuck_hierarchy.CORRECTION_CHUNK_SIZE)
+    for kind_text, txt in (("", sql_text), (" - ROLLBACK", rollback)):
+        try:
+            script_history.record_script(
+                config.internal_db_path, username=user, kind=script_history.KIND_WRONG_STUCK_HIERARCHY, schema_name="",
+                table_name=f"Wrong Stuck in Hierarchy ITB - Sanitary ({len(item_ids)} item(s)){kind_text}",
+                program=program, statement_count=n_stmt, warning_count=0, sql_text=txt, source=script_history.SOURCE_WEB,
+            )
+        except Exception:
+            pass
+    return {"sql_text": sql_text, "rollback_sql": rollback, "item_count": len(item_ids), "not_found": len(scope) - len(item_ids)}
 
 
 class WrongStuckHierarchyGenerateRequest(BaseModel):
@@ -7242,6 +7389,54 @@ def sanitary_subsidy_mismatch_detect(body: Optional[SanitarySubsidyRequest] = No
             "account_count": len({r.get("reference") for r in rows})}
 
 
+# RJ 2026-12-21: correction script for "Subsidized water, sanitary not subsidized" - sanitary billing-service tariff ->
+# W-SAN03 Sanitary Charges Subsidy, sanitary contract COD_EXCTARIFF -> EXCTARIF01 Subsidy (+ rollback).
+# Re-reads live for the selected accounts only (fast), keeps the selected sanitary / water pairs.
+class SanitarySubsidyFixRequest(BaseModel):
+    keys: list[str] = []          # "water_cs|san_cs" of the ticked rows
+    program: str = "SAN_SUBSIDY_FIX"
+    audit_user: str = "RMA"
+    clean: bool = False
+
+
+@app.post("/api/sanitary-status/subsidy-mismatch/generate")
+def sanitary_subsidy_mismatch_generate(body: SanitarySubsidyFixRequest, user: str = Depends(require_editor)):
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    keys = {str(k).strip() for k in body.keys if str(k).strip()}
+    if not keys:
+        raise HTTPException(status_code=400, detail="Tick at least one row.")
+    san_cs = sorted({k.split("|")[-1] for k in keys})
+    try:
+        # inputs = the ticked sanitary contracts' accounts: look them up first (cheap), then re-run the rule for them
+        ref = mssql.run_query(conn, "SELECT DISTINCT pf.REFERENCE FROM GCCOM_CONTRACTED_SERVICE cs WITH (NOLOCK) "
+                                    "JOIN OUC_COMMON_ADMIN.GCCOM_PAYMENT_FORM pf WITH (NOLOCK) ON pf.ID_PAYMENT_FORM = cs.ID_PAYMENT_FORM "
+                                    f"WHERE cs.ID_CONTRACTED_SERVICE IN ({', '.join(str(int(x)) for x in san_cs if x.isdigit())})",
+                              timeout_seconds=60)
+        refs = [str(r[0]) for r in ref.rows]
+        if not refs:
+            raise HTTPException(status_code=400, detail="The ticked contracts were not found - re-scan.")
+        res = mssql.run_query(conn, wrong_bill_subsidy_mismatch.build_query(None, refs), timeout_seconds=240)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = [r for r in _row_dicts(res) if f"{r.get('water_cs')}|{r.get('san_cs')}" in keys]
+    if not rows:
+        raise HTTPException(status_code=400, detail="None of the ticked rows still match (water W-D2, sanitary not subsidized) - re-scan.")
+    program = body.program.strip() or wrong_bill_subsidy_mismatch.FIX_DEFAULT_PROGRAM
+    audit_user = body.audit_user.strip() or wrong_bill_subsidy_mismatch.FIX_DEFAULT_USER
+    try:
+        sql_text, rollback, counts = wrong_bill_subsidy_mismatch.build_fix_script(rows, program=program, user=audit_user, clean=body.clean)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _record_script(user, script_history.KIND_SANITARY_SUBSIDY_FIX,
+                   f"Sanitary subsidy fix - {counts['accounts']} account(s)", program, sql_text,
+                   statements=sql_text.count("UPDATE "), warnings=0)
+    _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of Sanitary subsidy fix",
+                   program, rollback, statements=rollback.count("UPDATE "))
+    return {"sql": sql_text, "rollback_sql": rollback, **counts, "gone": len(keys) - len(rows)}
+
+
 # RJ 2026-12-06 Sanitary tab: "can you check the other way around, water is not subsidized but sanitary is" ->
 # "disregard sanitary zero tariff" (the tariff W-SAN02). app/core/sanitary_subsidy_reverse.py. Critical card. Read only.
 @app.post("/api/sanitary-status/subsidy-reverse/detect")
@@ -7591,6 +7786,232 @@ def billing_stats_operations(body: BillingOpsRequest, user: str = Depends(requir
 # ---------------------------------------------------------------------
 def _row_dicts(res) -> list[dict]:
     return [{c.lower(): diff_engine.cell_display(v) for c, v in zip(res.columns, r)} for r in res.rows]
+
+
+# RJ 2026-12-21: Anomalies Statistics tab "Known technical anomalies" - app/core/known_anomalies.py (SQL + script).
+# Variant 1 SANWATUSG: Sanitary item to bill whose consumption is not the Water READY_USAGE total of the same account
+# and period. The script copies the Water total to the Sanitary READINGS_ITEMSTOBILL row + XML <consumption>, moves the
+# Sanitary ITB 00 -> 01 and resolves the anomaly (ESTAN00005); rollback included.
+class KnownAnomalyRequest(BaseModel):
+    inputs: str = ""
+    cache: str = "refresh"     # RJ 2026-12-21 "optimize it": "prefer" = last Detect-all result (<= 10 min) at once
+
+
+_KNOWN_CACHE: dict = {}        # last Detect-all result: {"at": epoch, "payload": dict}
+_KNOWN_CACHE_TTL = 600
+
+
+@app.get("/api/known-anomalies/sanwatusg/count")
+def known_sanwatusg_count(user: str = Depends(require_login)):
+    from app.core import known_anomalies
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    try:
+        res = mssql.run_query(conn, known_anomalies.build_count_query(), timeout_seconds=60)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = _row_dicts(res)
+    return {"count": int(float(rows[0]["n"])) if rows else 0, "elapsed_ms": res.elapsed_ms}
+
+
+def _known_sanwatusg_scan(conn, inputs: list[str]):
+    from app.core import known_anomalies
+    res = mssql.run_query(conn, known_anomalies.build_detect_query(inputs), timeout_seconds=180)
+    return known_anomalies.shape_rows(_row_dicts(res)), res.elapsed_ms
+
+
+@app.post("/api/known-anomalies/sanwatusg/detect")
+def known_sanwatusg_detect(body: Optional[KnownAnomalyRequest] = None, user: str = Depends(require_login)):
+    from app.core import known_anomalies
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    inputs = _find_inputs(body)
+    hit = _KNOWN_CACHE.get("all")
+    if not inputs and body and body.cache == "prefer" and hit and time.time() - hit["at"] < _KNOWN_CACHE_TTL:
+        return {**hit["payload"], "from_cache": True, "cached_at": hit["at"]}
+    try:
+        rows, ms = _known_sanwatusg_scan(conn, inputs)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    payload = {"rows": rows, "elapsed_ms": ms, "searched": inputs, "variants": known_anomalies.VARIANTS,
+               **known_anomalies.summarize(rows)}
+    if not inputs:
+        _KNOWN_CACHE["all"] = {"at": time.time(), "payload": payload}
+    return {**payload, "from_cache": False}
+
+
+class KnownSanwatusgGenerateRequest(BaseModel):
+    anomaly_ids: list[str] = []
+    program: str = "KNOWN_SANWATUSG"
+    audit_user: str = "RMA"
+    clean: bool = False
+
+
+@app.post("/api/known-anomalies/sanwatusg/generate")
+def known_sanwatusg_generate(body: KnownSanwatusgGenerateRequest, user: str = Depends(require_editor)):
+    """Re-reads live; only anomalies selected AND still pending AND of the known shape go in."""
+    from app.core import known_anomalies
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    scope = {str(x).strip() for x in body.anomaly_ids if str(x).strip()}
+    if not scope:
+        raise HTTPException(status_code=400, detail="Select at least one anomaly.")
+    try:
+        rows, _ms = _known_sanwatusg_scan(conn, [])
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    selected = [r for r in rows if str(r.get("id_anomalous")) in scope]
+    if not selected:
+        raise HTTPException(status_code=400, detail="None of the selected anomalies are still pending - re-scan.")
+    program = body.program.strip() or known_anomalies.DEFAULT_PROGRAM
+    audit_user = body.audit_user.strip() or known_anomalies.DEFAULT_USER
+    try:
+        sql_text, rollback, counts = known_anomalies.build_script(selected, program=program, user=audit_user, clean=body.clean)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _record_script(user, script_history.KIND_KNOWN_SANWATUSG,
+                   f"Known anomaly SANWATUSG - water vs sanitary consumption - {counts['anomalies']} anomaly(ies)",
+                   program, sql_text, statements=sql_text.count("UPDATE "), warnings=counts["skipped"])
+    _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of Known anomaly SANWATUSG",
+                   program, rollback, statements=rollback.count("UPDATE "))
+    return {"sql": sql_text, "rollback_sql": rollback, **counts,
+            "not_selected_gone": len(scope) - len(selected),
+            "skipped_rows": [{"id_anomalous": r.get("id_anomalous"), "why": r.get("not_fixable_why")}
+                             for r in selected if not r.get("fixable")]}
+
+
+# RJ 2026-12-21: Known technical anomalies, case 2 WATERNOTBI - app/core/known_waternotbi.py. Pending anomaly on the
+# Sanitary item to bill: list with account, sector supply, Water item(s) of the period and the anomaly's own SR; the
+# script moves the Sanitary ITB 00 -> 01, the Water ITB 00 -> 01 when it is the only Water item of the period, and
+# cancels the anomaly (ESTAN00005); rollback included.
+_KNOWN_WNB_CACHE: dict = {}
+
+
+@app.get("/api/known-anomalies/waternotbi/count")
+def known_waternotbi_count(user: str = Depends(require_login)):
+    from app.core import known_waternotbi
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    try:
+        res = mssql.run_query(conn, known_waternotbi.build_count_query(), timeout_seconds=60)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = _row_dicts(res)
+    return {"count": int(float(rows[0]["n"])) if rows else 0, "elapsed_ms": res.elapsed_ms}
+
+
+def _known_waternotbi_scan(conn, inputs: list[str]):
+    from app.core import known_waternotbi
+    res = mssql.run_query(conn, known_waternotbi.build_detect_query(inputs), timeout_seconds=180)
+    return known_waternotbi.shape_rows(_row_dicts(res)), res.elapsed_ms
+
+
+@app.post("/api/known-anomalies/waternotbi/detect")
+def known_waternotbi_detect(body: Optional[KnownAnomalyRequest] = None, user: str = Depends(require_login)):
+    from app.core import known_waternotbi
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    inputs = _find_inputs(body)
+    hit = _KNOWN_WNB_CACHE.get("all")
+    if not inputs and body and body.cache == "prefer" and hit and time.time() - hit["at"] < _KNOWN_CACHE_TTL:
+        return {**hit["payload"], "from_cache": True, "cached_at": hit["at"]}
+    try:
+        rows, ms = _known_waternotbi_scan(conn, inputs)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    payload = {"rows": rows, "elapsed_ms": ms, "searched": inputs, "variant": known_waternotbi.VARIANT,
+               **known_waternotbi.summarize(rows)}
+    if not inputs:
+        _KNOWN_WNB_CACHE["all"] = {"at": time.time(), "payload": payload}
+    return {**payload, "from_cache": False}
+
+
+class KnownWaternotbiGenerateRequest(BaseModel):
+    anomaly_ids: list[str] = []
+    program: str = "KNOWN_WATERNOTBI"
+    audit_user: str = "RMA"
+    clean: bool = False
+
+
+@app.post("/api/known-anomalies/waternotbi/generate")
+def known_waternotbi_generate(body: KnownWaternotbiGenerateRequest, user: str = Depends(require_editor)):
+    """Re-reads live; only anomalies selected AND still pending AND whose Sanitary item is still STTOBILL00 go in."""
+    from app.core import known_waternotbi
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    scope = {str(x).strip() for x in body.anomaly_ids if str(x).strip()}
+    if not scope:
+        raise HTTPException(status_code=400, detail="Select at least one anomaly.")
+    try:
+        rows, _ms = _known_waternotbi_scan(conn, [])
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    selected = [r for r in rows if str(r.get("id_anomalous")) in scope]
+    if not selected:
+        raise HTTPException(status_code=400, detail="None of the selected anomalies are still pending - re-scan.")
+    program = body.program.strip() or known_waternotbi.DEFAULT_PROGRAM
+    audit_user = body.audit_user.strip() or known_waternotbi.DEFAULT_USER
+    try:
+        sql_text, rollback, counts = known_waternotbi.build_script(selected, program=program, user=audit_user, clean=body.clean)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _record_script(user, script_history.KIND_KNOWN_WATERNOTBI,
+                   f"Known anomaly WATERNOTBI - water service anomaly - {counts['anomalies']} anomaly(ies)",
+                   program, sql_text, statements=sql_text.count("UPDATE "), warnings=counts["skipped"])
+    _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of Known anomaly WATERNOTBI",
+                   program, rollback, statements=rollback.count("UPDATE "))
+    _KNOWN_WNB_CACHE.pop("all", None)
+    return {"sql": sql_text, "rollback_sql": rollback, **counts,
+            "not_selected_gone": len(scope) - len(selected),
+            "skipped_rows": [{"id_anomalous": r.get("id_anomalous"), "why": r.get("not_fixable_why")}
+                             for r in selected if not r.get("fixable")]}
+
+
+# RJ 2026-12-21: Known technical anomalies, case 3 ERRTARIFF (incorrect tariff) - app/core/known_errtariff.py. Pending
+# anomaly + the billing-class check against the account's other contracted services (Rate left out). Read only.
+_KNOWN_ERT_CACHE: dict = {}
+
+
+@app.get("/api/known-anomalies/errtariff/count")
+def known_errtariff_count(user: str = Depends(require_login)):
+    from app.core import known_errtariff
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    try:
+        res = mssql.run_query(conn, known_errtariff.build_count_query(), timeout_seconds=60)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = _row_dicts(res)
+    return {"count": int(float(rows[0]["n"])) if rows else 0, "elapsed_ms": res.elapsed_ms}
+
+
+@app.post("/api/known-anomalies/errtariff/detect")
+def known_errtariff_detect(body: Optional[KnownAnomalyRequest] = None, user: str = Depends(require_login)):
+    from app.core import known_errtariff
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    inputs = _find_inputs(body)
+    hit = _KNOWN_ERT_CACHE.get("all")
+    if not inputs and body and body.cache == "prefer" and hit and time.time() - hit["at"] < _KNOWN_CACHE_TTL:
+        return {**hit["payload"], "from_cache": True, "cached_at": hit["at"]}
+    try:
+        res = mssql.run_query(conn, known_errtariff.build_detect_query(inputs), timeout_seconds=180)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = known_errtariff.shape_rows(_row_dicts(res))
+    payload = {"rows": rows, "elapsed_ms": res.elapsed_ms, "searched": inputs, "variant": known_errtariff.VARIANT,
+               **known_errtariff.summarize(rows)}
+    if not inputs:
+        _KNOWN_ERT_CACHE["all"] = {"at": time.time(), "payload": payload}
+    return {**payload, "from_cache": False}
 
 
 @app.get("/api/anomaly-stats/billing")

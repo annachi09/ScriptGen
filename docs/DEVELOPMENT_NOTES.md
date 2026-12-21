@@ -5965,3 +5965,69 @@ RJ: "show the information we learned as workflow diagrams, animated, a professio
 - RJ: "redo the knowledge base, it is not engaging so plain ... like a professional website presentation". Scope: All About OUC only.
 - New `web/static/sg-ouc-kb.js` / `.css` / `-meta.js` (groups, icons, one plain line per topic). Drawings come from the OUC Atlas data files (journey, flows + plain text, machines, traps) matched by `note` = topic id - when a note is added to the Atlas data with a `note`, its topic page shows the drawing automatically.
 - `web/ouc_knowledge.py`: `topics()`, `topic(id)` (blocks: h / p / ul / ol (+ nums) / table / code). Routes `/api/ouc-knowledge/topics`, `/topic`.
+
+### 2026-12-21 - Known technical anomalies: SANWATUSG (water vs sanitary consumption)
+- New tab in Anomalies Statistics. Variant 1 = GCCOM_BILL_ANOMALY_COMPANY.ANOMALY_COD `SANWATUSG`. Sanitary ITB (anomaly) vs the account's Water (19) ITB of the same period; compare READINGS_ITEMSTOBILL.READY_USAGE (sum) and ITEMS_TO_BILL_XML `<consumption>`.
+- Live shape (23 cases): Water = TIPTL00005 0 + TIPTL00017 usage loss; Sanitary = 0. Fix copies the Water total (RJ: "follow the ready usage in READING_ITEM_TO_BILL of water", full total) + ITB 00 -> 01 + ESTAN00005. Add further variants as new entries in `known_anomalies.VARIANTS` + their own query / script.
+
+- **2026-12-21 UI standard - tab cards + buttons:** tab cards (navx.css) = label / big number (red >0, green 0) / `title` line, auto-fit row. Buttons: `web/static/sg-buttons.css` (loaded last) + `sg-buttons.js` (MutationObserver) - 8px radius, 32/28px, primary = Scan/Detect/Search-go/Generate, Query used = ghost, line icons from the label (refresh spins while disabled, CSV blue, Excel green), emoji dropped, "Export CSV" -> "CSV"; opt out `data-sg-btn="off"`. sg-tabletools Excel sits next to the page CSV. See UI_STANDARD.md section 6.
+
+- **2026-12-21 Known anomalies case 2 WATERNOTBI + Menu v2/v3:** `app/core/known_waternotbi.py`, `/api/known-anomalies/waternotbi/{count,detect,generate}`, `sg-known-waternotbi.js` in `#kna-v2`; case switch + `window.sgKnown` in sg-known-anomalies.js (tab count = sum). Fix: Sanitary ITB 00->01, Water ITB 00->01 only when it is the single Water item of the period, anomaly ESTAN00005. Menu v2/v3 share `v2/v2-map.js` - every new menu/tab goes there (smoke_check `check_menu_v2_map`). dunning.js KIND_TEXT self-reference fixed (page was dead since 12-20).
+
+- **2026-12-21 Bill Issuance case priority:** Case 5 (temp stops 5002/5003/5004NOTEMP) > 1 > 2 > 3 > 4 - every case removes the accounts of the cases before it (detect AND generate/release). Case 5 ids via light `build_case5_account_ids_query` (1.6 s) in server `_biss_case5_sql`; helpers `_biss_split`, `_biss_pf`. New cases must join this chain.
+
+- **2026-12-21 Sanitary subsidy fix script:** Sanitary > Subsidized water, sanitary not subsidized now generates: sanitary GCCOM_BILLING_SERVICE.ID_FARE -> 10000000022 (W-SAN03) + GCCOM_CONTRACTED_SERVICE.COD_EXCTARIFF -> EXCTARIF01 Subsidy (live pairing W-SAN01=EXCTARIF06, W-SAN03=EXCTARIF01, W-SAN02=EXCTARIF00/07). `wrong_bill_subsidy_mismatch.build_fix_script`, POST /api/sanitary-status/subsidy-mismatch/generate.
+
+- **2026-12-21 Known anomalies case 3 ERRTARIFF:** `app/core/known_errtariff.py`, `/api/known-anomalies/errtariff/{count,detect}`, `sg-known-errtariff.js` in `#kna-v3`; billing-class check vs the account's other contracted services (Rate 176 out, live vs ended). Read only.
+
+
+### 2026-12-21 - Readings Hub: Reading Discrepancies merged in + new tab Monthly readers
+- RJ: "in the reading menu, create a new tab. Monthly readings from Readers ... parsing the data of EWA_GCGT_RE_ROUTE_INTERFACE.unload
+  data ... re_route ... re_cycle ... per billing period ... the reader and the meters he read ... no read code and if it is estimated or
+  no. the itinerary (ext_route_ref)." -> "readings hub, also merge the 2" (= Readings Hub absorbs Reading Discrepancies), reader comment included.
+- **Merge:** Readings Hub now has tabs `data-rdisc-sub` = hub | monthly | pending | unbilled | actreact. The three Reading Discrepancies
+  sub-pages moved into `#page-readingshub` unchanged (same element ids), so app.js / readingactreact.js code is untouched. The sidebar
+  item + `#page-readingdiscrepancies` are gone. Old links keep working: `SG_PAGE_ALIAS` in app.js (`overviewNavigateTo("readingdiscrepancies")`
+  -> Readings Hub > Pending; used by Pending Bills "fix in", server report page names). A role / release that allows `readingdiscrepancies`
+  also shows Readings Hub (`applyMenuVisibilityToUI`). Overview cards `readingdiscrepancies` / `_actreact` -> page `readingshub`.
+  `HX_REFRESH.readingshub` picks per tab (hub -> `window.rhubRefresh`, monthly -> `#mrd-detect-btn`); auto-load only on the Pending tab.
+  v2-map: Reading Backlog views -> readingshub, new tool Monthly Readers, Readings Hub view = tab hub.
+- **Monthly readers:** `app/core/monthly_readers.py` (SQL + source notes), `web/monthly_readers.py` (summary cache 10 min),
+  routes `GET /api/monthly-readers/periods`, `POST /api/monthly-readers/summary`, `POST /api/monthly-readers/meters`;
+  `web/static/sg-monthly-readers.js` / `.css`. JSON parsed in SQL with OPENJSON (SQL Server 2019, compat 150).
+  Chain: interface.ID_ROUTE -> GCGT_RE_ROUTE -> GCGT_RE_CYCLE.ID_BILLING_PERIOD; ROUTE.ID_ROUTE_MASTER -> GCGT_RE_ROUTE_MASTER.EXT_ROUTE_REF;
+  JSON idMeasuringPoint -> MP -> device SERIAL_NUM + sector supply NISS; noReadCode -> GCGT_RE_NO_READ_CODE.NAME_TYPE; readingDate = epoch ms UTC (+3 h).
+- Verified live (period 12-December 2026): 24 readers, 2,473 itineraries, 21,462 meters, 21,794 readings, 14,980 read, 6,835 no-read,
+  5,715 estimated, 1,100 self-read - module SQL = independent count. Summary 2.1 s, one reader (1,086 rows) 1.7 s, search 1.4 s.
+  Merged tabs clicked through (Pending 0, Active / reactive 4, Unbilled 14 periods, alias, Overview cards). Monthly screen checked with the
+  same SQL in the browser; the real endpoints need the restart. smoke_check OK.
+
+
+### 2026-12-21 - Wrong Stuck in Hierarchy > Sanitary script generator + Incorrect tariff grouped by service
+- RJ: "Wrong Stuck in Hierarchy ITB, make same script generator in Sanitary from water changing the status of itb from 0009 to 0001"
+  -> tab "Sanitary Stuck, Water Billed/Pending" gets the Billed Primary card: tick column (all ticked after a scan), Program
+  (default WRONG_ITB_SANITARY_STATUS), user, clean, Generate. `POST /api/wrong-stuck-hierarchy/sanitary/generate` (editor) re-runs
+  the tab's detection, keeps ticked sanitary ITBs still detected, returns script (STTOBILL09 -> 01, guarded, stamped, chunked) +
+  rollback (guarded on STTOBILL01 + program); both in History (KIND_WRONG_STUCK_HIERARCHY). Builders:
+  wrong_stuck_hierarchy.build_sanitary_correction_script / build_sanitary_rollback_script. Front end: app.js wshsSelected + tick
+  column in wshsRenderTable; the rest in `web/static/sg-wsh-sanitary-fix.js`. Live before: 4 rows (Dec 2026, water STTOBILL07).
+- RJ: "for incorrect tariff (known technical anomaly) ... only [unresolved ERRTARIFF] will be listed ... the account and the supply
+  where anomaly is detected and the compared other service. group it by the service" -> known_errtariff OTHERS carries each compared
+  service's NISS; sg-known-errtariff.js groups by the anomaly's service (header row per service, not exported) and shows one row per
+  anomaly x compared service (account | anomaly NISS / contract | anomaly + ITB | tariff | class | compared service / NISS / contract /
+  class | check). KPIs / count / Overview unchanged.
+- Verified: builders print the expected SQL, node --check, smoke_check OK. NOT live-checked: the ScriptGen server was down at the
+  end of the round (no answer on :8420). Restart needed.
+
+### 2026-12-21 (16:46) - Monthly IBOS Reading: month banner + Excel report
+- Month banner + month in card titles; two buttons: "Excel report" (Summary per reader + All readings) and "Excel summary".
+  `web/monthly_reader_report.py`, `POST /api/monthly-readers/report.xlsx {period_id, full}`, `monthly_readers.build_reader_nrc_query`.
+- Fixed: a month picked during a running scan is queued (it was ignored before, so banner and KPIs could disagree).
+- Live (after the 16:36 restart): Monthly endpoints, Sanitary Stuck generate (4 items) and ERRTARIFF NISS (167/167) all OK. The report
+  route needs one more restart.
+
+### 2026-12-21 (17:31) - Pending Bills: which anomaly
+- RJ: "for the pending bill, if the reason is anomaly, specify the anomaly". Detail query: billing anomaly type (ID_PRINCIPAL_ANOMALY ->
+  GCCOM_BILL_ANOMALY_COMPANY) for ITBANOM; for RDANOM the reading's anomaly via GCGT_RE_ANOMALY_SET.ID_READING (GCGT_RE_ANOMALY.ID_READING
+  alone misses most) -> every type of the pending header, most severe first. Page: "Anomaly (type)" column, anomaly under the reason,
+  per-type chips (filter), CSV columns. Live Nov 2026: 177/177 + 49/49 typed, 523 rows unchanged, 3.3 s.

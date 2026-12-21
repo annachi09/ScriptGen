@@ -15,9 +15,11 @@
   <link rel="stylesheet" href="/sg-ouc-kb.css" /><!-- RJ 2026-12-20 All About OUC redesign (was sg-ouc-knowledge.css) -->
   <link rel="stylesheet" href="/sg-ouc-atlas.css" /><!-- RJ 2026-12-10 OUC Atlas -->
   <link rel="stylesheet" href="/sg-readings-hub.css" /><!-- RJ 2026-12-10 Readings Hub -->
+  <link rel="stylesheet" href="/sg-monthly-readers.css" /><!-- RJ 2026-12-21 Readings Hub > Monthly readers -->
   <link rel="stylesheet" href="/sg-pending-bills.css" /><!-- RJ 2026-12-10 Pending Bills -->
   <link rel="stylesheet" href="/sg-taskbar.css" /><!-- RJ 2026-12-09 taskbar of opened menus -->
   <link rel="stylesheet" href="/sg-motion.css" /><!-- RJ 2026-12-06 share cards (no more gauges) + KPI motion --><!-- RJ 2026-11-27 uniform Billing Statistics look on every page (loaded last) -->
+  <link rel="stylesheet" href="/sg-buttons.css" /><!-- RJ 2026-12-21 button standard (loaded last) -->
 </head>
 <body>
 
@@ -211,9 +213,6 @@
         </button>
         <button class="nav-item" data-page="tempdashboard" title="Temp Dashboard">
           <span class="nav-icon">🧪</span><span class="nav-label">Temp Dashboard</span>
-        </button>
-        <button class="nav-item" data-page="readingdiscrepancies" title="Reading Discrepancies">
-          <span class="nav-icon">🔍</span><span class="nav-label">Reading Discrepancies</span>
         </button>
         <button class="nav-item" data-page="fixbillingcampaign" title="FIX BILLING CAMPAIGN 2026">
           <span class="nav-icon">💳</span><span class="nav-label">FIX BILLING CAMPAIGN 2026</span>
@@ -1052,38 +1051,281 @@
         <header class="page-header">
           <div>
             <h1>Readings Hub</h1>
-            <p class="page-subtitle">Everything about readings in one place: look up a NISS or account, see what is pending validation, open the accounts &amp; readings board.</p>
+            <p class="page-subtitle">Everything about readings in one place: look up a NISS or account, readings pending validation, unbilled readings, active / reactive splits and what each reader sent per month.</p>
           </div>
         </header>
+        <!-- RJ 2026-12-21: "readings hub, also merge the 2" - Reading Discrepancies now lives here as tabs (same ids / data-rdisc-sub
+             values, so app.js / readingactreact.js work unchanged); new tab Monthly readers (sg-monthly-readers.js). -->
+        <nav class="da-subnav" aria-label="Readings Hub tabs">
+          <button type="button" class="da-subnav-btn is-active" data-rdisc-sub="hub" title="Look up a NISS or account and open the other reading pages">Hub</button>
+          <button type="button" class="da-subnav-btn" data-rdisc-sub="monthly" title="Per billing period: each reader, the meters he read, no-read code, estimated, itinerary (Route App data)">Monthly IBOS Reading</button><!-- RJ 2026-12-21 16:29 renamed from "Monthly readers" -->
+          <button type="button" class="da-subnav-btn" data-rdisc-sub="pending">Pending validation &gt; 3 days</button>
+          <button type="button" class="da-subnav-btn" data-rdisc-sub="unbilled" title="Readings never billed, per billing period and reading type">Unbilled readings</button>
+          <button type="button" class="da-subnav-btn" data-rdisc-sub="actreact" title="Electricity cycle readings: active / reactive of the same supply, period and date - one Sent to bill, the other Anomalous">Active / reactive: sent vs anomalous</button>
+        </nav>
 
-        <div class="card">
-          <div class="card-header"><h2>Look up readings</h2></div>
-          <div class="rhub-lookup">
-            <input id="rhub-q" class="text-input" placeholder="NISS (e.g. 10008283-301) or account number" autocomplete="off" />
-            <button type="button" class="btn btn-primary" id="rhub-niss-btn">▶ Search NISS</button>
-            <button type="button" class="btn btn-pill" id="rhub-acct-btn">🔎 Search account</button>
+        <div class="da-subpage is-active" data-rdisc-sub="hub">
+  
+          <div class="card">
+            <div class="card-header"><h2>Look up readings</h2></div>
+            <div class="rhub-lookup">
+              <input id="rhub-q" class="text-input" placeholder="NISS (e.g. 10008283-301) or account number" autocomplete="off" />
+              <button type="button" class="btn btn-primary" id="rhub-niss-btn">▶ Search NISS</button>
+              <button type="button" class="btn btn-pill" id="rhub-acct-btn">🔎 Search account</button>
+            </div>
+            <p class="rhub-hint">Opens Reading Validation with this value already searched. Enter alone picks NISS when the value has a dash or letters, account when it is only digits.</p>
           </div>
-          <p class="rhub-hint">Opens Reading Validation with this value already searched. Enter alone picks NISS when the value has a dash or letters, account when it is only digits.</p>
+  
+          <div class="rhub-cards">
+            <button type="button" class="rhub-card" data-rhub-go="readingvalidation">
+              <span class="rhub-card-top"><span class="rhub-ico">📏</span><span class="rhub-title">Reading Validation</span></span>
+              <span class="rhub-desc">Every reading of one supply: fix values, dates, type or status and get the update + rollback.</span>
+              <span class="rhub-open">Open →</span>
+            </button>
+            <button type="button" class="rhub-card" data-rhub-tab="pending">
+              <span class="rhub-card-top"><span class="rhub-ico">🔍</span><span class="rhub-title">Pending validation &gt; 3 days</span></span>
+              <span class="rhub-count" id="rhub-count-pending">…</span>
+              <span class="rhub-note" id="rhub-count-note"></span>
+              <span class="rhub-desc">Readings waiting for validation for more than 3 days (last 6 months). Header Refresh updates the number.</span>
+              <span class="rhub-open">Open →</span>
+            </button>
+            <button type="button" class="rhub-card" data-rhub-go="tempdashboard|data-tmpd-sub|accounts">
+              <span class="rhub-card-top"><span class="rhub-ico">🗒️</span><span class="rhub-title">Accounts &amp; readings</span></span>
+              <span class="rhub-desc">Temp Dashboard: which accounts have an electricity / water reading and which have none.</span>
+              <span class="rhub-open">Open →</span>
+            </button>
+            <button type="button" class="rhub-card" data-rhub-tab="monthly">
+              <span class="rhub-card-top"><span class="rhub-ico">🧑‍💼</span><span class="rhub-title">Monthly IBOS Reading</span></span>
+              <span class="rhub-desc">Per billing period: each reader, the meters he read, no-read code, estimated or not, itinerary.</span>
+              <span class="rhub-open">Open →</span>
+            </button>
+          </div>
+        </div><!-- /hub -->
+
+        <!-- RJ 2026-12-21 Monthly readers - sg-monthly-readers.js / .css - web/monthly_readers.py - app/core/monthly_readers.py -->
+        <div class="da-subpage" data-rdisc-sub="monthly">
+          <details class="biss-info-banner">
+            <summary>ℹ️ How this works</summary>
+            What each reader <strong>sent from the Route App</strong> for a billing period, read from
+            <code>EWA_GCGT_RE_ROUTE_INTERFACE.UNLOAD_DATA</code> (the JSON of each itinerary unload). Billing period =
+            <code>GCGT_RE_ROUTE</code> → <code>GCGT_RE_CYCLE.ID_BILLING_PERIOD</code>; itinerary = <code>GCGT_RE_ROUTE_MASTER.EXT_ROUTE_REF</code>;
+            meter and NISS from the measuring point. One row = one reading in the JSON. <strong>Read</strong> = a value was sent,
+            <strong>No-read</strong> = a no-read code was sent, <strong>Estimated</strong> / <strong>Self-read</strong> = the JSON flags.
+            This is what the reader sent, not the reading's status after validation (see Reading Validation for that).
+            Reading dates are shown in Bahrain time.
+          </details>
+          <div class="card">
+            <div class="card-header"><h2 id="mrd-sum-title">Readers of the period</h2>
+              <div class="card-header-actions">
+                <label class="field-label" for="mrd-period">Billing period</label>
+                <select id="mrd-period" class="text-input text-input-sm" style="min-width:210px;"><option value="">Loading…</option></select>
+                <button type="button" class="btn btn-pill" id="mrd-detect-btn">Scan</button>
+                <!-- RJ 2026-12-21: "add 2 new button" -> full Excel report (Summary per reader + All readings) and summary only -->
+                <button type="button" class="btn btn-pill" id="mrd-report-btn" disabled title="Excel: sheet 1 Summary per reader, sheet 2 every reading of the month (~20 s)">Excel report</button>
+                <button type="button" class="btn btn-pill" id="mrd-report-sum-btn" disabled title="Excel: Summary per reader only (instant)">Excel summary</button>
+              </div>
+            </div>
+            <div class="mrd-month" id="mrd-month" hidden></div>
+            <div class="hint-text" id="mrd-meta">Pick a billing period.</div>
+            <div id="mrd-kpis"></div>
+            <div class="mrd-chips" id="mrd-nrc" hidden></div>
+            <div class="key-panel-row mrd-toolbar">
+              <span class="mrd-seg" role="tablist">
+                <button type="button" class="is-active" data-mrd-view="readers" data-sg-btn="off">By reader</button>
+                <button type="button" data-mrd-view="itins" data-sg-btn="off">By itinerary</button>
+              </span>
+              <textarea id="mrd-filter" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: reader / code / itinerary … or paste many" style="width:280px;"></textarea>
+              <span class="hint-text" id="mrd-filter-count"></span>
+              <span class="hint-text" id="mrd-shown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:10px;">
+              <table class="data-grid mrd-sum" id="mrd-sum-table"><thead><tr></tr></thead><tbody></tbody></table>
+            </div>
+          </div>
+
+          <div class="card" id="mrd-meters-card">
+            <div class="card-header"><h2 id="mrd-meters-title">Meters</h2></div>
+            <div class="sg-find" data-sg-find="mrd">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search" class="is-active">🔎 Search</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search">
+                <textarea id="mrd-find" class="text-input sg-find-input" rows="2" placeholder="NISS, meter serial, itinerary (e.g. 0202-SS07), reading id or MP id - one per line or comma separated"></textarea>
+                <div class="sg-find-side">
+                  <button type="button" class="btn btn-pill sg-find-go" id="mrd-find-btn">Search</button>
+                  <span class="sg-find-count" id="mrd-find-count">Enter = search the whole period</span>
+                </div>
+              </div>
+            </div>
+            <div class="hint-text" id="mrd-meters-meta">Click a reader or an itinerary above, or search the whole period.</div>
+            <div class="key-panel-row mrd-toolbar" id="mrd-mfilter-row" hidden>
+              <span class="mrd-seg" id="mrd-mkind">
+                <button type="button" class="is-active" data-mrd-mk="" data-sg-btn="off">All</button>
+                <button type="button" data-mrd-mk="read" data-sg-btn="off">Read</button>
+                <button type="button" data-mrd-mk="noread" data-sg-btn="off">No-read</button>
+                <button type="button" data-mrd-mk="est" data-sg-btn="off">Estimated</button>
+                <button type="button" data-mrd-mk="self" data-sg-btn="off">Self-read</button>
+              </span>
+              <select id="mrd-mnrc" class="text-input text-input-sm" style="min-width:200px;"><option value="">Any no-read code</option></select>
+              <textarea id="mrd-mfilter" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: NISS / meter / itinerary / comment …" style="width:260px;"></textarea>
+              <span class="hint-text" id="mrd-mfilter-count"></span>
+              <button type="button" class="btn btn-pill-sm" id="mrd-mclear">Clear filters</button>
+              <span class="hint-text" id="mrd-mshown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:10px;">
+              <table class="data-grid mrd-meters" id="mrd-meters-table"><thead><tr></tr></thead><tbody></tbody></table>
+            </div>
+          </div>
+        </div><!-- /monthly -->
+
+
+        <!-- RJ 2026-12-09 case 3: "Ele Active reactive reading, 1 is sent to bill, 1 anomalous for the same period and sector supply,
+             same reading date. cycle reading". readingactreact.js - app/core/reading_active_reactive.py -->
+        <div class="da-subpage" data-rdisc-sub="actreact">
+          <details class="biss-info-banner">
+            <summary>ℹ️ How this works</summary>
+            Electricity sector supply, two <strong>Cycle</strong> readings (TIPTL00003) with the same <strong>sector supply</strong>, <strong>billing period</strong>
+            and <strong>reading date</strong>: one <strong>Active Energy</strong> (TPCONS0001), one <strong>Reactive Energy</strong> (TPCONS0002) - one is
+            <strong>Sent to bill</strong> (6000STSRED), the other is <strong>Anomalous consumption</strong> (5000STSRED). One row per pair, both directions.
+            Account = the electricity contract on the supply that started on or before the reading date. Item to bill = the Sent-to-bill reading's
+            GCCOM_READINGS_ITEMSTOBILL row.
+          </details>
+          <div class="card">
+            <div class="card-header"><h2>Active / reactive - one Sent to bill, one Anomalous</h2>
+              <div class="card-header-actions">
+                <button type="button" class="btn btn-pill-sm" id="rar-copy-btn" disabled title="Copy the reading ids shown (sent + anomalous, one per line)">📋 Copy reading ids</button>
+                <button type="button" class="btn btn-pill-sm" id="rar-export-btn" disabled>⬇ Export CSV</button>
+              </div>
+            </div>
+            <div class="sg-find" data-sg-find="rar">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search">🔎 Search</button>
+                <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search" hidden>
+                <textarea id="rar-find" class="text-input sg-find-input" rows="2" placeholder="Account number, NISS, supply, sector supply or reading id - one per line or comma separated"></textarea>
+                <div class="sg-find-side">
+                  <button type="button" class="btn btn-pill sg-find-go" id="rar-find-btn">🔎 Search</button>
+                  <span class="sg-find-count" id="rar-find-count">Enter = search</span>
+                </div>
+              </div>
+              <div class="sg-find-pane" data-pane="all">
+                <p class="sg-find-desc">Every electricity supply with an active / reactive cycle pair split between Sent to bill and Anomalous (~2 s).</p>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="rar-detect-btn">⚡ Detect all</button></div>
+              </div>
+            </div>
+            <div class="hint-text" id="rar-meta">Scanning on open…</div>
+            <div id="rar-kpis"></div>
+            <div class="key-panel-row" style="gap:10px;flex-wrap:wrap;align-items:center;">
+              <textarea id="rar-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: account / NISS / customer / reading … or paste many" style="width:300px;"></textarea>
+              <span class="hint-text" id="rar-search-count"></span>
+              <button type="button" class="btn btn-pill-sm" id="rar-clear" hidden>✕ Clear filters</button>
+              <span class="hint-text" id="rar-shown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:12px;">
+              <table class="data-grid" id="rar-table">
+                <thead><tr><th>Sector supply</th><th>Account</th><th>Period / reading date</th><th>Sent to bill</th><th>Anomalous</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div><!-- /actreact -->
+
+        <!-- RJ 2026-10-16: tab 2 - unbilled readings per billing period (dashboard) -->
+        <div class="da-subpage" data-rdisc-sub="unbilled">
+        <p class="page-subtitle" style="margin:-6px 0 14px;">Readings of type <b>Cycle, Direct Connection, Distribution, Removal or Disconnection</b> that are still <b>not billed</b> - any status except Billed (7000), UAU - Billed (7001) and Terminated Not Billed (8000).</p>
+        <div class="card">
+          <div class="card-header">
+            <h2>Unbilled readings</h2>
+            <div class="card-header-actions">
+              <label class="field-label">Billing period</label>
+              <select id="rdu-bp" class="text-input text-input-sm" style="min-width:190px;"><option value="">All - last 6 months</option></select>
+              <button type="button" class="btn btn-pill" id="rdu-detect-btn">🔍 Scan</button>
+              <button type="button" class="btn btn-pill" id="rdu-copy-btn" disabled title="Copy the checked readings' accounts (or all visible if none checked)">📋 Copy accounts</button>
+              <button type="button" class="btn btn-pill" id="rdu-copy-ids-btn" disabled title="Copy the checked reading ids (or all visible if none checked)">📋 Copy reading ids</button>
+              <button type="button" class="btn btn-pill" id="rdu-export-btn" disabled title="Checked rows, or all visible if none checked">⬇ Export CSV</button>
+            </div>
+          </div>
+          <div class="key-panel-row" style="margin:6px 0 0;flex-wrap:wrap;">
+            <label class="field-label">Reading types</label>
+            <span id="rdu-types" class="hx-chips"></span>
+          </div>
+          <div class="hint-text" id="rdu-summary">Pick a billing period and click Scan.</div>
+          <div class="kpi-row" id="rdu-kpi-row" style="margin:14px 0 4px;"></div>
+          <div class="grid-wrap" id="rdu-matrix-wrap" hidden style="margin:10px 0;">
+            <table class="data-grid" id="rdu-matrix"><thead><tr></tr></thead><tbody></tbody></table>
+          </div>
+          <div id="rdu-periods" class="rdu-bars" hidden></div>
+          <div class="key-panel-row" id="rdu-filter-row" hidden>
+            <label class="field-label">Search</label>
+            <textarea id="rdu-filter-search" class="text-input text-input-sm" rows="2" placeholder="Account / supply / reading… or paste many, one per line" style="width:240px;resize:vertical;"></textarea>
+            <span class="hint-text" id="rdu-filter-search-count"></span>
+            <span class="hint-text" id="rdu-selection" style="margin-left:auto;"></span>
+            <button type="button" class="btn btn-pill btn-sm" id="rdu-clear-btn">Clear filters</button>
+          </div>
+          <div class="hint-text" id="rdu-filtered-count"></div>
+          <div class="grid-wrap" style="margin-top:10px;">
+            <table class="data-grid" id="rdu-table">
+              <thead><tr></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        </div>
+        <div class="da-subpage" data-rdisc-sub="pending">
+        <p class="page-subtitle" style="margin:-6px 0 14px;">Readings still in <b>Pending validation</b> (9000STSRED) whose reading date is more than <b>3 days</b> ago, reading date within the <b>last 6 months</b>.</p>
+        <div class="card">
+          <div class="card-header">
+            <h2>Pending validation readings</h2>
+            <div class="card-header-actions">
+              <button type="button" class="btn btn-pill" id="rdisc-detect-btn">🔍 Scan</button>
+              <button type="button" class="btn btn-pill" id="rdisc-copy-btn" disabled title="Copy the visible accounts (one per line)">📋 Copy accounts</button>
+              <button type="button" class="btn btn-pill" id="rdisc-export-btn" disabled>⬇ Export CSV</button>
+            </div>
+          </div>
+          <div class="hint-text" id="rdisc-summary">Click Scan to load.</div>
+          <div class="kpi-row" id="rdisc-kpi-row" style="margin:14px 0 4px;"></div>
+          <div class="key-panel-row" id="rdisc-filter-row" hidden>
+            <label class="field-label">Search</label>
+            <textarea id="rdisc-filter-search" class="text-input text-input-sm" rows="2" placeholder="Account / supply / reading… or paste many, one per line" style="width:240px;resize:vertical;"></textarea>
+            <span class="hint-text" id="rdisc-filter-search-count"></span>
+          </div>
+          <div class="hint-text" id="rdisc-filtered-count"></div>
+          <div class="grid-wrap" style="margin-top:10px;">
+            <table class="data-grid" id="rdisc-table">
+              <thead><tr></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
 
-        <div class="rhub-cards">
-          <button type="button" class="rhub-card" data-rhub-go="readingvalidation">
-            <span class="rhub-card-top"><span class="rhub-ico">📏</span><span class="rhub-title">Reading Validation</span></span>
-            <span class="rhub-desc">Every reading of one supply: fix values, dates, type or status and get the update + rollback.</span>
-            <span class="rhub-open">Open →</span>
-          </button>
-          <button type="button" class="rhub-card" data-rhub-go="readingdiscrepancies|data-rdisc-sub|pending">
-            <span class="rhub-card-top"><span class="rhub-ico">🔍</span><span class="rhub-title">Pending validation &gt; 3 days</span></span>
-            <span class="rhub-count" id="rhub-count-pending">…</span>
-            <span class="rhub-note" id="rhub-count-note"></span>
-            <span class="rhub-desc">Readings waiting for validation for more than 3 days (last 6 months). Header Refresh updates the number.</span>
-            <span class="rhub-open">Open →</span>
-          </button>
-          <button type="button" class="rhub-card" data-rhub-go="tempdashboard|data-tmpd-sub|accounts">
-            <span class="rhub-card-top"><span class="rhub-ico">🗒️</span><span class="rhub-title">Accounts &amp; readings</span></span>
-            <span class="rhub-desc">Temp Dashboard: which accounts have an electricity / water reading and which have none.</span>
-            <span class="rhub-open">Open →</span>
-          </button>
+        <div class="card">
+          <div class="card-header"><h2>Generate Update Script</h2></div>
+          <p class="hint-text">For every <strong>checked</strong> reading: <code>GCGT_RE_READING.READ_STATUS</code> Pending validation <code>9000STSRED → 1000STSRED</code> (Available) and <code>IND_USAGE_TO_CAL = 1</code>, with UPDATE_USER / UPDATE_PROGRAM / UPDATE_DATE. Only readings still in Pending validation are touched (the scan is re-run right before generating). A rollback script is produced too.</p>
+          <div class="hint-text" id="rdisc-selection-hint">☝️ Check one or more rows above (or the header box for every row shown) to enable Generate.</div>
+          <div class="key-panel-row" style="margin:10px 0;flex-wrap:wrap;">
+            <label class="field-label">User</label>
+            <input id="rdisc-user" class="text-input text-input-sm" value="RMA" style="width:90px;" />
+            <label class="field-label">Program</label>
+            <input id="rdisc-program" class="text-input text-input-sm" value="READING DISCREPANCIES PENDING VALIDATION" style="width:280px;" />
+            <label class="hint-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="rdisc-clean" /> Clean script (no comments)</label>
+            <button type="button" class="btn btn-primary" id="rdisc-generate-btn" disabled>📝 Generate Update Script</button>
+          </div>
+          <div class="hint-text" id="rdisc-gen-summary"></div>
+          <div class="card-header-actions" style="margin-bottom:6px;">
+            <button type="button" class="btn btn-pill" id="rdisc-script-copy-btn">📋 Copy</button>
+            <button type="button" class="btn btn-pill" id="rdisc-script-download-btn">⬇ Download .sql</button>
+          </div>
+          <pre class="script-output" id="rdisc-output">No script generated yet — Scan, check the rows, then Generate.</pre>
+          <details class="hx-hint" id="rdisc-rollback-wrap" hidden style="margin-top:10px;">
+            <summary>↩ Rollback script (undo of the update above)</summary>
+            <div class="card-header-actions" style="margin:6px 0;">
+              <button type="button" class="btn btn-pill" data-rb-copy="#rdisc-rollback">📋 Copy rollback</button>
+              <button type="button" class="btn btn-pill" data-rb-download="#rdisc-rollback" data-rb-name="reading_pending_validation_ROLLBACK.sql">⬇ Download rollback</button>
+            </div>
+            <pre class="script-output" id="rdisc-rollback"></pre>
+          </details>
+        </div>
         </div>
       </section>
 
@@ -1251,7 +1493,7 @@
               </div>
               <div class="grid-wrap">
                 <table class="data-grid" id="pbl-sdetail-table">
-                  <thead><tr><th><input type="checkbox" id="pbl-sdetail-all" aria-label="Select all"></th><th>Account / NISS</th><th>Account services &amp; bills already created</th><th>Service</th><th>Point</th><th>Reading in the period</th><th>Item to bill</th><th>Billing anomaly</th><th>Why no bill</th><th>Fix in</th></tr></thead>
+                  <thead><tr><th><input type="checkbox" id="pbl-sdetail-all" aria-label="Select all"></th><th>Account / NISS</th><th>Account services &amp; bills already created</th><th>Service</th><th>Point</th><th>Reading in the period</th><th>Item to bill</th><th>Anomaly (type)</th><th>Why no bill</th><th>Fix in</th></tr></thead>
                   <tbody id="pbl-sdetail-body"></tbody>
                 </table>
               </div>
@@ -1540,6 +1782,36 @@
               <tbody></tbody>
             </table>
           </div>
+        </div>
+
+        <!-- RJ 2026-12-21: "make same script generator in Sanitary ... changing the status of itb from 0009 to 0001" - sg-wsh-sanitary-fix.js -->
+        <div class="card">
+          <div class="card-header"><h2>Generate Update Script</h2></div>
+          <p class="hint-text">Sets the ticked rows' <b>sanitary</b> items to bill from STTOBILL09 to STTOBILL01 (the water item is already billed / pending and is not touched). Every row is ticked after a scan; untick any you want to leave out. The rows are re-read live before the script is built; a rollback is included.</p>
+          <p class="hint-text" id="wshs-selection-hint" style="font-weight:600;">No rows selected.</p>
+          <div class="key-panel-row" style="margin:10px 0;">
+            <label class="field-label">Jira / Program #</label>
+            <input id="wshs-program" class="text-input text-input-sm" value="WRONG_ITB_SANITARY_STATUS" style="width:230px;" />
+            <label class="field-label">Audit user</label>
+            <input id="wshs-audit-user" class="text-input text-input-sm" value="RMA" style="width:100px;" />
+            <label class="hint-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="wshs-clean-toggle" /> Clean script (no comments)
+            </label>
+            <button type="button" class="btn btn-primary" id="wshs-generate-btn" disabled>Generate Update Script</button>
+          </div>
+          <div class="card-header-actions" style="margin-bottom:6px;">
+            <button type="button" class="btn btn-pill" id="wshs-copy-btn">Copy</button>
+            <button type="button" class="btn btn-pill" id="wshs-download-btn">Download .sql</button>
+          </div>
+          <pre class="script-output" id="wshs-output">No script generated yet - Scan, then Generate.</pre>
+          <details class="hx-hint" id="wshs-rollback-wrap" hidden style="margin-top:10px;">
+            <summary>↩ Rollback script (undo of the update above)</summary>
+            <div class="card-header-actions" style="margin:6px 0;">
+              <button type="button" class="btn btn-pill" data-rb-copy="#wshs-rollback">Copy rollback</button>
+              <button type="button" class="btn btn-pill" data-rb-download="#wshs-rollback" data-rb-name="wrong_stuck_sanitary_itb_ROLLBACK.sql">Download rollback</button>
+            </div>
+            <pre class="script-output" id="wshs-rollback"></pre>
+          </details>
         </div>
         </div>
       </section>
@@ -2607,167 +2879,7 @@
         </div>
       </section>
 
-      <!-- ===== Reading Discrepancies (RJ 2026-10-13) ===== -->
-      <section class="page" id="page-readingdiscrepancies">
-        <header class="page-header">
-          <h1>Reading Discrepancies</h1>
-        </header>
-        <nav class="da-subnav" aria-label="Reading Discrepancies tabs">
-          <button type="button" class="da-subnav-btn is-active" data-rdisc-sub="pending">Pending validation &gt; 3 days</button>
-          <button type="button" class="da-subnav-btn" data-rdisc-sub="unbilled">Unbilled readings</button>
-          <button type="button" class="da-subnav-btn" data-rdisc-sub="actreact" title="Electricity cycle readings: active / reactive of the same supply, period and date - one Sent to bill, the other Anomalous">Active / reactive: sent vs anomalous</button><!-- RJ 2026-12-09 -->
-        </nav>
-
-        <!-- RJ 2026-12-09 case 3: "Ele Active reactive reading, 1 is sent to bill, 1 anomalous for the same period and sector supply,
-             same reading date. cycle reading". readingactreact.js - app/core/reading_active_reactive.py -->
-        <div class="da-subpage" data-rdisc-sub="actreact">
-          <details class="biss-info-banner">
-            <summary>ℹ️ How this works</summary>
-            Electricity sector supply, two <strong>Cycle</strong> readings (TIPTL00003) with the same <strong>sector supply</strong>, <strong>billing period</strong>
-            and <strong>reading date</strong>: one <strong>Active Energy</strong> (TPCONS0001), one <strong>Reactive Energy</strong> (TPCONS0002) - one is
-            <strong>Sent to bill</strong> (6000STSRED), the other is <strong>Anomalous consumption</strong> (5000STSRED). One row per pair, both directions.
-            Account = the electricity contract on the supply that started on or before the reading date. Item to bill = the Sent-to-bill reading's
-            GCCOM_READINGS_ITEMSTOBILL row.
-          </details>
-          <div class="card">
-            <div class="card-header"><h2>Active / reactive - one Sent to bill, one Anomalous</h2>
-              <div class="card-header-actions">
-                <button type="button" class="btn btn-pill-sm" id="rar-copy-btn" disabled title="Copy the reading ids shown (sent + anomalous, one per line)">📋 Copy reading ids</button>
-                <button type="button" class="btn btn-pill-sm" id="rar-export-btn" disabled>⬇ Export CSV</button>
-              </div>
-            </div>
-            <div class="sg-find" data-sg-find="rar">
-              <div class="sg-find-modes" role="tablist">
-                <button type="button" data-mode="search">🔎 Search</button>
-                <button type="button" data-mode="all" class="is-active">⚡ Detect all</button>
-              </div>
-              <div class="sg-find-pane" data-pane="search" hidden>
-                <textarea id="rar-find" class="text-input sg-find-input" rows="2" placeholder="Account number, NISS, supply, sector supply or reading id - one per line or comma separated"></textarea>
-                <div class="sg-find-side">
-                  <button type="button" class="btn btn-pill sg-find-go" id="rar-find-btn">🔎 Search</button>
-                  <span class="sg-find-count" id="rar-find-count">Enter = search</span>
-                </div>
-              </div>
-              <div class="sg-find-pane" data-pane="all">
-                <p class="sg-find-desc">Every electricity supply with an active / reactive cycle pair split between Sent to bill and Anomalous (~2 s).</p>
-                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="rar-detect-btn">⚡ Detect all</button></div>
-              </div>
-            </div>
-            <div class="hint-text" id="rar-meta">Scanning on open…</div>
-            <div id="rar-kpis"></div>
-            <div class="key-panel-row" style="gap:10px;flex-wrap:wrap;align-items:center;">
-              <textarea id="rar-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: account / NISS / customer / reading … or paste many" style="width:300px;"></textarea>
-              <span class="hint-text" id="rar-search-count"></span>
-              <button type="button" class="btn btn-pill-sm" id="rar-clear" hidden>✕ Clear filters</button>
-              <span class="hint-text" id="rar-shown"></span>
-            </div>
-            <div class="grid-wrap" style="margin-top:12px;">
-              <table class="data-grid" id="rar-table">
-                <thead><tr><th>Sector supply</th><th>Account</th><th>Period / reading date</th><th>Sent to bill</th><th>Anomalous</th></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-        </div><!-- /actreact -->
-
-        <!-- RJ 2026-10-16: tab 2 - unbilled readings per billing period (dashboard) -->
-        <div class="da-subpage" data-rdisc-sub="unbilled">
-        <p class="page-subtitle" style="margin:-6px 0 14px;">Readings of type <b>Cycle, Direct Connection, Distribution, Removal or Disconnection</b> that are still <b>not billed</b> - any status except Billed (7000), UAU - Billed (7001) and Terminated Not Billed (8000).</p>
-        <div class="card">
-          <div class="card-header">
-            <h2>Unbilled readings</h2>
-            <div class="card-header-actions">
-              <label class="field-label">Billing period</label>
-              <select id="rdu-bp" class="text-input text-input-sm" style="min-width:190px;"><option value="">All - last 6 months</option></select>
-              <button type="button" class="btn btn-pill" id="rdu-detect-btn">🔍 Scan</button>
-              <button type="button" class="btn btn-pill" id="rdu-copy-btn" disabled title="Copy the checked readings' accounts (or all visible if none checked)">📋 Copy accounts</button>
-              <button type="button" class="btn btn-pill" id="rdu-copy-ids-btn" disabled title="Copy the checked reading ids (or all visible if none checked)">📋 Copy reading ids</button>
-              <button type="button" class="btn btn-pill" id="rdu-export-btn" disabled title="Checked rows, or all visible if none checked">⬇ Export CSV</button>
-            </div>
-          </div>
-          <div class="key-panel-row" style="margin:6px 0 0;flex-wrap:wrap;">
-            <label class="field-label">Reading types</label>
-            <span id="rdu-types" class="hx-chips"></span>
-          </div>
-          <div class="hint-text" id="rdu-summary">Pick a billing period and click Scan.</div>
-          <div class="kpi-row" id="rdu-kpi-row" style="margin:14px 0 4px;"></div>
-          <div class="grid-wrap" id="rdu-matrix-wrap" hidden style="margin:10px 0;">
-            <table class="data-grid" id="rdu-matrix"><thead><tr></tr></thead><tbody></tbody></table>
-          </div>
-          <div id="rdu-periods" class="rdu-bars" hidden></div>
-          <div class="key-panel-row" id="rdu-filter-row" hidden>
-            <label class="field-label">Search</label>
-            <textarea id="rdu-filter-search" class="text-input text-input-sm" rows="2" placeholder="Account / supply / reading… or paste many, one per line" style="width:240px;resize:vertical;"></textarea>
-            <span class="hint-text" id="rdu-filter-search-count"></span>
-            <span class="hint-text" id="rdu-selection" style="margin-left:auto;"></span>
-            <button type="button" class="btn btn-pill btn-sm" id="rdu-clear-btn">Clear filters</button>
-          </div>
-          <div class="hint-text" id="rdu-filtered-count"></div>
-          <div class="grid-wrap" style="margin-top:10px;">
-            <table class="data-grid" id="rdu-table">
-              <thead><tr></tr></thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
-        </div>
-        <div class="da-subpage is-active" data-rdisc-sub="pending">
-        <p class="page-subtitle" style="margin:-6px 0 14px;">Readings still in <b>Pending validation</b> (9000STSRED) whose reading date is more than <b>3 days</b> ago, reading date within the <b>last 6 months</b>.</p>
-        <div class="card">
-          <div class="card-header">
-            <h2>Pending validation readings</h2>
-            <div class="card-header-actions">
-              <button type="button" class="btn btn-pill" id="rdisc-detect-btn">🔍 Scan</button>
-              <button type="button" class="btn btn-pill" id="rdisc-copy-btn" disabled title="Copy the visible accounts (one per line)">📋 Copy accounts</button>
-              <button type="button" class="btn btn-pill" id="rdisc-export-btn" disabled>⬇ Export CSV</button>
-            </div>
-          </div>
-          <div class="hint-text" id="rdisc-summary">Click Scan to load.</div>
-          <div class="kpi-row" id="rdisc-kpi-row" style="margin:14px 0 4px;"></div>
-          <div class="key-panel-row" id="rdisc-filter-row" hidden>
-            <label class="field-label">Search</label>
-            <textarea id="rdisc-filter-search" class="text-input text-input-sm" rows="2" placeholder="Account / supply / reading… or paste many, one per line" style="width:240px;resize:vertical;"></textarea>
-            <span class="hint-text" id="rdisc-filter-search-count"></span>
-          </div>
-          <div class="hint-text" id="rdisc-filtered-count"></div>
-          <div class="grid-wrap" style="margin-top:10px;">
-            <table class="data-grid" id="rdisc-table">
-              <thead><tr></tr></thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header"><h2>Generate Update Script</h2></div>
-          <p class="hint-text">For every <strong>checked</strong> reading: <code>GCGT_RE_READING.READ_STATUS</code> Pending validation <code>9000STSRED → 1000STSRED</code> (Available) and <code>IND_USAGE_TO_CAL = 1</code>, with UPDATE_USER / UPDATE_PROGRAM / UPDATE_DATE. Only readings still in Pending validation are touched (the scan is re-run right before generating). A rollback script is produced too.</p>
-          <div class="hint-text" id="rdisc-selection-hint">☝️ Check one or more rows above (or the header box for every row shown) to enable Generate.</div>
-          <div class="key-panel-row" style="margin:10px 0;flex-wrap:wrap;">
-            <label class="field-label">User</label>
-            <input id="rdisc-user" class="text-input text-input-sm" value="RMA" style="width:90px;" />
-            <label class="field-label">Program</label>
-            <input id="rdisc-program" class="text-input text-input-sm" value="READING DISCREPANCIES PENDING VALIDATION" style="width:280px;" />
-            <label class="hint-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="rdisc-clean" /> Clean script (no comments)</label>
-            <button type="button" class="btn btn-primary" id="rdisc-generate-btn" disabled>📝 Generate Update Script</button>
-          </div>
-          <div class="hint-text" id="rdisc-gen-summary"></div>
-          <div class="card-header-actions" style="margin-bottom:6px;">
-            <button type="button" class="btn btn-pill" id="rdisc-script-copy-btn">📋 Copy</button>
-            <button type="button" class="btn btn-pill" id="rdisc-script-download-btn">⬇ Download .sql</button>
-          </div>
-          <pre class="script-output" id="rdisc-output">No script generated yet — Scan, check the rows, then Generate.</pre>
-          <details class="hx-hint" id="rdisc-rollback-wrap" hidden style="margin-top:10px;">
-            <summary>↩ Rollback script (undo of the update above)</summary>
-            <div class="card-header-actions" style="margin:6px 0;">
-              <button type="button" class="btn btn-pill" data-rb-copy="#rdisc-rollback">📋 Copy rollback</button>
-              <button type="button" class="btn btn-pill" data-rb-download="#rdisc-rollback" data-rb-name="reading_pending_validation_ROLLBACK.sql">⬇ Download rollback</button>
-            </div>
-            <pre class="script-output" id="rdisc-rollback"></pre>
-          </details>
-        </div>
-        </div>
-      </section>
-
+      <!-- ===== Reading Discrepancies (RJ 2026-10-13): merged into Readings Hub as tabs (RJ 2026-12-21) - see page-readingshub ===== -->
 
       <!-- ===== Rebilling Monitor (RJ 2026-10-09) ===== -->
       <section class="page" id="page-rebillingmonitor">
@@ -3773,12 +3885,19 @@
           </div>
         </header>
 
+        <!-- RJ 2026-12-21: "i want to have the overview first of billing and reading anomalies like before, then just add a tab
+             for the Known Technical Anomalies" - top tabs: Overview (the original billing / reading page) | Known (sg-known-anomalies.js) -->
+        <nav class="as-top-tabs" role="tablist" aria-label="Anomalies Statistics">
+          <button type="button" class="as-top-tab is-active" data-as-top="overview" role="tab">📊 Billing &amp; reading overview</button>
+          <button type="button" class="as-top-tab" data-as-top="known" data-as-kind="known" role="tab" title="Known technical anomalies · SANWATUSG, WATERNOTBI, ERRTARIFF">🧩 Known Technical Anomalies <span class="as-top-n" data-as-count="known">…</span></button>
+        </nav>
         <div class="da-subnav as-subnav" role="tablist" aria-label="Anomaly kind">
-          <button type="button" class="da-subnav-btn is-active" data-as-kind="billing" role="tab">Billing anomalies <span class="wb-tab-count" data-as-count="billing">…</span></button>
-          <button type="button" class="da-subnav-btn" data-as-kind="reading" role="tab">Reading anomalies <span class="wb-tab-count" data-as-count="reading">…</span></button>
+          <button type="button" class="da-subnav-btn is-active" data-as-kind="billing" role="tab" title="Pending billing anomalies (ESTAN00001 / 00009), by type and age">Billing anomalies <span class="wb-tab-count" data-as-count="billing">…</span></button>
+          <button type="button" class="da-subnav-btn" data-as-kind="reading" role="tab" title="Pending reading anomalies (1000ANMSTA), by type and level">Reading anomalies <span class="wb-tab-count" data-as-count="reading">…</span></button>
         </div>
 
         <div id="as-root" class="as-root" aria-live="polite"></div>
+        <div id="kna-root" hidden></div><!-- RJ 2026-12-21 Known technical anomalies (sg-known-anomalies.js) -->
       </section>
 
       <!-- ===== Dunning (RJ 2026-12-06) - dunning.js - app/core/dunning.py =====
@@ -4490,6 +4609,24 @@
                 <tbody></tbody>
               </table>
             </div>
+          </div>
+          <!-- RJ 2026-12-21: correction script - sanitary tariff -> W-SAN03 (Billing service), COD_EXCTARIFF -> EXCTARIF01 Subsidy -->
+          <div class="card" id="wbsub-fix-card">
+            <div class="card-header"><h2>Fix script</h2><div class="card-header-actions"><span class="hint-text" id="wbsub-gen-summary"></span></div></div>
+            <details class="hx-hint"><summary>What this script does</summary><ol class="hint-text">
+              <li><code>GCCOM_BILLING_SERVICE.ID_FARE</code> of the sanitary → <b>10000000022 W-SAN03 Sanitary Charges Subsidy</b> (only if still the tariff read at scan).</li>
+              <li><code>GCCOM_CONTRACTED_SERVICE.COD_EXCTARIFF</code> of the sanitary → <b>EXCTARIF01 Subsidy</b> (only if still the value read at scan).</li>
+              <li>Every row stamped (UPDATE_DATE / USER / PROGRAM); rollback below. Re-reads the ticked rows live before building.</li></ol></details>
+            <div class="key-panel-row" style="align-items:flex-end;gap:10px;flex-wrap:wrap;">
+              <label class="hint-text">UPDATE_PROGRAM<br><input id="wbsub-program" class="text-input text-input-sm" value="SAN_SUBSIDY_FIX" style="width:170px;" /></label>
+              <label class="hint-text">UPDATE_USER<br><input id="wbsub-user" class="text-input text-input-sm" value="RMA" style="width:110px;" /></label>
+              <label class="hint-text"><input type="checkbox" id="wbsub-clean" /> Clean script (no comments)</label>
+              <button type="button" class="btn btn-primary" id="wbsub-gen-btn" disabled>Generate script</button>
+            </div>
+            <pre class="script-output" id="wbsub-out" hidden></pre>
+            <div class="key-panel-row" id="wbsub-out-actions" hidden><button type="button" class="btn btn-pill" id="wbsub-copy">Copy</button><button type="button" class="btn btn-pill" id="wbsub-dl">Download</button></div>
+            <details hidden><summary>Rollback</summary><pre class="script-output" id="wbsub-rb"></pre>
+              <div class="key-panel-row"><button type="button" class="btn btn-pill" id="wbsub-rb-copy">Copy</button><button type="button" class="btn btn-pill" id="wbsub-rb-dl">Download</button></div></details>
           </div>
         </div><!-- /subsidy -->
         <!-- RJ 2026-12-06: "can you check the other way around, water is not subsidized but sanitary is" -> "disregard sanitary zero
@@ -5738,13 +5875,20 @@
   <script src="/scriptimpact.js"></script><!-- RJ 2026-12-06 expected rows on every generated script -->
   <script src="/publish.js"></script><!-- RJ 2026-12-09 Settings > Updates > Publish a new version -->
   <script src="/sg-reports.js"></script><!-- RJ 2026-12-20 reports by e-mail -->
-  <script src="/sg-tabletools.js"></script><!-- RJ 2026-12-20 CSV / Excel / selected-filtered bar on every table -->
+  <script src="/sg-known-anomalies.js"></script>
+  <!-- RJ 2026-12-21 Anomalies Statistics: Known technical anomalies tab (above) + case 2 WATERNOTBI (below) -->
+  <script src="/sg-known-waternotbi.js"></script>
+  <script src="/sg-known-errtariff.js"></script><!-- RJ 2026-12-21 Known anomalies case 3 ERRTARIFF -->
+  <script src="/sg-tabletools.js"></script>
+  <script src="/sg-buttons.js"></script><!-- RJ 2026-12-21 button standard: icons + clean labels --><!-- RJ 2026-12-20 CSV / Excel / selected-filtered bar on every table -->
   <script src="/sg-thresholds.js"></script><!-- RJ 2026-12-10 digest thresholds -->
   <script src="/sg-ops.js"></script><!-- RJ 2026-12-10 Diagnostics, Share setup, Security, What's new -->
   <script src="/sg-ouc-atlas-data.js"></script><script src="/sg-ouc-atlas-data2.js"></script><script src="/sg-ouc-atlas-data3.js"></script><script src="/sg-ouc-atlas-plain.js"></script><!-- RJ 2026-12-10 OUC Atlas data + 2026-12-11 plain-language layer -->
   <script src="/sg-ouc-atlas.js"></script><!-- RJ 2026-12-10 OUC Atlas engine + Present mode -->
   <script src="/sg-ouc-kb-meta.js"></script><script src="/sg-ouc-kb.js"></script><!-- RJ 2026-12-20 All About OUC redesign: knowledge-site layout, drawings from the Atlas data -->
   <script src="/sg-readings-hub.js"></script><!-- RJ 2026-12-10 Readings Hub: one menu for reading validation / pending validation / accounts & readings -->
+  <script src="/sg-monthly-readers.js"></script><!-- RJ 2026-12-21 Readings Hub > Monthly readers (Route App JSON per reader) -->
+  <script src="/sg-wsh-sanitary-fix.js"></script><!-- RJ 2026-12-21 Wrong Stuck in Hierarchy > Sanitary: script generator 09 -> 01 -->
   <script src="/sg-pending-bills.js"></script><!-- RJ 2026-12-10 Pending Bills: pending bills by billing period -> bills -> why not issued -->
   <script src="/sg-biss-refresh.js"></script><!-- RJ 2026-12-10 Bill Issuance: Refresh re-scans all 5 cases -->
   <script src="/sg-taskbar.js"></script><!-- RJ 2026-12-09 taskbar of opened menus + Windows-style hover preview (last: reads navx icons / names) -->
