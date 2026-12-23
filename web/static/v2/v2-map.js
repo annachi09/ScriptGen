@@ -108,6 +108,7 @@
           views: [
             v("pending", "Pending Mains", "Main points still pending - each secondary's readings and consumption.", "hierarchy", "data-hier-sub", "pending", "Pending primaries"),
             v("coupled", "Coupled Distribution", "Distribution readings on Main coupled points.", "hierarchy", "data-hier-sub", "coupleddist", "Distribution on Main coupled"),
+            v("networks", "Networks (Billed to Main)", "Every main billed by difference to the main supply (module 1130) with all its secondaries, saved locally with a network number - filter by status.", "hierarchy", "data-hier-sub", "networks", "Hierarchy Analysis › Networks (difference billed to main)"),   // RJ 2026-12-21
             v("stuck", "Stuck After Main Billed", "Items to bill stuck in hierarchy while the main is already billed - release them to Pending.", "wrongstuckhierarchy", "data-wsh-sub", "primary", "Wrong Stuck in Hierarchy ITB › Billed Primary"),
           ] },
         { id: "measuring-points", name: "Measuring Points", icon: "plug",

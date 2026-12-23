@@ -11299,7 +11299,9 @@ const HX_REFRESH = {
     if (sub === "history") return { fn: daHistoryRefresh };
     return { fn: daBatchRefreshRecentRuns };
   },
-  hierarchy: () => ({ btn: hxActiveSub("data-hier-sub") === "coupleddist" ? "#hcd-detect-btn" : "#hier-detect-btn" }),
+  hierarchy: () => (hxActiveSub("data-hier-sub") === "networks"   // RJ 2026-12-21: Refresh re-reads the saved copy (OUC refresh = its own button)
+    ? { fn: () => (typeof window.hnetReload === "function" ? window.hnetReload() : null) }
+    : { btn: hxActiveSub("data-hier-sub") === "coupleddist" ? "#hcd-detect-btn" : "#hier-detect-btn" }),
   readingvalidation: () => (rvActiveSupply
     ? { fn: () => rvLoadSupply(rvActiveSupply) }
     : { btn: "#rv-supply-search-btn" }),

@@ -15,7 +15,8 @@
   <link rel="stylesheet" href="/sg-ouc-kb.css" /><!-- RJ 2026-12-20 All About OUC redesign (was sg-ouc-knowledge.css) -->
   <link rel="stylesheet" href="/sg-ouc-atlas.css" /><!-- RJ 2026-12-10 OUC Atlas -->
   <link rel="stylesheet" href="/sg-readings-hub.css" /><!-- RJ 2026-12-10 Readings Hub -->
-  <link rel="stylesheet" href="/sg-monthly-readers.css" /><!-- RJ 2026-12-21 Readings Hub > Monthly readers -->
+  <link rel="stylesheet" href="/sg-monthly-readers.css" />
+  <link rel="stylesheet" href="/sg-hier-networks.css" /><!-- RJ 2026-12-21 Hierarchy Analysis > Networks --><!-- RJ 2026-12-21 Readings Hub > Monthly readers -->
   <link rel="stylesheet" href="/sg-pending-bills.css" /><!-- RJ 2026-12-10 Pending Bills -->
   <link rel="stylesheet" href="/sg-taskbar.css" /><!-- RJ 2026-12-09 taskbar of opened menus -->
   <link rel="stylesheet" href="/sg-motion.css" /><!-- RJ 2026-12-06 share cards (no more gauges) + KPI motion --><!-- RJ 2026-11-27 uniform Billing Statistics look on every page (loaded last) -->
@@ -847,6 +848,7 @@
         <nav class="da-subnav" aria-label="Hierarchy Analysis tabs">
           <button type="button" class="da-subnav-btn is-active" data-hier-sub="pending">Pending primaries</button>
           <button type="button" class="da-subnav-btn" data-hier-sub="coupleddist">Distribution on Main coupled</button>
+          <button type="button" class="da-subnav-btn" data-hier-sub="networks" title="Every main billed by difference to the main supply (calculation module 1130) with all its secondaries - saved locally, any status">Networks (difference billed to main)</button><!-- RJ 2026-12-21 -->
         </nav>
         <div class="da-subpage is-active" data-hier-sub="pending">
 
@@ -1043,6 +1045,156 @@
             </div>
           </div>
         </div>
+
+        <!-- RJ 2026-12-21: tab 3 "Networks (difference billed to main)" - sg-hier-networks.js / .css - web/hierarchy_networks.py -->
+        <div class="da-subpage" data-hier-sub="networks">
+          <details class="biss-info-banner">
+            <summary>ℹ️ How this works</summary>
+            Every <b>main</b> measuring point (TIPEQM0003) whose calculation module is <b>1130 "Hierarchy - Difference billed to the main
+            supply"</b>, with <b>all its secondaries</b> (any status), saved in ScriptGen's own database (<code>data/hierarchy_networks.db</code>) -
+            the structure used to bill the main and every secondary of the network. Each network gets a running <b>network number</b> the first
+            time it is saved; it never changes. <b>Refresh</b> reads the networks from OUC (~10 s), adds the points not saved yet, updates the
+            status / main of the saved ones and keeps points that left a network (marked "no longer linked"). The first build takes ~1-2 min.
+          </details>
+          <div class="card">
+            <div class="card-header"><h2>Networks - difference billed to main</h2>
+              <div class="card-header-actions">
+                <button type="button" class="btn btn-primary" id="hnet-refresh-btn">Refresh from OUC</button>
+              </div>
+            </div>
+            <div class="hint-text" id="hnet-meta">Loading the saved networks…</div>
+            <div class="hnet-progress" id="hnet-progress" hidden><div class="hnet-bar"><i id="hnet-bar"></i></div><span id="hnet-step"></span></div>
+            <div id="hnet-kpis"></div>
+            <div class="key-panel-row hnet-filters">
+              <label class="field-label" for="hnet-f-mp">Main MP status</label>
+              <select id="hnet-f-mp" class="text-input text-input-sm"><option value="">All</option></select>
+              <label class="field-label" for="hnet-f-ss">Main supply status</label>
+              <select id="hnet-f-ss" class="text-input text-input-sm"><option value="">All</option></select>
+              <label class="field-label" for="hnet-f-sec">Secondaries</label>
+              <select id="hnet-f-sec" class="text-input text-input-sm">
+                <option value="">All</option><option value="none">No secondary</option><option value="inactive">With inactive / disconnected secondaries</option><option value="unlinked">With points no longer linked</option>
+              </select>
+              <textarea id="hnet-search" class="text-input text-input-sm sg-filter" rows="1" placeholder="Network nr, NISS, premise, NAS code, MP … or paste many" style="width:260px;"></textarea>
+              <span class="hint-text" id="hnet-search-count"></span>
+              <button type="button" class="btn btn-pill-sm" id="hnet-clear">Clear filters</button>
+              <span class="hint-text" id="hnet-shown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:10px;">
+              <table class="data-grid" id="hnet-table">
+                <thead><tr><th class="num">Network</th><th>Hierarchy type</th><th>Premise</th><th>Main NISS</th><th>NAS code</th><th class="num">Main MP</th><th>MP status</th><th>Supply status</th>
+                  <th class="num">Secondaries</th><th class="num">Connected</th><th class="num">Disconnected</th><th class="num">Inactive</th><th class="num">No longer linked</th><th>Saved</th><th>Last change</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card" id="hnet-net-card" hidden>
+            <div class="card-header"><h2 id="hnet-net-title">Network</h2>
+              <div class="card-header-actions"><button type="button" class="btn btn-pill-sm" id="hnet-net-close">Close</button></div></div>
+            <div class="hint-text" id="hnet-net-meta"></div>
+            <div class="grid-wrap" style="margin-top:10px;">
+              <table class="data-grid" id="hnet-net-table">
+                <thead><tr><th>Role</th><th class="num">Network</th><th>Premise</th><th>NISS</th><th>NAS code</th><th class="num">Address</th><th class="num">MP</th><th class="num">Main MP</th>
+                  <th>MP type</th><th>MP status</th><th>Supply status</th><th class="num">Sector supply</th><th class="num">Calc. module</th><th>Linked</th><th>Saved</th><th>Last change</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- RJ 2026-12-21 (19:12): readings per billing period of listed networks - sg-hier-readings.js -->
+          <div class="card" id="hnr-card">
+            <div class="card-header"><h2>Readings per billing period</h2></div>
+            <details class="hx-hint"><summary>ⓘ How this works</summary>
+              <p class="hint-text">Paste the <b>main NISS</b> of the networks to generate, pick <b>From</b> and <b>To</b> billing periods and click
+              <b>Check</b>, then <b>Generate</b>. For every period, every point of each network (main + all secondaries, any state) gets its
+              <b>cycle, distribution, usage adjustment and removal</b> readings saved in ScriptGen's database (a point with none gets a "no reading"
+              row). Generating the same main + period again <b>replaces</b> it. Summary per network x period: main usage, secondaries' usage,
+              difference (main - secondaries), the main's distribution reading and the gap between the two. Mains that are not "difference billed to
+              main" (e.g. percentage) are only included after you confirm; a main not saved yet is added to the networks. Runs in the background.</p>
+            </details>
+            <div class="hnr-form">
+              <textarea id="hnr-niss" class="text-input" rows="3" placeholder="Main NISS - one per line or comma separated (e.g. 10374792-301)"></textarea>
+              <div class="hnr-side">
+                <label class="field-label" for="hnr-from">From</label>
+                <select id="hnr-from" class="text-input text-input-sm"><option value="">Loading…</option></select>
+                <label class="field-label" for="hnr-to">To</label>
+                <select id="hnr-to" class="text-input text-input-sm"><option value="">Loading…</option></select>
+                <button type="button" class="btn btn-pill" id="hnr-check-btn">Check</button>
+                <button type="button" class="btn btn-primary" id="hnr-gen-btn" disabled>Generate</button>
+              </div>
+            </div>
+            <div class="hint-text" id="hnr-meta">Paste main NISS, pick the periods, then Check.</div>
+            <div class="hnet-progress" id="hnr-progress" hidden><div class="hnet-bar"><i id="hnr-bar"></i></div><span id="hnr-step"></span></div>
+            <!-- RJ 2026-12-21 (22:10): batch job panel - "i want to see the progress like which is finished and which period is being worked on" -->
+            <div class="hnr-batch" id="hnr-batch" hidden>
+              <div class="hnr-batch-head">
+                <b id="hnr-batch-title">Batch job</b>
+                <span class="hint-text" id="hnr-batch-sub"></span>
+                <span class="hnr-batch-btns">
+                  <button type="button" class="btn btn-pill-sm" id="hnr-pause-btn">Pause</button>
+                  <button type="button" class="btn btn-pill-sm" id="hnr-cancel-btn">Cancel</button>
+                </span>
+              </div>
+              <div id="hnr-batch-kpis"></div>
+              <div class="hnr-now" id="hnr-now" hidden>
+                <div class="hnr-now-head"><span class="hnr-now-lbl">Now working on</span> <b id="hnr-now-net"></b> <span class="hint-text" id="hnr-now-sub"></span></div>
+                <div class="hnr-cells" id="hnr-cells"></div>
+              </div>
+              <div class="key-panel-row hnet-filters">
+                <label class="field-label" for="hnr-nf-status">Networks</label>
+                <select id="hnr-nf-status" class="text-input text-input-sm"><option value="">All</option><option value="done">Finished</option><option value="pending">Pending</option><option value="failed">Failed</option></select>
+                <input id="hnr-nf-q" class="text-input text-input-sm" placeholder="NISS or network nr" style="width:180px;" />
+                <span class="hint-text" id="hnr-nf-count"></span>
+                <span class="hnr-pager"><button type="button" class="btn btn-pill-sm" id="hnr-nf-prev">Previous</button><button type="button" class="btn btn-pill-sm" id="hnr-nf-next">Next</button></span>
+              </div>
+              <div class="grid-wrap" style="margin-top:8px;max-height:420px;">
+                <table class="data-grid" id="hnr-nets-table">
+                  <thead><tr><th class="num">Network</th><th>Main NISS</th><th>Status</th><th class="num">Points</th><th class="num">Periods with readings</th><th class="num">Rows saved</th><th class="num">Seconds</th><th>Finished at</th><th>Error</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="grid-wrap" id="hnr-check-wrap" hidden style="margin-top:10px;">
+              <table class="data-grid" id="hnr-check-table">
+                <thead><tr><th>NISS</th><th class="num">Main MP</th><th>Hierarchy type</th><th>MP status</th><th class="num">Secondaries</th><th>Saved</th><th class="num">Network</th><th>Note</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card" id="hnr-result-card">
+            <div class="card-header"><h2 id="hnr-result-title">Generated readings</h2>
+              <div class="card-header-actions">
+                <label class="field-label" for="hnr-run">Run</label>
+                <select id="hnr-run" class="text-input text-input-sm" style="min-width:300px;"><option value="">No run yet</option></select>
+                <button type="button" class="btn btn-pill" id="hnr-continue-btn" hidden>Continue run</button>
+              </div>
+            </div>
+            <div class="key-panel-row hnet-filters">
+              <textarea id="hnr-filter" class="text-input text-input-sm sg-filter" rows="1" placeholder="Filter: network, NISS, period …" style="width:240px;"></textarea>
+              <span class="hint-text" id="hnr-filter-count"></span>
+              <label class="hint-text" style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="hnr-only-gap" /> Only where the difference and the distribution differ</label>
+              <span class="hint-text" id="hnr-shown"></span>
+            </div>
+            <div class="grid-wrap" style="margin-top:10px;">
+              <table class="data-grid" id="hnr-sum-table">
+                <thead><tr><th class="num">Network</th><th>Main NISS</th><th>Hierarchy type</th><th>Billing period</th><th class="num">Points</th><th class="num">With reading</th><th class="num">No reading</th>
+                  <th class="num">Main usage</th><th class="num">Secondaries usage</th><th class="num">Difference</th><th class="num">Main distribution</th><th class="num">Gap</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card" id="hnr-pts-card" hidden>
+            <div class="card-header"><h2 id="hnr-pts-title">Readings</h2>
+              <div class="card-header-actions"><button type="button" class="btn btn-pill-sm" id="hnr-pts-close">Close</button></div></div>
+            <div class="grid-wrap" style="margin-top:10px;">
+              <table class="data-grid" id="hnr-pts-table">
+                <thead><tr><th>Role</th><th>NISS</th><th class="num">MP</th><th>Meter number</th><th>MP status</th><th>Reading type</th><th>Usage type</th><th class="num">Reading id</th><th>Previous date</th><th>Reading date</th>
+                  <th class="num">Previous value</th><th class="num">Value</th><th class="num">Reading usage</th><th class="num">Corrected usage</th><th class="num">Ready usage</th><th>Estimated</th><th>Read status</th><th>No-read reason</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </div><!-- /networks -->
+      
       </section>
 
       <!-- ===== Readings Hub (RJ 2026-12-10) - sg-readings-hub.js - no endpoint of its own =====
@@ -5841,7 +5993,8 @@
   <script src="/settings.js"></script><!-- RJ 2026-11-19 Settings: sections + built-in SSH tunnel -->
   <script src="/updates.js"></script><!-- RJ 2026-12-04 Settings > Updates -->
   <script src="/appwatch.js"></script><!-- RJ 2026-12-03 tunnel / DB down alert + new-version banner -->
-  <script src="/sg-std.js"></script><!-- RJ 2026-11-19 page standard kit (docs/UI_STANDARD.md) -->
+  <script src="/sg-std.js"></script>
+  <script src="/sg-ouc-lookups.js"></script><!-- RJ 2026-12-21 "always display the description not the code" - sgLabel(kind, code) --><!-- RJ 2026-11-19 page standard kit (docs/UI_STANDARD.md) -->
   <script src="/readingactreact.js"></script><!-- RJ 2026-12-09 Reading Discrepancies case 3 - active / reactive sent vs anomalous -->
   <script src="/tnbonlycancelled.js"></script><!-- RJ 2026-12-09 TNB Dashboard Case 8 - only cancelled contracts (before tnbdashboard.js: its summary reads it) -->
   <script src="/tnbdashboard.js"></script><!-- RJ 2026-11-25 TNB Dashboard -->
@@ -5889,6 +6042,8 @@
   <script src="/sg-readings-hub.js"></script><!-- RJ 2026-12-10 Readings Hub: one menu for reading validation / pending validation / accounts & readings -->
   <script src="/sg-monthly-readers.js"></script><!-- RJ 2026-12-21 Readings Hub > Monthly readers (Route App JSON per reader) -->
   <script src="/sg-wsh-sanitary-fix.js"></script><!-- RJ 2026-12-21 Wrong Stuck in Hierarchy > Sanitary: script generator 09 -> 01 -->
+  <script src="/sg-hier-networks.js"></script><!-- RJ 2026-12-21 Hierarchy Analysis > Networks (difference billed to main) -->
+  <script src="/sg-hier-readings.js"></script><!-- RJ 2026-12-21 Hierarchy Analysis > Networks: readings per billing period -->
   <script src="/sg-pending-bills.js"></script><!-- RJ 2026-12-10 Pending Bills: pending bills by billing period -> bills -> why not issued -->
   <script src="/sg-biss-refresh.js"></script><!-- RJ 2026-12-10 Bill Issuance: Refresh re-scans all 5 cases -->
   <script src="/sg-taskbar.js"></script><!-- RJ 2026-12-09 taskbar of opened menus + Windows-style hover preview (last: reads navx icons / names) -->

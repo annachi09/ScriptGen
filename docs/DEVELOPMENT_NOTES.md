@@ -6031,3 +6031,21 @@ RJ: "show the information we learned as workflow diagrams, animated, a professio
   GCCOM_BILL_ANOMALY_COMPANY) for ITBANOM; for RDANOM the reading's anomaly via GCGT_RE_ANOMALY_SET.ID_READING (GCGT_RE_ANOMALY.ID_READING
   alone misses most) -> every type of the pending header, most severe first. Page: "Anomaly (type)" column, anomaly under the reason,
   per-type chips (filter), CSV columns. Live Nov 2026: 177/177 + 49/49 typed, 523 rows unchanged, 3.3 s.
+
+### 2026-12-21 (18:41) - Hierarchy Analysis > Networks (difference billed to main)
+- Scope = mains TIPEQM0003 with ID_CALCULATION_MODULE 1130 ("Difference billed to the main supply") + every MP whose ID_MAIN_MP is one
+  of them (11,506 + 145,482). Saved in data/hierarchy_networks.db (app/db/hierarchy_networks_db.py); network_nr = running number per
+  main, assigned once. Refresh (web/hierarchy_networks.py, background thread): light state read -> add missing points (RJ's #NET1
+  columns) -> update changed status / main / type / module -> never delete (linked = 0). Routes /api/hier-networks/*; page
+  sg-hier-networks.js. Basis for the next step: readings per billing period for the whole network.
+
+### 2026-12-21 (19:12) - Hierarchy Networks: readings per billing period
+- Listed main NISS + From / To periods -> background job saves every point x period (cycle, distribution, usage adjustment, removal;
+  "no reading" rows) in data/hierarchy_networks.db (reading_runs, network_readings, network_period_summary); replace per main + period.
+  Non-1130 mains (percentage) only after confirmation; unsaved networks are added (networks.manual = 1, refreshed with the rest).
+- Open: the main's distribution reading is not exactly main - secondaries in live data (MP 17 Nov: 12 vs 36) - ask RJ for the rule.
+
+### 2026-12-21 (22:00) - Hierarchy Networks readings: one network at a time
+- Step 1 saves every listed structure, step 2 processes one network (all periods) per query and saves it; per-network progress in
+  reading_run_mains; Continue (POST /api/hier-networks/readings/resume/{run_id}) finishes stopped / partial runs. First real run:
+  27 electricity mains x 48 periods = 296,828 rows in 137 s.

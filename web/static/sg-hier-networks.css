@@ -1,0 +1,39 @@
+/* RJ 2026-12-21: Hierarchy Analysis > Networks (difference billed to main) - sg-hier-networks.js */
+.hnet-filters { gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.hnet-progress { display: flex; align-items: center; gap: 12px; margin: 8px 0; font-size: 12.5px; }
+.hnet-progress[hidden] { display: none; }
+.hnet-bar { flex: 0 0 260px; height: 8px; border-radius: 999px; background: rgba(100, 116, 139, .18); overflow: hidden; }
+.hnet-bar i { display: block; height: 100%; width: 0; background: #10b981; transition: width .4s; }
+.hnet-progress.is-error .hnet-bar i { background: #dc2626; }
+.hnet-progress.is-error span { color: #dc2626; font-weight: 600; }
+#hnet-table tbody tr.hnet-row { cursor: pointer; }
+#hnet-table tbody tr.hnet-row:hover td { background: rgba(16, 185, 129, .08); }
+#hnet-table tbody tr.is-selected td { background: rgba(16, 185, 129, .18); }
+#hnet-net-table tr.hnet-main td { font-weight: 600; background: rgba(16, 185, 129, .10); }
+#hnet-net-table tr.hnet-unlinked td { opacity: .55; }
+#page-hierarchy td.num, #page-hierarchy th.num { text-align: right; font-variant-numeric: tabular-nums; }
+/* RJ 2026-12-21 (19:12): readings per billing period (sg-hier-readings.js) */
+.hnr-form { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; margin-top: 10px; }
+.hnr-form textarea { flex: 1 1 320px; min-width: 260px; }
+.hnr-side { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#hnr-check-table tr.hnr-warn td { background: rgba(245, 158, 11, .10); }
+#hnr-check-table tr.hnr-bad td { opacity: .55; }
+#hnr-sum-table tbody tr.hnr-row { cursor: pointer; }
+#hnr-sum-table tbody tr.hnr-row:hover td { background: rgba(16, 185, 129, .08); }
+#hnr-pts-table tr.hnet-main td { font-weight: 600; background: rgba(16, 185, 129, .10); }
+/* RJ 2026-12-21 (22:10): batch job panel (sg-hier-readings.js) */
+.hnr-batch { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border, #e5e7eb); border-radius: 12px; background: rgba(16, 185, 129, .04); }
+.hnr-batch[hidden] { display: none; }
+.hnr-batch-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.hnr-batch-btns { margin-left: auto; display: flex; gap: 6px; }
+.hnr-now { margin: 10px 0 4px; }
+.hnr-now[hidden] { display: none; }
+.hnr-now-head { font-size: 13px; margin-bottom: 6px; }
+.hnr-now-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; opacity: .6; }
+.hnr-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 4px; }
+.hnr-cell { font-size: 11px; text-align: center; padding: 4px 0; border-radius: 6px; border: 1px solid var(--border, #e5e7eb); opacity: .55; }
+.hnr-cell.is-done { background: #10b981; border-color: #10b981; color: #fff; opacity: 1; }
+.hnr-cell.is-work { background: #f59e0b; border-color: #f59e0b; color: #fff; opacity: 1; animation: hnr-pulse 1s ease-in-out infinite alternate; }
+@keyframes hnr-pulse { from { opacity: .6; } to { opacity: 1; } }
+.hnr-pager { margin-left: auto; display: flex; gap: 6px; }
+.hnr-err { color: #dc2626; font-size: 12px; max-width: 320px; }

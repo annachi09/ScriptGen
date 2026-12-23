@@ -945,6 +945,136 @@ def monthly_readers_meters(body: MonthlyReadersRequest, user: str = Depends(requ
                                route_id=body.route_id, inputs=_find_inputs(body))
 
 
+# RJ 2026-12-21: Hierarchy Analysis tab "Networks (difference billed to main)" - local copy of every main with calculation
+# module 1130 + all its secondaries (data/hierarchy_networks.db), refreshed incrementally from OUC. Logic in
+# web/hierarchy_networks.py, SQL in app/core/hierarchy_networks.py; these are the thin hooks.
+def _hier_networks_path() -> str:
+    from app.db import hierarchy_networks_db
+    return hierarchy_networks_db.db_path(load_config().internal_db_path)
+
+
+@app.get("/api/hier-networks/status")
+def hier_networks_status(user: str = Depends(require_login)):
+    from web import hierarchy_networks
+    return hierarchy_networks.status(_hier_networks_path())
+
+
+@app.post("/api/hier-networks/refresh")
+def hier_networks_refresh(user: str = Depends(require_login)):
+    from web import hierarchy_networks
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    return hierarchy_networks.start_refresh(conn, _hier_networks_path(), user)
+
+
+@app.get("/api/hier-networks/mains")
+def hier_networks_mains(user: str = Depends(require_login)):
+    from web import hierarchy_networks
+    return hierarchy_networks.mains(_hier_networks_path())
+
+
+# RJ 2026-12-21 (19:12): readings per billing period of listed networks, saved in the same local file (replace per main + period)
+class HierReadingsRequest(BaseModel):
+    niss: str = ""                 # main NISS, one per line / comma separated
+    from_id: Optional[int] = None
+    to_id: Optional[int] = None
+    confirm_other: bool = False    # RJ: "prompt me if i selected to build a percentage" - must be true to include non-1130 mains
+
+
+def _hier_conn():
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    return conn
+
+
+@app.get("/api/hier-networks/periods")
+def hier_networks_periods(user: str = Depends(require_login)):
+    from web import hierarchy_networks
+    return _pending_bills_call(hierarchy_networks.periods)
+
+
+@app.post("/api/hier-networks/readings/check")
+def hier_networks_readings_check(body: HierReadingsRequest, user: str = Depends(require_login)):
+    from web import hierarchy_networks
+    return _pending_bills_call(hierarchy_networks.check_mains, _hier_networks_path(), body.niss)
+
+
+@app.post("/api/hier-networks/readings/generate")
+def hier_networks_readings_generate(body: HierReadingsRequest, user: str = Depends(require_login)):
+    from web import hierarchy_networks
+    conn = _hier_conn()
+    try:
+        pers = hierarchy_networks.period_range(conn, body.from_id or 0, body.to_id or 0)
+        return hierarchy_networks.start_readings(conn, _hier_networks_path(), user, body.niss, pers, confirm_other=body.confirm_other)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/hier-networks/readings/status")
+def hier_networks_readings_status(user: str = Depends(require_login)):
+    from web import hierarchy_networks
+    return hierarchy_networks.readings_status(_hier_networks_path())
+
+
+@app.post("/api/hier-networks/readings/resume/{run_id}")
+def hier_networks_readings_resume(run_id: int, user: str = Depends(require_login)):
+    """RJ 2026-12-21 (22:00): continue a run that stopped - only its networks not done yet."""
+    from web import hierarchy_networks
+    try:
+        return hierarchy_networks.resume_readings(_hier_conn(), _hier_networks_path(), user, run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/hier-networks/readings/{action}")
+def hier_networks_readings_control(action: str, user: str = Depends(require_login)):
+    """RJ 2026-12-21 (22:10): batch panel - pause / cancel after the network being processed (Continue resumes)."""
+    from web import hierarchy_networks
+    if action not in ("pause", "cancel"):
+        raise HTTPException(status_code=404, detail="Unknown action.")
+    try:
+        return hierarchy_networks.control_readings(action)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/hier-networks/readings/run/{run_id}/networks")
+def hier_networks_readings_run_networks(run_id: int, status: str = "", q: str = "", offset: int = 0, limit: int = 200,
+                                        user: str = Depends(require_login)):
+    from web import hierarchy_networks
+    return hierarchy_networks.run_networks(_hier_networks_path(), run_id, status, q, offset, min(max(limit, 1), 1000))
+
+
+@app.get("/api/hier-networks/readings/run/{run_id}")
+def hier_networks_readings_run(run_id: int, user: str = Depends(require_login)):
+    from web import hierarchy_networks
+    try:
+        return hierarchy_networks.run_summary(_hier_networks_path(), run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/hier-networks/readings/network/{main_mp}/{period_id}")
+def hier_networks_readings_network(main_mp: int, period_id: int, user: str = Depends(require_login)):
+    from web import hierarchy_networks
+    return hierarchy_networks.network_period(_hier_networks_path(), main_mp, period_id)
+
+
+@app.get("/api/hier-networks/network/{main_mp}")
+def hier_networks_network(main_mp: int, user: str = Depends(require_login)):
+    from web import hierarchy_networks
+    try:
+        return hierarchy_networks.network(_hier_networks_path(), main_mp)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 # RJ 2026-12-10 Round 2c: hierarchies of a period (main, secondaries, which is problematic and why) + View hierarchy.
 class PendingBillsHierarchyRequest(BaseModel):
     pending_reasons: dict[str, int] = Field(default_factory=dict)   # the period's missing services under this main, by reason
