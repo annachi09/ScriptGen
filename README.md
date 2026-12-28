@@ -56,14 +56,45 @@ operations knowledge into a tool the whole team uses.
 
 <a id="whats-new"></a>
 <!-- sg:whats-new:start -->
-## 🆕 What's new in v1.1.0 · 2026-12-10
+## 🆕 What's new in v1.2.0 · 2026-12-28
 
-- Pending SR merged into SR Quick Fix -> "Service Requests"
-- Taskbar of opened menus + hover preview
-- GitHub landing page (README) redesign
-- Forgotten admin password reset
-- Downloaded release copy can't connect to the DB
-- Learned frequent menus + own landing page
+- Login throttling, session idle timeout, LAN warning
+- Rotating log file + Diagnostics bundle
+- Share connection setup + "What's new" popup
+- DIFF DATES batch: multi-NISS queries + game-style progress bar
+- Script applied / verified tracking (History)
+- Per-case threshold alerts in the daily digest
+- Smoke check script + "new code in its own module" rule
+- Standing rule: workflow for every change
+- Bill Issuance Validator: Refresh re-scans all 5 cases
+- Project memory moved into the repo
+- Release text + README: About & credits, then What's new
+- Readings Hub
+- OUC knowledge from CencoClaw
+- All About OUC menu
+- OUC knowledge, round 2 (CencoClaw)
+- Pending Bills menu (Round 1)
+- OUC Atlas menu + CencoClaw round 3 (tariffs, OTC, services, hierarchy, dunning)
+- Menu v2 prototype
+- Fix Billing Campaign: paging instead of loading everything at once
+- Settings > Reports: e-mail a dashboard's Excel
+- Dunning: Termination due to non-payment dashboard
+- Every table: CSV / Excel + selected / filtered count
+- TNB: RCCS creation date column
+- All About OUC redesign (knowledge base)
+- Anomalies Statistics: "Known technical anomalies" tab, variant 1 SANWATUSG
+- Tab cards + buttons as the project standard
+- Known anomalies case 2 WATERNOTBI + Menu v2 / v3 kept in step
+- Bill Issuance Validator: Case 5 first, one case per account
+- Sanitary "Subsidized water, sanitary not subsidized": correction script
+- Known anomalies case 3: Incorrect tariff (ERRTARIFF)
+- Bill Issuance Case 2: cards match the sub-tabs again
+- Anomalies Statistics: overview first + Known tab; Water not yet Billed; ERRTARIFF without E-C22
+- Readings Hub: Monthly readers tab + Reading Discrepancies merged in
+- Wrong Stuck in Hierarchy: Sanitary script generator + Incorrect tariff grouped by service
+- Pending Bills: name the anomaly behind an anomaly reason
+- Hierarchy Analysis: Networks (difference billed to main), saved locally
+- 2026-12-28 (12:06) - Dunning: reading of each work order + termination reading type script
 
 <sub>Every version: [Releases](https://github.com/annachi09/ScriptGen/releases)</sub>
 <!-- sg:whats-new:end -->

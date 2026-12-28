@@ -10,6 +10,7 @@
     "wrongbill",
     "wrongbilledconsumption",
     "billissuance",
+    "pendingbills",
     "incorrectbillingperiod",
     "bulkchecker",
     "anomalystats",
@@ -36,11 +37,12 @@
     "wrongbill": "Wrong Bills",
     "wrongbilledconsumption": "Wrong Billed Consumption",
     "billissuance": "Bill Issuance Validator",
+    "pendingbills": "Pending Bills",
     "incorrectbillingperiod": "Incorrect Billing Period",
     "bulkchecker": "Bulk Checker",
     "anomalystats": "Anomaly Statistics",
     "rebillingmonitor": "Rebilling Monitor",
-    "readingdiscrepancies": "Reading Discrepancies",
+    "readingdiscrepancies": "Reading Discrepancies (now Readings Hub tabs)",
     "fixbillingcampaign": "Fix Billing Campaign 2026",
     "billingstats": "Billing Statistics",
     "srquickfix": "Service Requests",
@@ -53,5 +55,5 @@
     "settings": "Settings"
   },
   "set_by": "admin",
-  "set_at": "2026-12-10 10:31"
+  "set_at": "2026-12-28 13:13"
 }

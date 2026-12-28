@@ -70,6 +70,7 @@ from app.core import tnb_only_cancelled   # RJ 2026-12-09 TNB Dashboard Case 8 -
 from app.core import script_impact    # RJ 2026-12-06 expected rows on every generated script
 from app.core import sanitary_tnb_twice   # RJ 2026-12-09 Sanitary: TNB sanitary billed twice
 from app.core import dunning          # RJ 2026-12-06 Dunning dashboard
+from app.core import dunning_readings  # RJ 2026-12-28 Dunning: reading of each work order + termination update script
 from app.core import rebilling_offline_error  # RJ 2026-11-26 Rebilling Monitor tab 3
 from app.core import rebilling_lacks_data     # RJ 2026-11-26 Rebilling Monitor tab 4
 from app.core import coupled_distribution     # RJ 2026-12-01 Hierarchy Analysis tab 2
@@ -2256,6 +2257,7 @@ def overview_stats(user: str = Depends(require_login)):
         script_history.KIND_BILL_ISSUANCE: "Bill Issuance",
         script_history.KIND_INCORRECT_BILLING_PERIOD: "Incorrect Billing Period",
         script_history.KIND_WRONG_STUCK_HIERARCHY: "Wrong Stuck in Hierarchy",
+        script_history.KIND_DUNNING_READING_TYPE: "Dunning - termination reading type",
         script_history.KIND_DOUBLE_ITB: "DOUBLE ITB",
         script_history.KIND_HIGH_SANITARY_REBILLING: "High Sanitary Rebilling",
         script_history.KIND_RELEASE: "Bill Issuance Release",
@@ -6389,6 +6391,7 @@ class DunningRequest(BaseModel):
     date_to: Optional[str] = None        # YYYY-MM-DD, inclusive; default = today
     days: int = 7
     kind: str = "disconnection"          # RJ 2026-12-20: "disconnection" | "termination" (dunning.KINDS)
+    readings: bool = False               # RJ 2026-12-28: the page asks for them; Overview cards / e-mail reports skip the 2nd query
 
 
 @app.post("/api/dunning/detect")
@@ -6406,14 +6409,61 @@ def dunning_detect(body: Optional[DunningRequest] = None, user: str = Depends(re
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
         res = mssql.run_query(conn, dunning.build_details_query(d_from, d_to, inputs, kind), timeout_seconds=180)
+        rres = (mssql.run_query(conn, dunning_readings.build_readings_query(d_from, d_to, kind), timeout_seconds=180)
+                if body.readings else None)
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     rows = dunning.shape_rows(_row_dicts(res))
-    return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms, "searched": inputs, "kind": kind,
+    if rres is not None:
+        dunning_readings.attach(rows, _row_dicts(rres))
+    return {"rows": rows, "count": len(rows), "elapsed_ms": res.elapsed_ms + (rres.elapsed_ms if rres else 0),
+            "searched": inputs, "kind": kind,
             "tipologies": list(dunning.tipologies(kind)),
             "date_from": d_from.isoformat(), "date_to": d_to.isoformat(),
             "default_window": (d_from, d_to) == dunning.window(None, None, 7),   # = the Overview card's number
             **dunning.summarize(rows, d_from, d_to)}
+
+
+class DunningReadingTypeRequest(BaseModel):
+    reading_ids: list[str] = []
+    program: str = dunning_readings.SCRIPT_DEFAULT_PROGRAM
+    audit_user: str = dunning_readings.SCRIPT_DEFAULT_USER
+    clean: bool = False
+
+
+@app.post("/api/dunning/reading-type/generate")
+def dunning_reading_type_generate(body: DunningReadingTypeRequest, user: str = Depends(require_editor)):
+    """RJ 2026-12-28: "do an update script in termination, if the reading is out of cycle change it to disconnection".
+    The readings are re-read live: only those of a termination WO that are still Out Of Cycle go in the script."""
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    asked = dunning_readings.clean_ids(body.reading_ids)
+    if not asked:
+        raise HTTPException(status_code=400, detail="No Out Of Cycle reading selected.")
+    live: list[dict] = []
+    size = dunning_readings.CHUNK_SIZE
+    try:
+        for i in range(0, len(asked), size):
+            live += _row_dicts(mssql.run_query(conn, dunning_readings.build_recheck_query(asked[i:i + size]), timeout_seconds=120))
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    ids = dunning_readings.clean_ids(r["id_reading"] for r in live)
+    if not ids:
+        raise HTTPException(status_code=400, detail="None of these readings are Out Of Cycle any more - re-scan.")
+    opts = {"program": body.program.strip() or dunning_readings.SCRIPT_DEFAULT_PROGRAM,
+            "user": body.audit_user.strip() or dunning_readings.SCRIPT_DEFAULT_USER, "clean": body.clean}
+    sql_text = dunning_readings.build_update_script(ids, **opts)
+    rollback = dunning_readings.build_rollback_script(ids, **opts)
+    title = f"Dunning termination - reading Out Of Cycle -> Disconnection ({len(ids)} reading(s))"
+    for kind, name, text in ((script_history.KIND_DUNNING_READING_TYPE, title, sql_text),
+                             (script_history.KIND_GENERATED_ROLLBACK, f"ROLLBACK of {title}", rollback)):
+        _record_script(user, kind, name, opts["program"], text, statements=text.count("UPDATE GCGT_RE_READING"))
+    by_status: dict[str, int] = {}
+    for r in live:
+        by_status[str(r.get("read_status"))] = by_status.get(str(r.get("read_status")), 0) + 1
+    return {"sql_text": sql_text, "rollback_sql": rollback, "reading_count": len(ids),
+            "skipped": len(asked) - len(ids), "by_status": by_status}
 
 
 def _tnb_rccs_enrich(conn, rows: list[dict], reading_keys=(), supply_key=None, account_key=None) -> list[dict]:

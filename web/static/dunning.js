@@ -11,6 +11,9 @@
    - RJ 2026-12-20: tab "Termination due to non payment" - same dashboard, work-order types FOCSDEME28, FOCSDENM28,
      FOCSDNET28, FOCSDWME28, FOCSDWME41, FOCSDWNM28, NECSDEME28, RNCSDEME28, ROCSDEME28, ROCSDNET28 (body kind).
      Each tab keeps its own last result, so switching back is instant.
+   - RJ 2026-12-28 "link the WO with the reading, i want to see the reading type and the value and status, both termination
+     and disconnection": r.readings (app/core/dunning_readings.py) -> columns Reading type / value / status / date, filters,
+     CSV. Termination also has the update script Out Of Cycle -> Disconnection (sg-dunning-readings.js, via window.sgDunning).
    ===================================================================== */
 (function () {
   const el = (id) => document.getElementById(id);
@@ -23,7 +26,7 @@
   const KIND_TEXT = {
     disconnection: { sub: "Disconnection work orders for non-payment (CSD): last 7 days graph, open vs resolved, debt, details. Read only.",
       find: "Every dunning disconnection work order generated in the window.", file: "dunning", none: "No disconnection work order in this window." },
-    termination: { sub: "Termination due to non-payment (CSD termination work orders): last 7 days graph, open vs resolved, debt, details. Read only.",
+    termination: { sub: "Termination due to non-payment (CSD termination work orders): last 7 days graph, open vs resolved, debt, details, and the reading type fix.",
       find: "Every termination-due-to-non-payment work order generated in the window.", file: "dunning_termination", none: "No termination work order in this window." },
   };
   const cache = {};   // kind -> last response
@@ -39,7 +42,40 @@
     open: (r) => r.status_group === "open", resolved: (r) => r.status_group === "resolved",
     interrupted: (r) => r.status_group === "interrupted", cancelled: (r) => r.status_group === "cancelled",
     debt: (r) => Number(r.balance) < 0, all: () => true,
+    ooc: (r) => (r.readings || []).some((x) => x.reading_type === OUT_OF_CYCLE),
   };
+
+  // ---------------- reading of the work order (RJ 2026-12-28) ----------------
+  const OUT_OF_CYCLE = "TIPTL00006";
+  const notMeasured = (r) => /^FOCSD[EW]NM/.test(r.cod_tipology || "");
+  /** Why a work order has no reading: "Not measured" (no meter) / "No reading" (resolved, should have one) / "" (not resolved yet). */
+  const noReading = (r) => ((r.readings || []).length ? "" : notMeasured(r) ? "Not measured" : r.status_group === "resolved" ? "No reading" : "");
+  const num = (v) => (v === null || v === undefined || v === "" ? "-" : Number(v).toLocaleString(undefined, { maximumFractionDigits: 6 }));
+  function readingCells(r) {
+    const list = r.readings || [], many = list.length > 1;
+    if (!list.length) {
+      const why = noReading(r);
+      const tip = why === "Not measured" ? "Non measured service - there is no meter to read" : why ? "Resolved, but no reading is linked to this work order" : "The reading is recorded when the work order is resolved";
+      return `<td title="${esc(tip)}">${why === "No reading" ? `<span class="sg-pill" data-tone="bad">No reading</span>` : `<span class="hint-text">${esc(why || "-")}</span>`}</td><td></td><td></td><td></td>`;
+    }
+    const col = (fn, style = "") => `<td${style}>${list.map((x) => `<div class="dun-rd">${fn(x)}</div>`).join("")}</td>`;
+    return col((x) => `<span class="sg-pill" data-tone="${x.reading_type === OUT_OF_CYCLE && S.kind === "termination" ? "warn" : "info"}" title="${esc(x.reading_type)} · reading ${esc(x.id_reading)}">${esc(sgLabel("reading_type", x.reading_type))}</span>${many ? ` <small class="hint-text">${esc(sgLabel("usage_type", x.usage_type))}</small>` : ""}`)
+      + col((x) => {
+        const diff = x.wo_value !== null && x.wo_value !== "" && x.value !== null && x.value !== "" && Number(x.wo_value) !== Number(x.value);
+        return esc(num(x.value)) + (diff ? ` <small class="hint-text" title="Value noted on the work order - the reading was changed afterwards">WO: ${esc(num(x.wo_value))}</small>` : "");
+      }, ' style="text-align:right;"')
+      + col((x) => sgStd.pill(x.read_status, sgLabel("read_status", x.read_status)))
+      + col((x) => esc(x.reading_date));
+  }
+  /** Fill a filter with the values present in the scan (keeps the pick when it still exists). */
+  function fillFilter(id, first, kind, key) {
+    const sel = el(id), keep = sel.value, n = {};
+    S.rows.forEach((r) => new Set((r.readings || []).map((x) => x[key])).forEach((c) => { n[c] = (n[c] || 0) + 1; }));
+    const none = id === "dun-f-rtype" ? ["No reading", "Not measured"].map((w) => [w, S.rows.filter((r) => noReading(r) === w).length]).filter((x) => x[1]) : [];
+    sel.innerHTML = `<option value="">${first}</option>` + Object.keys(n).sort().map((c) => `<option value="${esc(c)}">${esc(sgLabel(kind, c))} (${fmt(n[c])})</option>`).join("")
+      + none.map(([w, c]) => `<option value="${w}">${w} (${fmt(c)})</option>`).join("");
+    sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+  }
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const dayLabel = (s) => { const d = new Date(`${s}T00:00:00`); return d.toLocaleDateString(undefined, { weekday: "short", day: "2-digit", month: "short" }); };
 
@@ -65,6 +101,8 @@
       { key: "cancelled", label: "Cancelled", value: t.cancelled ?? "-", tone: "neutral" },
       { key: "debt", label: "Debt on these accounts", value: S.d ? money(t.debt) : "-", tone: t.debt ? "bad" : "neutral",
         sub: S.d ? `${fmt(t.debtors)} account(s) owing · ${fmt(t.subsidized)} WO on subsidized tariff` : "", tip: "Sum of negative balances, each account once" },
+      ...(S.kind === "termination" ? [{ key: "ooc", label: "Reading Out Of Cycle", value: S.d ? S.rows.filter(PRED.ooc).length : "-", tone: S.rows.some(PRED.ooc) ? "warn" : "ok",
+        sub: "Should be Disconnection - see the update script", tip: "Work orders whose reading type is Out Of Cycle (TIPTL00006)" }] : []),
     ], { active: S.filter, onPick: (k) => { S.filter = S.filter === k ? null : k; renderKpis(); renderTable(); } });
   }
 
@@ -128,13 +166,15 @@
   function visible() {
     const terms = sgStd.terms(el("dun-search"));
     const svc = el("dun-f-service").value, ch = el("dun-f-channel").value, sub = el("dun-f-sub").value;
+    const rt = el("dun-f-rtype").value, rs = el("dun-f-rstatus").value;
+    const hit = (r) => (!rt && !rs) || (rt && noReading(r) === rt && !rs) || (r.readings || []).some((x) => (!rt || x.reading_type === rt) && (!rs || x.read_status === rs));
     return S.rows.filter((r) => (!S.filter || PRED[S.filter](r)) && (!S.day || r.day === S.day)
-      && (!svc || r.service === svc) && (!ch || r.channel === ch) && (!sub || r.subsidized === sub)
-      && sgStd.matches(terms, [r.account_no, r.work_order, r.meter_number, r.customer_name, r.id_sector_supply]));
+      && (!svc || r.service === svc) && (!ch || r.channel === ch) && (!sub || r.subsidized === sub) && hit(r)
+      && sgStd.matches(terms, [r.account_no, r.work_order, r.meter_number, r.customer_name, r.id_sector_supply, (r.readings || []).map((x) => x.id_reading)]));
   }
   function renderTable() {
     const rows = visible();
-    const any = S.filter || S.day || el("dun-search").value || el("dun-f-service").value || el("dun-f-channel").value || el("dun-f-sub").value;
+    const any = S.filter || S.day || el("dun-search").value || el("dun-f-service").value || el("dun-f-channel").value || el("dun-f-sub").value || el("dun-f-rtype").value || el("dun-f-rstatus").value;
     el("dun-clear").hidden = !any;
     el("dun-shown").textContent = `${fmt(rows.length)} of ${fmt(S.rows.length)} rows shown` + (S.day ? ` · ${dayLabel(S.day)}` : "")
       + (rows.length > MAX_SHOWN ? ` · first ${fmt(MAX_SHOWN)} listed (Export CSV has all)` : "");
@@ -143,21 +183,23 @@
       <td><b>${esc(r.work_order)}</b><br><small class="hint-text">NISS ${esc(r.id_sector_supply)}</small></td>
       <td>${esc(r.type)}<br><small class="hint-text">${esc(r.cod_tipology)} · ${esc(r.service)} · ${esc(r.channel)}</small></td>
       <td><span class="sg-pill" data-tone="${STATUS_TONE[r.status_group] || "neutral"}" title="${esc(r.status_code)}">${esc(r.status)}</span></td>
-      <td>${esc(r.generation_date)}</td><td>${esc(r.request_time)}</td><td>${esc(r.execution_time)}</td>
+      <td>${esc(r.generation_date)}</td><td>${esc(r.request_time)}</td><td>${esc(r.execution_time)}</td>${readingCells(r)}
       <td>${esc(r.account_no)}</td><td>${esc(r.customer_name)}</td>
-      <td>${esc(r.meter_number)}<br><small class="hint-text">${esc(r.meter_type || "")}</small></td>
+      <td>${r.meter_number ? `${esc(r.meter_number)}<br><small class="hint-text">${esc(r.meter_type || "")}</small>` : `<span class="hint-text">No meter</span>`}</td>
       <td>${esc(r.signal)}</td>
       <td style="text-align:right;" class="${Number(r.balance) < 0 ? "dun-money-neg" : ""}">${money(r.balance)}</td>
       <td>${r.subsidized === "Tariff Subsidized" ? `<span class="sg-pill" data-tone="info">Subsidized</span>` : `<span class="hint-text">No</span>`}</td>
       <td>${esc(r.nationality)}</td><td>${esc(r.rscode || "")}</td>
-    </tr>`).join("") || `<tr><td colspan="15" class="hint-text">${S.rows.length ? "No row matches the filter." : (S.d ? KIND_TEXT[S.kind].none : "Scanning…")}</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="19" class="hint-text">${S.rows.length ? "No row matches the filter." : (S.d ? KIND_TEXT[S.kind].none : "Scanning…")}</td></tr>`;
     const shown = rows.slice(0, MAX_SHOWN);
     el("dun-check-all").checked = shown.length > 0 && shown.every((r) => S.sel.has(String(r.work_order)));
     el("dun-export-btn").disabled = !S.rows.length;
     el("dun-export-btn").textContent = S.sel.size ? `⬇ Export CSV (${S.sel.size} ticked)` : "⬇ Export CSV";
+    document.dispatchEvent(new CustomEvent("sg:dunning-rows"));
   }
 
   function renderAll() {
+    fillFilter("dun-f-rtype", "All reading types", "reading_type", "reading_type"); fillFilter("dun-f-rstatus", "All reading statuses", "read_status", "read_status");
     renderKpis(); renderChart();
     hbars("dun-bytype", S.d?.by_type || []); hbars("dun-bystatus", S.d?.by_status || []);
     renderTable();
@@ -167,7 +209,7 @@
     const btn = el("dun-detect-btn"), sbtn = el("dun-find-btn"); if (btn.disabled) return;
     btn.disabled = sbtn.disabled = true; el("dun-meta").textContent = inputs ? "Searching…" : "Scanning…";
     try {
-      const body = { inputs, kind: S.kind, date_from: el("dun-from").value || null, date_to: el("dun-to").value || null, days: S.days };
+      const body = { inputs, readings: true, kind: S.kind, date_from: el("dun-from").value || null, date_to: el("dun-to").value || null, days: S.days };
       const d = await api("/api/dunning/detect", { method: "POST", body });
       if (d.kind && d.kind !== S.kind) return;   // switched tab while scanning
       if (!inputs) cache[S.kind] = d;
@@ -182,8 +224,11 @@
     const list = S.sel.size ? S.rows.filter((r) => S.sel.has(String(r.work_order))) : visible();
     const cols = ["id_sector_supply", "work_order", "cod_tipology", "type", "service", "channel", "generation_date", "request_time", "execution_time",
       "meter_number", "account_no", "customer_name", "signal", "meter_type", "status_code", "status", "balance", "subsidized", "nationality", "rscode"];
+    const RD = [["READING_TYPE", (x) => sgLabel("reading_type", x.reading_type)], ["READING_TYPE_CODE", (x) => x.reading_type], ["READING_VALUE", (x) => x.value], ["WO_VALUE", (x) => x.wo_value],
+      ["READING_STATUS", (x) => sgLabel("read_status", x.read_status)], ["READING_STATUS_CODE", (x) => x.read_status], ["READING_DATE", (x) => x.reading_date], ["ID_READING", (x) => x.id_reading]];
+    const rd = (r, name, fn) => ((r.readings || []).length ? r.readings.map(fn).map((v) => v ?? "").join(" | ") : name === "READING_TYPE" ? noReading(r) : "");
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const csv = [cols.map((c) => c.toUpperCase()).join(","), ...list.map((r) => cols.map((c) => q(r[c])).join(","))].join("\r\n");
+    const csv = [[...cols.map((c) => c.toUpperCase()), ...RD.map((x) => x[0])].join(","), ...list.map((r) => [...cols.map((c) => q(r[c])), ...RD.map(([n, fn]) => q(rd(r, n, fn)))].join(","))].join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     a.download = `${KIND_TEXT[S.kind].file}_${S.d?.date_from || ""}_${S.d?.date_to || ""}.csv`; a.click();
@@ -211,10 +256,10 @@
   sgStd.find(document.querySelector('[data-sg-find="dun"]'), { onSearch: (t) => scan(t) });
   el("dun-export-btn").addEventListener("click", exportCsv);
   sgStd.bindFilter(el("dun-search"), el("dun-search-count"), renderTable);
-  ["dun-f-service", "dun-f-channel", "dun-f-sub"].forEach((id) => el(id).addEventListener("change", renderTable));
+  ["dun-f-service", "dun-f-channel", "dun-f-sub", "dun-f-rtype", "dun-f-rstatus"].forEach((id) => el(id).addEventListener("change", renderTable));
   el("dun-clear").addEventListener("click", () => {
     S.filter = null; S.day = null; el("dun-search").value = ""; el("dun-search-count").textContent = "";
-    ["dun-f-service", "dun-f-channel", "dun-f-sub"].forEach((id) => { el(id).value = ""; });
+    ["dun-f-service", "dun-f-channel", "dun-f-sub", "dun-f-rtype", "dun-f-rstatus"].forEach((id) => { el(id).value = ""; });
     renderKpis(); renderChart(); renderTable();
   });
   el("dun-table").addEventListener("change", (e) => {
@@ -240,6 +285,9 @@
     renderAll();
     if (!d) scan("");
   }));
+
+  // RJ 2026-12-28: what sg-dunning-readings.js (termination update script) needs from this page
+  window.sgDunning = { kind: () => S.kind, ticked: () => S.sel.size, rows: () => (S.sel.size ? S.rows.filter((r) => S.sel.has(String(r.work_order))) : visible()), OUT_OF_CYCLE };
 
   setPreset(7);
   renderAll();

@@ -6049,3 +6049,23 @@ RJ: "show the information we learned as workflow diagrams, animated, a professio
 - Step 1 saves every listed structure, step 2 processes one network (all periods) per query and saves it; per-network progress in
   reading_run_mains; Continue (POST /api/hier-networks/readings/resume/{run_id}) finishes stopped / partial runs. First real run:
   27 electricity mains x 48 periods = 296,828 rows in 137 s.
+
+### 2026-12-28 (12:06) - Dunning: reading of each work order + termination reading type script
+
+- RJ: "for the dunning, can we link the WO with the reading, i want to see the reading type and the value and status, both
+  termination and disconnection" + "implement, and do an update script in termination, if the reading is out of cycle change it
+  to disconnection."
+- Link = real key: GCGT_WO_FIELD_ACTIVITY -> GCGT_WO_FIELD_DEVICE (ID_FIELD_ACTIVITY) -> GCGT_WO_READING_DEVICE (ID_FIELD_DEVICE)
+  -> GCGT_RE_READING (ID_READING). Live, 91 days: 4,828 / 4,828 resolved metered WOs have a reading. Written when the WO is resolved.
+- `app/core/dunning_readings.py` (second query, joined in Python so a WO is never repeated), `/api/dunning/detect` body
+  `readings: true` (page only; Overview cards and e-mail reports skip it). Columns Reading type / value / status / date, 2 filters, CSV.
+- Termination: `sg-dunning-readings.js` + `POST /api/dunning/reading-type/generate`: READING_TYPE TIPTL00006 -> TIPTL00010 for the
+  ticked rows (else rows shown), re-read live, rollback, both in History. New KPI "Reading Out Of Cycle" (tab only).
+- Live 30 days: disconnection 3,082 WOs, 1,671 readings, all Control / Available. Termination 1,377 WOs, 883 readings on 879 WOs;
+  631 WOs / 634 readings Out Of Cycle (423 Billed, 81 Terminated Not Billed, 78 Anomalous, 30 Sent to bill, 22 Available).
+- The type follows the WO type (all history): FOCSDWME28 always Disconnection; ROCSDEME28 / FOCSDEME28 / FOCSDWME41 always Out Of
+  Cycle, so new ones keep coming until the WO configuration changes.
+- Seen: WO 26436821 noted 117,088 but the billed reading 1051099246 is 177,089 (possible typo) - for RJ to check.
+- 2026-12-28 (12:37) RJ "add them": work orders without a meter (non measured water, FOCSDWNM08 / 28) are now listed and counted (GCGT_ME_DEVICE LEFT JOIN) on both tabs and Overview cards. Live 30 days: 3,082 -> 3,101 and 1,377 -> 1,662.
+- Verified live after the 12:42 restart: both tabs with readings, 'Not measured' rows, and the generate route (636 readings, 2 UPDATEs,
+  rollback with the same 636 ids). Script not executed on the DB. smoke_check OK.

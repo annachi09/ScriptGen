@@ -4072,7 +4072,10 @@
           Resolved (ACTSTA0014), Cancelled (ACTSTA0003) or Interrupted (ACTSTA0023): Scheduled, Sent, In APP, On Field, In External System.
           <strong>Resolution rate</strong> = Resolved / (all - Cancelled). Details = RJ's report query (meter, account, customer, signal, meter type,
           balance, subsidized tariff, nationality, RS code), rewritten to read the latest contract once per row - same rows and values (checked on
-          30 days: 2,299 rows, 0 differences). <strong>Debt</strong> counts each account's balance once (negative balance = the customer owes).
+          30 days: 2,299 rows, 0 differences), plus the non measured water work orders, which have no meter (added 2026-12-28). <strong>Debt</strong> counts each account's balance once (negative balance = the customer owes).
+          <strong>Reading</strong> = the meter reading recorded by the work order itself (GCGT_WO_FIELD_DEVICE → GCGT_WO_READING_DEVICE.ID_READING →
+          GCGT_RE_READING). It exists once the work order is resolved; non measured services have none. "WO: n" next to a value = the value noted on
+          the work order, when the reading was changed afterwards.
         </div>
         <div class="card">
           <div class="card-header"><h2>Window</h2>
@@ -4145,19 +4148,55 @@
             <select id="dun-f-service" class="text-input text-input-sm"><option value="">All services</option><option>Electricity</option><option>Water</option></select>
             <select id="dun-f-channel" class="text-input text-input-sm"><option value="">Field + Remote</option><option>Field</option><option>Remote</option></select>
             <select id="dun-f-sub" class="text-input text-input-sm"><option value="">Subsidized or not</option><option>Tariff Subsidized</option><option>Tariff not Subsidized</option></select>
+            <select id="dun-f-rtype" class="text-input text-input-sm" aria-label="Reading type"><option value="">All reading types</option></select>
+            <select id="dun-f-rstatus" class="text-input text-input-sm" aria-label="Reading status"><option value="">All reading statuses</option></select>
             <button type="button" class="btn btn-pill-sm" id="dun-clear" hidden>✕ Clear filters</button>
             <span class="hint-text" id="dun-shown"></span>
           </div>
           <div class="grid-wrap" style="margin-top:12px;">
             <table class="data-grid" id="dun-table">
               <thead><tr><th><input type="checkbox" id="dun-check-all" title="Select all shown" /></th><th>Work order</th><th>Type</th><th>Status</th>
-                <th>Generated</th><th>Requested</th><th>Executed</th><th>Account</th><th>Customer</th><th>Meter</th><th>Signal</th>
+                <th>Generated</th><th>Requested</th><th>Executed</th>
+                <th>Reading type</th><th>Reading value</th><th>Reading status</th><th>Reading date</th>
+                <th>Account</th><th>Customer</th><th>Meter</th><th>Signal</th>
                 <th>Balance</th><th>Subsidized</th><th>Nationality</th><th>RS code</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
         </div>
+        <!-- RJ 2026-12-28: "do an update script in termination, if the reading is out of cycle change it to disconnection" - sg-dunning-readings.js -->
+        <div class="card" id="dunr-card" hidden>
+          <div class="card-header"><h2>Generate Update Script</h2></div>
+          <details class="hx-hint"><summary>What this script does</summary>
+            <p class="hint-text">Changes the reading type from <b>Out Of Cycle</b> to <b>Disconnection</b> on the readings of the termination work orders.
+              It takes the ticked rows, or every row shown when none is ticked. All reading statuses are included, Billed too - use the reading status
+              filter to narrow it. Value, usage, status and items to bill are not touched. The readings are re-read live first; a rollback is included.</p>
+          </details>
+          <p class="hint-text" id="dunr-hint" style="font-weight:600;">No Out Of Cycle reading.</p>
+          <div class="key-panel-row" style="margin:10px 0;">
+            <label class="field-label" for="dunr-program">Jira / Program #</label>
+            <input id="dunr-program" class="text-input text-input-sm" value="DUNNING_TERM_READING_TYPE" style="width:240px;" />
+            <label class="field-label" for="dunr-user">Audit user</label>
+            <input id="dunr-user" class="text-input text-input-sm" value="RMA" style="width:100px;" />
+            <label class="hint-text" style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="dunr-clean" /> Clean script (no comments)</label>
+            <button type="button" class="btn btn-primary" id="dunr-generate" disabled>Generate Update Script</button>
+          </div>
+          <div class="card-header-actions" style="margin-bottom:6px;">
+            <button type="button" class="btn btn-pill" id="dunr-copy">Copy</button>
+            <button type="button" class="btn btn-pill" id="dunr-download">Download .sql</button>
+          </div>
+          <pre class="script-output" id="dunr-output">No script generated yet.</pre>
+          <details class="hx-hint" id="dunr-rb-wrap" hidden style="margin-top:10px;">
+            <summary>↩ Rollback script (undo of the update above)</summary>
+            <div class="card-header-actions" style="margin:6px 0;">
+              <button type="button" class="btn btn-pill" id="dunr-rb-copy">Copy rollback</button>
+              <button type="button" class="btn btn-pill" id="dunr-rb-download">Download rollback</button>
+            </div>
+            <pre class="script-output" id="dunr-rollback"></pre>
+          </details>
+        </div>
         <style>
+          .dun-rd{white-space:nowrap}.dun-rd + .dun-rd{margin-top:4px}
           .dun-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(260px,1fr);gap:16px}
           @media (max-width:1100px){.dun-grid{grid-template-columns:1fr}}
           .dun-presets,.dun-seg{display:flex;gap:6px}
@@ -6002,6 +6041,7 @@
   <script src="/sanitarytnb2.js"></script><!-- RJ 2026-12-09 Sanitary tab: TNB sanitary billed twice -->
   <script src="/wbsubrev.js"></script><!-- RJ 2026-12-06 Sanitary tab: water not subsidized, sanitary subsidized (critical) -->
   <script src="/dunning.js"></script><!-- RJ 2026-12-06 Dunning -->
+  <script src="/sg-dunning-readings.js"></script><!-- RJ 2026-12-28 Dunning Termination: reading Out Of Cycle -> Disconnection script -->
   <script src="/rbmoffline.js"></script><!-- RJ 2026-11-26 Rebilling Monitor tab 3 - offline task error -->
   <script src="/rbmlacksdata.js"></script>
   <script src="/hiercoupled.js"></script><!-- RJ 2026-12-01 Hierarchy Analysis tab 2 - Distribution on Main coupled --><!-- RJ 2026-11-26 Rebilling Monitor tab 4 - LACKS DATA bill date -->

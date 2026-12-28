@@ -23,6 +23,9 @@ Same rows / columns as RJ's query, rewritten for speed (no row-by-row repeats):
   - Meter type (READMODE attribute) and Balance as OUTER APPLY (TOP 1 for the meter type: the scalar subquery would
     fail on a duplicate).
   - The duplicate join of GCCD_RELATIONSHIP (r / RE, same row) is one join.
+RJ 2026-12-28 "how many are without meter?" -> "add them": the meter is a LEFT JOIN (his report query inner-joined it), so
+non measured water work orders (FOCSDWNM08 / FOCSDWNM28, no ID_DEVICE) are listed and counted too, with no meter number.
+Live, 30 days: disconnection 3,082 -> 3,101, termination 1,377 -> 1,662 (109 of the 285 added are still open).
 Pure logic: builds SELECT text only. Read only (Monitor).
 """
 from __future__ import annotations
@@ -105,7 +108,7 @@ SELECT
   rs.rscode
 FROM GCGT_WO_FIELD_ACTIVITY FA
 JOIN GCGT_WO_TIPOLOGY TIP ON TIP.COD_TIPOLOGY = FA.COD_TIPOLOGY
-JOIN GCGT_ME_DEVICE MED ON MED.ID_DEVICE = FA.ID_DEVICE
+LEFT JOIN GCGT_ME_DEVICE MED ON MED.ID_DEVICE = FA.ID_DEVICE
 JOIN GCCOM_PAYMENT_FORM PF ON PF.ID_PAYMENT_FORM = FA.ID_PAYMENT_FORM
 JOIN GCCD_RELATIONSHIP RE ON RE.ID_RELATIONSHIP = PF.ID_CUSTOMER
 JOIN GCCOM_PAYMENT_FORM_TYPE PFT ON PFT.COD_DEVELOP = PF.COD_TYPE
