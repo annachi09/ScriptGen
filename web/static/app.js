@@ -322,6 +322,7 @@ const SG_SCAN_COUNTERS = [
   ["/api/dunning/detect", "dunning_open", (d) => (d.searched?.length || !d.default_window || (d.kind && d.kind !== "disconnection") ? null : d.totals?.open)],
   ["/api/known-anomalies/sanwatusg/detect", "known_sanwatusg", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-21
   ["/api/known-anomalies/waternotbi/detect", "known_waternotbi", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-21
+  ["/api/known-anomalies/waterpending/detect", "known_waterpending", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-28
   ["/api/known-anomalies/errtariff/detect", "known_errtariff", (d) => (d.searched?.length ? null : d.count)],   // RJ 2026-12-21
   ["/api/dunning/detect", "dunning_term_open", (d) => (d.searched?.length || !d.default_window || d.kind !== "termination" ? null : d.totals?.open)],   // RJ 2026-12-20
   // RJ 2026-12-10: Pending Bills - the card = Water / Elec services with no bill (Round 2), page defaults only (default window, no search)
@@ -1006,8 +1007,14 @@ const OVERVIEW_CARDS = [
   },
   {
     // RJ 2026-12-21: Anomalies Statistics - Known technical anomalies, case 2 WATERNOTBI
-    key: "known_waternotbi", icon: "🚰", label: "Known anomaly - Water not yet Billed (WATERNOTBI)", color: "#0891b2",
-    desc: "Pending WATERNOTBI anomalies: Sanitary (and Water) items to bill to STTOBILL01, anomaly cancelled - ready fix script.",
+    key: "known_waternotbi", icon: "🚰", label: "Known anomaly - SANITARY - H2O notbilled", color: "#0891b2",
+    desc: "Water billed, Sanitary not billed, same billing period and billing date, held by a pending WATERNOTBI anomaly - ready fix script.",
+    page: "anomalystats", subAttr: "data-as-kind", subValue: "known", group: "Anomalies",
+  },
+  {
+    // RJ 2026-12-28 "2 cards, the 47 and the rest": the other pending WATERNOTBI anomalies
+    key: "known_waterpending", icon: "⏳", label: "Known anomaly - WATERNOTBI, water not billed yet", color: "#0e7490",
+    desc: "The other pending WATERNOTBI anomalies: the Water is not billed yet, with the anomaly that holds it and its correction.",
     page: "anomalystats", subAttr: "data-as-kind", subValue: "known", group: "Anomalies",
   },
   {

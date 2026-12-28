@@ -2421,6 +2421,7 @@ _OVERVIEW_COUNTERS = {
     # RJ 2026-12-21: Known technical anomaly SANWATUSG (water vs sanitary consumption) still pending
     "known_sanwatusg": lambda conn, user: known_sanwatusg_detect(user=user)["count"],
     "known_waternotbi": lambda conn, user: known_waternotbi_detect(user=user)["count"],   # RJ 2026-12-21
+    "known_waterpending": lambda conn, user: known_waterpending_count(user=user)["count"],   # RJ 2026-12-28
     "known_errtariff": lambda conn, user: known_errtariff_count(user=user)["count"],   # RJ 2026-12-21
     # RJ 2026-12-20: Dunning Termination tab - termination work orders still open, last 7 days
     "dunning_term_open": lambda conn, user: dunning_detect(DunningRequest(kind="termination"), user=user)["totals"]["open"],
@@ -2468,7 +2469,8 @@ _DIGEST_LABELS = {
     "hierarchy_coupleddist": "Distribution readings on a Main coupled MP (main on 1130)",   # RJ 2026-12-01
     "dunning_open": "Dunning - disconnection work orders still open (last 7 days)",   # RJ 2026-12-06
     "known_sanwatusg": "Known anomaly - water vs sanitary consumption mismatch (SANWATUSG) pending",   # RJ 2026-12-21
-    "known_waternotbi": "Known anomaly - water not yet billed (WATERNOTBI) pending",   # RJ 2026-12-21
+    "known_waternotbi": "Known anomaly - SANITARY - H2O notbilled (WATERNOTBI) pending",   # RJ 2026-12-21
+    "known_waterpending": "Known anomaly - WATERNOTBI, water not billed yet - pending",   # RJ 2026-12-28
     "known_errtariff": "Known anomaly - incorrect tariff (ERRTARIFF) pending",   # RJ 2026-12-21
     "dunning_term_open": "Dunning - termination work orders still open (last 7 days)",   # RJ 2026-12-20
     "pendingbills": "Pending Bills - Water / Electricity services with no bill (January .. last month)",   # RJ 2026-12-10 Round 2
@@ -2512,7 +2514,8 @@ _reports.register_sources({
     "pendingsr": ("Pending Service Requests (JIRA)", "srquickfix", lambda u: pending_service_request_detect(user=u)),
     "dunning_open": ("Dunning - disconnection work orders", "dunning", lambda u: dunning_detect(user=u)),
     "known_sanwatusg": ("Known anomaly - water vs sanitary consumption mismatch", "anomalystats", lambda u: known_sanwatusg_detect(user=u)),
-    "known_waternotbi": ("Known anomaly - water not yet billed (WATERNOTBI)", "anomalystats", lambda u: known_waternotbi_detect(user=u)),
+    "known_waternotbi": ("Known anomaly - SANITARY - H2O notbilled (WATERNOTBI)", "anomalystats", lambda u: known_waternotbi_detect(user=u)),
+    "known_waterpending": ("Known anomaly - WATERNOTBI, water not billed yet", "anomalystats", lambda u: known_waterpending_detect(user=u)),
     "known_errtariff": ("Known anomaly - incorrect tariff (ERRTARIFF)", "anomalystats", lambda u: known_errtariff_detect(user=u)),
     "dunning_termination": ("Dunning - termination work orders", "dunning", lambda u: dunning_detect(DunningRequest(kind="termination"), user=u)),
     "srquickfix_incbp": ("SR Incorrect Billing Period", "srquickfix", lambda u: sr_inc_bp_detect(None, user=u)),
@@ -8064,9 +8067,9 @@ def known_sanwatusg_generate(body: KnownSanwatusgGenerateRequest, user: str = De
 
 
 # RJ 2026-12-21: Known technical anomalies, case 2 WATERNOTBI - app/core/known_waternotbi.py. Pending anomaly on the
-# Sanitary item to bill: list with account, sector supply, Water item(s) of the period and the anomaly's own SR; the
-# script moves the Sanitary ITB 00 -> 01, the Water ITB 00 -> 01 when it is the only Water item of the period, and
-# cancels the anomaly (ESTAN00005); rollback included.
+# Sanitary item to bill. RJ 2026-12-28: renamed "SANITARY - H2O notbilled" and only listed when the Water item of the same
+# billing period + billing date is billed and the Sanitary is not; the script moves the Sanitary ITB 00 -> 01 (one per
+# account / date; covered duplicates -> STTOBILL04) and cancels the anomaly (ESTAN00005); rollback included.
 _KNOWN_WNB_CACHE: dict = {}
 
 
@@ -8142,14 +8145,102 @@ def known_waternotbi_generate(body: KnownWaternotbiGenerateRequest, user: str = 
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     _record_script(user, script_history.KIND_KNOWN_WATERNOTBI,
-                   f"Known anomaly WATERNOTBI - water service anomaly - {counts['anomalies']} anomaly(ies)",
+                   f"Known anomaly SANITARY - H2O notbilled (WATERNOTBI) - {counts['anomalies']} anomaly(ies)",
                    program, sql_text, statements=sql_text.count("UPDATE "), warnings=counts["skipped"])
-    _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of Known anomaly WATERNOTBI",
+    _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of Known anomaly SANITARY - H2O notbilled (WATERNOTBI)",
                    program, rollback, statements=rollback.count("UPDATE "))
     _KNOWN_WNB_CACHE.pop("all", None)
     return {"sql": sql_text, "rollback_sql": rollback, **counts,
             "not_selected_gone": len(scope) - len(selected),
             "skipped_rows": [{"id_anomalous": r.get("id_anomalous"), "why": r.get("not_fixable_why")}
+                             for r in selected if not r.get("fixable")]}
+
+
+# RJ 2026-12-28 "2 cards, the 47 and the rest": every other pending WATERNOTBI anomaly (Water not billed yet), with the anomaly
+# that holds the Water - app/core/known_waterpending.py. Script only where the Water has no anomaly left.
+_KNOWN_WPD_CACHE: dict = {}
+
+
+@app.get("/api/known-anomalies/waterpending/count")
+def known_waterpending_count(user: str = Depends(require_login)):
+    from app.core import known_waterpending
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    try:
+        res = mssql.run_query(conn, known_waterpending.build_count_query(), timeout_seconds=90)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    rows = _row_dicts(res)
+    return {"count": int(float(rows[0]["n"])) if rows else 0, "elapsed_ms": res.elapsed_ms}
+
+
+def _known_waterpending_scan(conn, inputs: list[str]):
+    from app.core import known_waterpending
+    res = mssql.run_query(conn, known_waterpending.build_detect_query(inputs), timeout_seconds=180)
+    return known_waterpending.shape_rows(_row_dicts(res)), res.elapsed_ms
+
+
+@app.post("/api/known-anomalies/waterpending/detect")
+def known_waterpending_detect(body: Optional[KnownAnomalyRequest] = None, user: str = Depends(require_login)):
+    from app.core import known_waterpending
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    inputs = _find_inputs(body)
+    hit = _KNOWN_WPD_CACHE.get("all")
+    if not inputs and body and body.cache == "prefer" and hit and time.time() - hit["at"] < _KNOWN_CACHE_TTL:
+        return {**hit["payload"], "from_cache": True, "cached_at": hit["at"]}
+    try:
+        rows, ms = _known_waterpending_scan(conn, inputs)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    payload = {"rows": rows, "elapsed_ms": ms, "searched": inputs, "variant": known_waterpending.VARIANT,
+               **known_waterpending.summarize(rows)}
+    if not inputs:
+        _KNOWN_WPD_CACHE["all"] = {"at": time.time(), "payload": payload}
+    return {**payload, "from_cache": False}
+
+
+class KnownWaterpendingGenerateRequest(BaseModel):
+    anomaly_ids: list[str] = []
+    program: str = "KNOWN_WATERPENDING"
+    audit_user: str = "RMA"
+    clean: bool = False
+
+
+@app.post("/api/known-anomalies/waterpending/generate")
+def known_waterpending_generate(body: KnownWaterpendingGenerateRequest, user: str = Depends(require_editor)):
+    """Re-reads live; only anomalies selected AND still on this card AND with no anomaly left on the Water go in."""
+    from app.core import known_waterpending
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    scope = {str(x).strip() for x in body.anomaly_ids if str(x).strip()}
+    if not scope:
+        raise HTTPException(status_code=400, detail="Select at least one anomaly.")
+    try:
+        rows, _ms = _known_waterpending_scan(conn, [])
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    selected = [r for r in rows if str(r.get("id_anomalous")) in scope]
+    if not selected:
+        raise HTTPException(status_code=400, detail="None of the selected anomalies are still pending - re-scan.")
+    program = body.program.strip() or known_waterpending.DEFAULT_PROGRAM
+    audit_user = body.audit_user.strip() or known_waterpending.DEFAULT_USER
+    try:
+        sql_text, rollback, counts = known_waterpending.build_script(selected, program=program, user=audit_user, clean=body.clean)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _record_script(user, script_history.KIND_KNOWN_WATERPENDING,
+                   f"Known anomaly WATERNOTBI - water not billed yet - {counts['anomalies']} anomaly(ies)",
+                   program, sql_text, statements=sql_text.count("UPDATE "), warnings=counts["skipped"])
+    _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of Known anomaly WATERNOTBI - water not billed yet",
+                   program, rollback, statements=rollback.count("UPDATE "))
+    _KNOWN_WPD_CACHE.pop("all", None)
+    return {"sql": sql_text, "rollback_sql": rollback, **counts,
+            "not_selected_gone": len(scope) - len(selected),
+            "skipped_rows": [{"id_anomalous": r.get("id_anomalous"), "why": r.get("correction")}
                              for r in selected if not r.get("fixable")]}
 
 

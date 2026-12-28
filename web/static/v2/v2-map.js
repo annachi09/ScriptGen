@@ -282,11 +282,11 @@
           ] },
         { id: "anomaly-stats", name: "Anomaly Statistics", icon: "pulse",
           desc: "Open billing and reading anomalies by type, status and age.",
-          legacy: ["Anomalies Statistics"], keywords: "anomaly stats known technical sanwatusg waternotbi errtariff tariff",
+          legacy: ["Anomalies Statistics"], keywords: "anomaly stats known technical sanwatusg waternotbi sanitary h2o water not billed notbilled errtariff tariff",
           views: [   // RJ 2026-12-21 tabs + Known technical anomalies (SANWATUSG, WATERNOTBI)
             v("billing", "Billing Anomalies", "Pending billing anomalies (ESTAN00001 / 00009), by type and age.", "anomalystats", "data-as-kind", "billing", "Billing anomalies"),
             v("reading", "Reading Anomalies", "Pending reading anomalies (1000ANMSTA), by type and level.", "anomalystats", "data-as-kind", "reading", "Reading anomalies"),
-            v("known", "Known Anomalies", "Known technical anomalies: Water vs Sanitary consumption (SANWATUSG), Water not yet Billed (WATERNOTBI), Incorrect tariff (ERRTARIFF).", "anomalystats", "data-as-kind", "known", "Known technical anomalies"),
+            v("known", "Known Anomalies", "Known technical anomalies: Water vs Sanitary consumption (SANWATUSG), SANITARY - H2O notbilled and Water not billed yet (WATERNOTBI), Incorrect tariff (ERRTARIFF).", "anomalystats", "data-as-kind", "known", "Known technical anomalies"),
           ] },
       ],
     },

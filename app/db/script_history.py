@@ -89,6 +89,7 @@ KIND_FB_CANCEL = "fix_billing_cancellation"
 # RJ 2026-12-21: Anomalies Statistics tab "Known technical anomalies" - SANWATUSG water vs sanitary consumption
 KIND_KNOWN_SANWATUSG = "known_anomaly_sanwatusg"
 KIND_KNOWN_WATERNOTBI = "known_anomaly_waternotbi"   # RJ 2026-12-21
+KIND_KNOWN_WATERPENDING = "known_anomaly_waterpending"   # RJ 2026-12-28
 KIND_SANITARY_SUBSIDY_FIX = "sanitary_subsidy_fix"       # RJ 2026-12-21
 KIND_DUNNING_READING_TYPE = "dunning_reading_type"       # RJ 2026-12-28 termination readings Out Of Cycle -> Disconnection
 

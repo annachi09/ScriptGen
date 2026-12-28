@@ -106,7 +106,8 @@
   // case 2 in sg-known-waternotbi.js (#kna-v2). The tab number = sum of the cases.
   const CASES = [
     { key: "sanwatusg", icon: "💧", title: "Water vs Sanitary consumption", code: "SANWATUSG" },
-    { key: "waternotbi", icon: "🚰", title: "Water not yet Billed", code: "WATERNOTBI" },   // RJ 2026-12-21 rename
+    { key: "waternotbi", icon: "🚰", title: "SANITARY - H2O notbilled", code: "WATERNOTBI" },   // RJ 2026-12-28 rename
+    { key: "waterpending", icon: "⏳", title: "Water not billed yet", code: "WATERNOTBI - the rest" },   // RJ 2026-12-28 (sg-known-waterpending.js)
     { key: "errtariff", icon: "🏷️", title: "Incorrect tariff", code: "ERRTARIFF" },   // RJ 2026-12-21 case 3 (sg-known-errtariff.js)
   ];
   const K = window.sgKnown = { parts: {}, active: "sanwatusg", listeners: [],
@@ -189,7 +190,8 @@
     </div>
     </div>
     <div id="kna-v2" hidden></div>
-    <div id="kna-v3" hidden></div>`;
+    <div id="kna-v3" hidden></div>
+    <div id="kna-v4" hidden></div>`;
   const el = (id) => document.getElementById(id);
   const panel = sgStd.scriptPanel({ out: "kna-out", rollback: "kna-rb", copy: "kna-copy", download: "kna-dl", rbCopy: "kna-rb-copy", rbDownload: "kna-rb-dl",
     name: () => `known_sanwatusg_${new Date().toISOString().slice(0, 10)}` });
@@ -326,7 +328,7 @@
   function openCase(key) {
     K.active = key;
     root.querySelectorAll("[data-kna-case]").forEach((b) => { const on = b.dataset.knaCase === key; b.classList.toggle("is-on", on); b.setAttribute("aria-selected", on); });
-    el("kna-v1").hidden = key !== "sanwatusg"; el("kna-v2").hidden = key !== "waternotbi"; el("kna-v3").hidden = key !== "errtariff";
+    el("kna-v1").hidden = key !== "sanwatusg"; el("kna-v2").hidden = key !== "waternotbi"; el("kna-v3").hidden = key !== "errtariff"; el("kna-v4").hidden = key !== "waterpending";
     if (key === "sanwatusg" && !S.loaded) scan("", true);
     K.listeners.forEach((fn) => fn(key));
   }
