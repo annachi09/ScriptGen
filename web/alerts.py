@@ -253,6 +253,7 @@ DIGEST_META = {
     "rebillingmonitor": ("Billing fixes", "♻️", "#0ea5e9"),
     "pendingsr": ("Service Requests", "🎫", "#ec4899"),
     "billissuance_case1": ("Bill Issuance Validator", "🧮", "#6366f1"),
+    "billissuance_case15": ("Bill Issuance Validator", "🧮", "#6366f1"),
     "billissuance_case2": ("Bill Issuance Validator", "🧮", "#6366f1"),
     "billissuance_case3": ("Bill Issuance Validator", "🧮", "#6366f1"),
     "billissuance_case4": ("Bill Issuance Validator", "🧮", "#6366f1"),

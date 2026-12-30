@@ -486,6 +486,7 @@ class ConnExportRequest(BaseModel):
     passphrase: str
     include_ssh: bool = True
     include_ai: bool = False
+    include_github: bool = False   # RJ 2026-12-28 (private repository)
 
 
 class ConnImportRequest(BaseModel):
@@ -495,17 +496,21 @@ class ConnImportRequest(BaseModel):
     include_ssh: bool = True
     include_ai: bool = False
     make_active: bool = True
+    include_github: bool = False
 
 
 @app.post("/api/config/connections/export")
 def export_connections(body: ConnExportRequest, user: str = Depends(require_admin)):
-    from web import conn_share
+    from web import conn_share, github_access
+    github = github_access.current() if body.include_github else ""
+    if body.include_github and not github:
+        raise HTTPException(status_code=400, detail="No GitHub token is saved in this copy - add it in Settings > Updates first.")
     try:
-        text, summary = conn_share.export_bundle(load_config(), body.passphrase, body.include_ssh, body.include_ai, user)
+        text, summary = conn_share.export_bundle(load_config(), body.passphrase, body.include_ssh, body.include_ai, user, github)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    _slog.warning("connection setup exported by %s (%s connection(s), ssh=%s, ai=%s)", user,
-                  summary["connections"], summary["ssh"], summary["ai"])
+    _slog.warning("connection setup exported by %s (%s connection(s), ssh=%s, ai=%s, github=%s)", user,
+                  summary["connections"], summary["ssh"], summary["ai"], summary["github"])
     return {"filename": f"scriptgen-connections-{datetime.now().strftime('%Y%m%d')}{conn_share.FILE_EXT}",
             "text": text, "summary": summary}
 
@@ -528,6 +533,16 @@ def import_connections(body: ConnImportRequest, user: str = Depends(require_admi
     config = load_config()
     result = conn_share.apply_bundle(config, payload, body.include_ssh, body.include_ai, body.make_active)
     save_config(config)
+    result["github"], result["github_error"] = False, ""
+    if body.include_github and payload.get("github"):
+        from web import app_updates, github_access
+        try:
+            github_access.save(payload["github"])
+            app_updates.forget_check()
+            app_updates.log_event(user, "GitHub token", True, "Token imported from a setup file")
+            result["github"] = True
+        except (github_access.AccessError, OSError) as exc:
+            result["github_error"] = str(exc)
     _slog.warning("connection setup imported by %s: %s", user, result)
     return {"applied": True, "result": result, "preview": conn_share.preview(payload)}
 
@@ -1246,6 +1261,52 @@ def updates_settings(body: UpdateAccessRequest, admin: str = Depends(require_adm
         known = {u.username for u in WebUserStore.load().list_users()}
         users = [u for u in body.users if u in known]
     return app_updates.save_access(users=users, auto=auto)
+
+
+# RJ 2026-12-28: "i will make scriptgen private, add a config for github token we will add it on the app, so it will still allow
+# download" - Settings > Updates > GitHub access (web/github_access.py). The token goes in, never comes back out.
+class GithubAccessRequest(BaseModel):
+    value: str
+
+
+@app.get("/api/updates/github")
+def github_access_status(admin: str = Depends(require_admin)):
+    from web import github_access
+    return github_access.status()
+
+
+@app.post("/api/updates/github")
+def github_access_save(body: GithubAccessRequest, admin: str = Depends(require_admin)):
+    """Tested with GitHub first - only a token that works is saved."""
+    from web import app_updates, github_access
+    try:
+        res = github_access.verify(body.value)
+        github_access.save(body.value)
+    except (github_access.AccessError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    app_updates.forget_check()
+    app_updates.log_event(admin, "GitHub token", True, "Token saved" + (f", expires {res['expires']}" if res["expires"] else ""))
+    return {**github_access.status(), **res}
+
+
+@app.post("/api/updates/github/test")
+def github_access_test(admin: str = Depends(require_admin)):
+    from web import app_updates, github_access
+    try:
+        res = github_access.verify()
+    except github_access.AccessError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    app_updates.forget_check()
+    return {**github_access.status(), **res}
+
+
+@app.delete("/api/updates/github")
+def github_access_remove(admin: str = Depends(require_admin)):
+    from web import app_updates, github_access
+    github_access.remove()
+    app_updates.forget_check()
+    app_updates.log_event(admin, "GitHub token", True, "Token removed")
+    return {**github_access.status(), "message": "Token removed from this copy."}
 
 
 # RJ 2026-12-09: "i want to be able to publish in the app itself, add it in settings" - Settings > Updates > Publish a new
@@ -2363,6 +2424,7 @@ _OVERVIEW_COUNTERS = {
     "dateanomaly": _ov_dateanomaly,
     "hierarchy": _ov_hierarchy,
     "billissuance_case1": _ov_biss1,
+    "billissuance_case15": lambda conn, user: bill_issuance_case15_detect(user=user)["count"],   # RJ 2026-12-28
     "billissuance_case2": _ov_biss2,
     "billissuance_case3": _ov_biss3,
     "billissuance_case4": lambda conn, user: bill_issuance_case4_detect(user=user)["account_count"],
@@ -2445,6 +2507,7 @@ _DIGEST_LABELS = {
     "billissuance_case1": "Bill Issuance Case 1", "billissuance_case2": "Bill Issuance Case 2",
     "billissuance_case3": "Bill Issuance Case 3", "billissuance_case4": "Bill Issuance Case 4 (unclassified)",
     "billissuance_case5": "Bill Issuance Case 5 (Temp Stop PCAL)",
+    "billissuance_case15": "Bill Issuance Case 1.5 (previous period held)",   # RJ 2026-12-28
     "incorrectbillingperiod": "Incorrect Billing Period", "tnbcycledisc": "TNB Dashboard - Cycle vs Disconnection",
     "wrongstuckhierarchy": "Wrong Stuck in Hierarchy ITB", "wrongstuckhierarchy_sanitary": "Wrong Stuck - Sanitary vs Water",
     "disconnectiontnb": "TNB Dashboard - TNB disconnections", "doubleitb": "DOUBLE ITB (needs rebilling)",
@@ -2469,8 +2532,8 @@ _DIGEST_LABELS = {
     "hierarchy_coupleddist": "Distribution readings on a Main coupled MP (main on 1130)",   # RJ 2026-12-01
     "dunning_open": "Dunning - disconnection work orders still open (last 7 days)",   # RJ 2026-12-06
     "known_sanwatusg": "Known anomaly - water vs sanitary consumption mismatch (SANWATUSG) pending",   # RJ 2026-12-21
-    "known_waternotbi": "Known anomaly - SANITARY - H2O notbilled (WATERNOTBI) pending",   # RJ 2026-12-21
-    "known_waterpending": "Known anomaly - WATERNOTBI, water not billed yet - pending",   # RJ 2026-12-28
+    "known_waternotbi": "Known anomaly - SANITARY - H2O notbilled (WATERNOTBI), fix with script",   # RJ 2026-12-21
+    "known_waterpending": "Known anomaly - WATERNOTBI, work needed first",   # RJ 2026-12-28
     "known_errtariff": "Known anomaly - incorrect tariff (ERRTARIFF) pending",   # RJ 2026-12-21
     "dunning_term_open": "Dunning - termination work orders still open (last 7 days)",   # RJ 2026-12-20
     "pendingbills": "Pending Bills - Water / Electricity services with no bill (January .. last month)",   # RJ 2026-12-10 Round 2
@@ -2492,6 +2555,7 @@ _reports.register_sources({
     "hierarchy_coupleddist": ("Hierarchy - coupled distribution readings", "hierarchy",
                          lambda u: hierarchy_coupled_distribution_detect(user=u)),
     "billissuance_case1": ("Bill Issuance - Case 1", "billissuance", lambda u: bill_issuance_detect(user=u)),
+    "billissuance_case15": ("Bill Issuance - Case 1.5 (previous period held)", "billissuance", lambda u: bill_issuance_case15_detect(user=u)),
     "billissuance_case5": ("Bill Issuance - Case 5 (Temp Stop PCAL)", "billissuance", lambda u: bill_issuance_case5_detect(user=u)),
     "unusualsanitary": ("Wrong Bill Case 1 - High Sanitary", "wrongbill", lambda u: unusual_sanitary_detect(user=u)),
     "wrongbill_case3": ("Wrong Bill Case 3", "wrongbill", lambda u: wrong_bill_sanitary_zero_detect(body=None, user=u)),
@@ -2515,7 +2579,7 @@ _reports.register_sources({
     "dunning_open": ("Dunning - disconnection work orders", "dunning", lambda u: dunning_detect(user=u)),
     "known_sanwatusg": ("Known anomaly - water vs sanitary consumption mismatch", "anomalystats", lambda u: known_sanwatusg_detect(user=u)),
     "known_waternotbi": ("Known anomaly - SANITARY - H2O notbilled (WATERNOTBI)", "anomalystats", lambda u: known_waternotbi_detect(user=u)),
-    "known_waterpending": ("Known anomaly - WATERNOTBI, water not billed yet", "anomalystats", lambda u: known_waterpending_detect(user=u)),
+    "known_waterpending": ("Known anomaly - WATERNOTBI, work needed first", "anomalystats", lambda u: known_waterpending_detect(user=u)),
     "known_errtariff": ("Known anomaly - incorrect tariff (ERRTARIFF)", "anomalystats", lambda u: known_errtariff_detect(user=u)),
     "dunning_termination": ("Dunning - termination work orders", "dunning", lambda u: dunning_detect(DunningRequest(kind="termination"), user=u)),
     "srquickfix_incbp": ("SR Incorrect Billing Period", "srquickfix", lambda u: sr_inc_bp_detect(None, user=u)),
@@ -4305,6 +4369,12 @@ def _biss_case5_sql() -> str:
     return bill_issuance_validator.build_case5_account_ids_query()
 
 
+# RJ 2026-12-28 Case 1.5 (previous period held, other service billed next period): priority 5 > 1 > 1.5 > 2 > 3 > 4
+def _biss_case15_sql() -> str:
+    from app.core import bill_issuance_case15
+    return bill_issuance_case15.build_account_ids_query()
+
+
 def _biss_split(conn, main_sql: str, groups: dict[str, list[str]]):
     """Main query + each group's id queries in one parallel batch -> (main_result, {group: id set})."""
     order = [(g, q) for g, qs in groups.items() for q in qs]
@@ -4369,13 +4439,14 @@ def bill_issuance_case2_detect(days_back: int | None = None, user: str = Depends
             bill_issuance_validator.build_terminated_period_mismatch_query(
                 limit=limit, days_back=effective_days_back or None,
             ),
-            {"case5": [_biss_case5_sql()], "case1": _biss_case1_sqls()},
+            {"case5": [_biss_case5_sql()], "case1": _biss_case1_sqls(), "case15": [_biss_case15_sql()]},
         )
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     # RJ 2026-12-21: Case 5 first, then Case 1 - an account shows in one case only
     case5_ids = ex["case5"]
-    case1_ids = ex["case1"] | case5_ids
+    case15_ids = ex["case15"] - case5_ids - ex["case1"]   # RJ 2026-12-28 Case 1.5
+    case1_ids = ex["case1"] | case5_ids | case15_ids
 
     all_rows = [dict(zip(result.columns, r)) for r in result.rows]
     # Case priority: accounts already in Case 1 don't show in Case 2.
@@ -4387,6 +4458,7 @@ def bill_issuance_case2_detect(days_back: int | None = None, user: str = Depends
     return {
         "excluded_case1_accounts": excluded_case1,
         "excluded_case5_accounts": excluded_case5,
+        "excluded_case15_accounts": len(_all_pf & case15_ids),
         "accounts": accounts,
         "account_count": len(accounts),
         "accounts_needing_action": sum(1 for a in accounts if not a["complete"]),
@@ -4459,7 +4531,7 @@ def bill_issuance_case2_generate(
             bill_issuance_validator.build_terminated_period_mismatch_query(
                 limit=limit, days_back=effective_days_back or None,
             ),
-            [_biss_case5_sql()] + _biss_case1_sqls(),
+            [_biss_case5_sql()] + _biss_case1_sqls() + [_biss_case15_sql()],
         )
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -4604,7 +4676,7 @@ def bill_issuance_case3_detect(
                 with_active_contract=active_filter,
                 limit=limit,
             ),
-            [_biss_case5_sql()] + _biss_case1_sqls() + [_biss_case2_sql()],   # RJ 2026-12-21: Case 5 first
+            [_biss_case5_sql()] + _biss_case1_sqls() + [_biss_case15_sql(), _biss_case2_sql()],   # RJ 2026-12-21: Case 5 first
         )
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -4793,6 +4865,66 @@ def _case4_group_rows_by_account(rows: list[dict]) -> list[dict]:
     return list(accounts.values())
 
 
+# RJ 2026-12-28 "add case 1.5 tab": app/core/bill_issuance_case15.py
+def _biss_case15_rows(conn) -> tuple[list[dict], int, int]:
+    """(rows of the case, accounts left out because Case 5 / Case 1 has them, elapsed ms)."""
+    from app.core import bill_issuance_case15
+    t0 = time.time()
+    results = _run_queries_parallel(conn, [bill_issuance_case15.build_detect_query(), _biss_case5_sql()] + _biss_case1_sqls())
+    higher = set().union(*(_biss_ids(r) for r in results[1:]))
+    found = _row_dicts(results[0])
+    rows = [r for r in found if diff_engine.cell_display(r.get("id_payment_form")) not in higher]
+    left_out = len({diff_engine.cell_display(r.get("id_payment_form")) for r in found} & higher)
+    return bill_issuance_case15.shape_rows(rows), left_out, round((time.time() - t0) * 1000)
+
+
+@app.post("/api/bill-issuance/case15/detect")
+def bill_issuance_case15_detect(user: str = Depends(require_login)):
+    from app.core import bill_issuance_case15
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    try:
+        rows, left_out, ms = _biss_case15_rows(conn)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"rows": rows, **bill_issuance_case15.summarize(rows), "excluded_accounts": left_out, "elapsed_ms": ms}
+
+
+class BillIssuanceCase15GenerateRequest(BaseModel):
+    keys: list[str] = []            # "<ID_PAYMENT_FORM>-<ID_BILLING_PERIOD>"
+    program: str = bill_issuance_validator.RELEASE_SCRIPT_DEFAULT_PROGRAM
+    audit_user: str = bill_issuance_validator.RELEASE_SCRIPT_DEFAULT_USER
+    clean: bool = False
+
+
+@app.post("/api/bill-issuance/case15/generate")
+def bill_issuance_case15_generate(body: BillIssuanceCase15GenerateRequest, user: str = Depends(require_editor)):
+    """Re-reads live: only the selected account periods that are still in the case go in."""
+    from app.core import bill_issuance_case15
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    wanted = {str(k).strip() for k in body.keys if str(k).strip()}
+    if not wanted:
+        raise HTTPException(status_code=400, detail="Select at least one period.")
+    try:
+        rows, _left_out, _ms = _biss_case15_rows(conn)
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    selected = [r for r in rows if r["key"] in wanted]
+    if not selected:
+        raise HTTPException(status_code=400, detail="None of the selected periods is held any more - scan again.")
+    program = body.program.strip() or bill_issuance_case15.DEFAULT_PROGRAM
+    audit_user = body.audit_user.strip() or bill_issuance_case15.DEFAULT_USER
+    sql_text, rollback, counts = bill_issuance_case15.build_release_script(selected, program=program, user=audit_user, clean=body.clean)
+    _record_script(user, script_history.KIND_RELEASE, f"Bill Issuance Case 1.5 release ({counts['accounts']} account(s))",
+                   program, sql_text, sql_text.count(";"), sum(1 for r in selected if not r["ready"]))
+    _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of Bill Issuance Case 1.5 release",
+                   program, rollback, statements=rollback.count(";"))
+    return {"sql": sql_text, "rollback_sql": rollback, **counts, "gone": len(wanted) - len(selected)}
+
+
 @app.post("/api/bill-issuance/case5/detect")
 def bill_issuance_case5_detect(user: str = Depends(require_login)):
     """RJ 2026-11-08: Case 5 - Temp Stop PCAL (5002NOTEMP) analysis, read only
@@ -4868,7 +5000,7 @@ def bill_issuance_case4_detect(user: str = Depends(require_login)):
         # connection each) - same SQL, same results, wait = slowest one
         # instead of the sum (live: ~14s -> ~6s).
         (case1_result, new_contract_match_result, case2_result, case3_result,
-         unclassified_result, case5_result) = _run_queries_parallel(conn, [
+         unclassified_result, case5_result, case15_result) = _run_queries_parallel(conn, [
             bill_issuance_validator.build_stuck_bills_query(limit=None),
             bill_issuance_validator.build_new_contract_match_query(limit=None),
             bill_issuance_validator.build_terminated_period_mismatch_query(limit=None, days_back=None),
@@ -4877,6 +5009,7 @@ def bill_issuance_case4_detect(user: str = Depends(require_login)):
             ),
             bill_issuance_validator.build_unclassified_query(limit=None),
             _biss_case5_sql(),   # RJ 2026-12-21: Case 5 (temp stops) has priority over every case
+            _biss_case15_sql(),  # RJ 2026-12-28
         ])
     except mssql.ConnectionError_ as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -4887,6 +5020,7 @@ def bill_issuance_case4_detect(user: str = Depends(require_login)):
 
     excluded_ids = (
         _account_ids(case5_result)
+        | _account_ids(case15_result)
         | _account_ids(case1_result)
         | _account_ids(new_contract_match_result)
         | _account_ids(case2_result)
@@ -8070,48 +8204,60 @@ def known_sanwatusg_generate(body: KnownSanwatusgGenerateRequest, user: str = De
 # Sanitary item to bill. RJ 2026-12-28: renamed "SANITARY - H2O notbilled" and only listed when the Water item of the same
 # billing period + billing date is billed and the Sanitary is not; the script moves the Sanitary ITB 00 -> 01 (one per
 # account / date; covered duplicates -> STTOBILL04) and cancels the anomaly (ESTAN00005); rollback included.
+# RJ 2026-12-28 22:49 "i need to know which ones i can fix with scripts": both cards come from ONE scan
+# (app/core/known_waternotbi_page.py): waternotbi = what a script can fix, waterpending = what needs work first.
 _KNOWN_WNB_CACHE: dict = {}
+
+
+def _known_wnb_scan(inputs: list[str], prefer: bool = False) -> dict:
+    """{"script", "manual", "elapsed_ms", "at", "from_cache"}. The full scan is kept _KNOWN_CACHE_TTL for both cards."""
+    from app.core import known_waternotbi, known_waternotbi_page, known_waterpending
+    hit = _KNOWN_WNB_CACHE.get("all")
+    if prefer and not inputs and hit and time.time() - hit["at"] < _KNOWN_CACHE_TTL:
+        return {**hit, "from_cache": True}
+    conn = load_config().get_active_connection()
+    if not conn:
+        raise HTTPException(status_code=400, detail="No connection configured.")
+    t0 = time.time()
+    try:
+        a, b = _run_queries_parallel(conn, [known_waternotbi.build_detect_query(inputs), known_waterpending.build_detect_query(inputs)])
+    except mssql.ConnectionError_ as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    script, manual = known_waternotbi_page.merge(known_waternotbi.shape_rows(_row_dicts(a)), known_waterpending.shape_rows(_row_dicts(b)))
+    out = {"script": script, "manual": manual, "elapsed_ms": round((time.time() - t0) * 1000), "at": time.time(), "from_cache": False}
+    if not inputs:
+        _KNOWN_WNB_CACHE["all"] = out
+    return out
 
 
 @app.get("/api/known-anomalies/waternotbi/count")
 def known_waternotbi_count(user: str = Depends(require_login)):
-    from app.core import known_waternotbi
-    conn = load_config().get_active_connection()
-    if not conn:
-        raise HTTPException(status_code=400, detail="No connection configured.")
-    try:
-        res = mssql.run_query(conn, known_waternotbi.build_count_query(), timeout_seconds=60)
-    except mssql.ConnectionError_ as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    rows = _row_dicts(res)
-    return {"count": int(float(rows[0]["n"])) if rows else 0, "elapsed_ms": res.elapsed_ms}
+    d = _known_wnb_scan([], prefer=True)
+    return {"count": len(d["script"]), "elapsed_ms": d["elapsed_ms"]}
 
 
-def _known_waternotbi_scan(conn, inputs: list[str]):
-    from app.core import known_waternotbi
-    res = mssql.run_query(conn, known_waternotbi.build_detect_query(inputs), timeout_seconds=180)
-    return known_waternotbi.shape_rows(_row_dicts(res)), res.elapsed_ms
+@app.get("/api/known-anomalies/waterpending/count")
+def known_waterpending_count(user: str = Depends(require_login)):
+    d = _known_wnb_scan([], prefer=True)
+    return {"count": len(d["manual"]), "elapsed_ms": d["elapsed_ms"]}
 
 
 @app.post("/api/known-anomalies/waternotbi/detect")
 def known_waternotbi_detect(body: Optional[KnownAnomalyRequest] = None, user: str = Depends(require_login)):
-    from app.core import known_waternotbi
-    conn = load_config().get_active_connection()
-    if not conn:
-        raise HTTPException(status_code=400, detail="No connection configured.")
+    from app.core import known_waternotbi_page
     inputs = _find_inputs(body)
-    hit = _KNOWN_WNB_CACHE.get("all")
-    if not inputs and body and body.cache == "prefer" and hit and time.time() - hit["at"] < _KNOWN_CACHE_TTL:
-        return {**hit["payload"], "from_cache": True, "cached_at": hit["at"]}
-    try:
-        rows, ms = _known_waternotbi_scan(conn, inputs)
-    except mssql.ConnectionError_ as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    payload = {"rows": rows, "elapsed_ms": ms, "searched": inputs, "variant": known_waternotbi.VARIANT,
-               **known_waternotbi.summarize(rows)}
-    if not inputs:
-        _KNOWN_WNB_CACHE["all"] = {"at": time.time(), "payload": payload}
-    return {**payload, "from_cache": False}
+    d = _known_wnb_scan(inputs, prefer=bool(body and body.cache == "prefer"))
+    return {"rows": d["script"], "elapsed_ms": d["elapsed_ms"], "searched": inputs, "from_cache": d["from_cache"], "cached_at": d["at"],
+            **known_waternotbi_page.summarize(d["script"], d["manual"])}
+
+
+@app.post("/api/known-anomalies/waterpending/detect")
+def known_waterpending_detect(body: Optional[KnownAnomalyRequest] = None, user: str = Depends(require_login)):
+    from app.core import known_waternotbi_page
+    inputs = _find_inputs(body)
+    d = _known_wnb_scan(inputs, prefer=bool(body and body.cache == "prefer"))
+    return {"rows": d["manual"], "elapsed_ms": d["elapsed_ms"], "searched": inputs, "from_cache": d["from_cache"], "cached_at": d["at"],
+            **known_waternotbi_page.summarize_manual(d["script"], d["manual"])}
 
 
 class KnownWaternotbiGenerateRequest(BaseModel):
@@ -8123,125 +8269,27 @@ class KnownWaternotbiGenerateRequest(BaseModel):
 
 @app.post("/api/known-anomalies/waternotbi/generate")
 def known_waternotbi_generate(body: KnownWaternotbiGenerateRequest, user: str = Depends(require_editor)):
-    """Re-reads live; only anomalies selected AND still pending AND whose Sanitary item is still STTOBILL00 go in."""
-    from app.core import known_waternotbi
-    conn = load_config().get_active_connection()
-    if not conn:
-        raise HTTPException(status_code=400, detail="No connection configured.")
+    """Re-reads live; only selected anomalies a script can still fix go in."""
+    from app.core import known_waternotbi, known_waternotbi_page
     scope = {str(x).strip() for x in body.anomaly_ids if str(x).strip()}
     if not scope:
         raise HTTPException(status_code=400, detail="Select at least one anomaly.")
-    try:
-        rows, _ms = _known_waternotbi_scan(conn, [])
-    except mssql.ConnectionError_ as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    selected = [r for r in rows if str(r.get("id_anomalous")) in scope]
+    selected = [r for r in _known_wnb_scan([])["script"] if str(r.get("id_anomalous")) in scope]
     if not selected:
-        raise HTTPException(status_code=400, detail="None of the selected anomalies are still pending - re-scan.")
+        raise HTTPException(status_code=400, detail="None of the selected anomalies can be fixed with a script any more - scan again.")
     program = body.program.strip() or known_waternotbi.DEFAULT_PROGRAM
     audit_user = body.audit_user.strip() or known_waternotbi.DEFAULT_USER
     try:
-        sql_text, rollback, counts = known_waternotbi.build_script(selected, program=program, user=audit_user, clean=body.clean)
+        sql_text, rollback, counts = known_waternotbi_page.build_script(selected, program=program, user=audit_user, clean=body.clean)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     _record_script(user, script_history.KIND_KNOWN_WATERNOTBI,
                    f"Known anomaly SANITARY - H2O notbilled (WATERNOTBI) - {counts['anomalies']} anomaly(ies)",
-                   program, sql_text, statements=sql_text.count("UPDATE "), warnings=counts["skipped"])
+                   program, sql_text, statements=sql_text.count("UPDATE OUC"), warnings=counts["groups"]["decide"])
     _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of Known anomaly SANITARY - H2O notbilled (WATERNOTBI)",
-                   program, rollback, statements=rollback.count("UPDATE "))
+                   program, rollback, statements=rollback.count("UPDATE OUC"))
     _KNOWN_WNB_CACHE.pop("all", None)
-    return {"sql": sql_text, "rollback_sql": rollback, **counts,
-            "not_selected_gone": len(scope) - len(selected),
-            "skipped_rows": [{"id_anomalous": r.get("id_anomalous"), "why": r.get("not_fixable_why")}
-                             for r in selected if not r.get("fixable")]}
-
-
-# RJ 2026-12-28 "2 cards, the 47 and the rest": every other pending WATERNOTBI anomaly (Water not billed yet), with the anomaly
-# that holds the Water - app/core/known_waterpending.py. Script only where the Water has no anomaly left.
-_KNOWN_WPD_CACHE: dict = {}
-
-
-@app.get("/api/known-anomalies/waterpending/count")
-def known_waterpending_count(user: str = Depends(require_login)):
-    from app.core import known_waterpending
-    conn = load_config().get_active_connection()
-    if not conn:
-        raise HTTPException(status_code=400, detail="No connection configured.")
-    try:
-        res = mssql.run_query(conn, known_waterpending.build_count_query(), timeout_seconds=90)
-    except mssql.ConnectionError_ as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    rows = _row_dicts(res)
-    return {"count": int(float(rows[0]["n"])) if rows else 0, "elapsed_ms": res.elapsed_ms}
-
-
-def _known_waterpending_scan(conn, inputs: list[str]):
-    from app.core import known_waterpending
-    res = mssql.run_query(conn, known_waterpending.build_detect_query(inputs), timeout_seconds=180)
-    return known_waterpending.shape_rows(_row_dicts(res)), res.elapsed_ms
-
-
-@app.post("/api/known-anomalies/waterpending/detect")
-def known_waterpending_detect(body: Optional[KnownAnomalyRequest] = None, user: str = Depends(require_login)):
-    from app.core import known_waterpending
-    conn = load_config().get_active_connection()
-    if not conn:
-        raise HTTPException(status_code=400, detail="No connection configured.")
-    inputs = _find_inputs(body)
-    hit = _KNOWN_WPD_CACHE.get("all")
-    if not inputs and body and body.cache == "prefer" and hit and time.time() - hit["at"] < _KNOWN_CACHE_TTL:
-        return {**hit["payload"], "from_cache": True, "cached_at": hit["at"]}
-    try:
-        rows, ms = _known_waterpending_scan(conn, inputs)
-    except mssql.ConnectionError_ as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    payload = {"rows": rows, "elapsed_ms": ms, "searched": inputs, "variant": known_waterpending.VARIANT,
-               **known_waterpending.summarize(rows)}
-    if not inputs:
-        _KNOWN_WPD_CACHE["all"] = {"at": time.time(), "payload": payload}
-    return {**payload, "from_cache": False}
-
-
-class KnownWaterpendingGenerateRequest(BaseModel):
-    anomaly_ids: list[str] = []
-    program: str = "KNOWN_WATERPENDING"
-    audit_user: str = "RMA"
-    clean: bool = False
-
-
-@app.post("/api/known-anomalies/waterpending/generate")
-def known_waterpending_generate(body: KnownWaterpendingGenerateRequest, user: str = Depends(require_editor)):
-    """Re-reads live; only anomalies selected AND still on this card AND with no anomaly left on the Water go in."""
-    from app.core import known_waterpending
-    conn = load_config().get_active_connection()
-    if not conn:
-        raise HTTPException(status_code=400, detail="No connection configured.")
-    scope = {str(x).strip() for x in body.anomaly_ids if str(x).strip()}
-    if not scope:
-        raise HTTPException(status_code=400, detail="Select at least one anomaly.")
-    try:
-        rows, _ms = _known_waterpending_scan(conn, [])
-    except mssql.ConnectionError_ as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    selected = [r for r in rows if str(r.get("id_anomalous")) in scope]
-    if not selected:
-        raise HTTPException(status_code=400, detail="None of the selected anomalies are still pending - re-scan.")
-    program = body.program.strip() or known_waterpending.DEFAULT_PROGRAM
-    audit_user = body.audit_user.strip() or known_waterpending.DEFAULT_USER
-    try:
-        sql_text, rollback, counts = known_waterpending.build_script(selected, program=program, user=audit_user, clean=body.clean)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    _record_script(user, script_history.KIND_KNOWN_WATERPENDING,
-                   f"Known anomaly WATERNOTBI - water not billed yet - {counts['anomalies']} anomaly(ies)",
-                   program, sql_text, statements=sql_text.count("UPDATE "), warnings=counts["skipped"])
-    _record_script(user, script_history.KIND_GENERATED_ROLLBACK, "ROLLBACK of Known anomaly WATERNOTBI - water not billed yet",
-                   program, rollback, statements=rollback.count("UPDATE "))
-    _KNOWN_WPD_CACHE.pop("all", None)
-    return {"sql": sql_text, "rollback_sql": rollback, **counts,
-            "not_selected_gone": len(scope) - len(selected),
-            "skipped_rows": [{"id_anomalous": r.get("id_anomalous"), "why": r.get("correction")}
-                             for r in selected if not r.get("fixable")]}
+    return {"sql": sql_text, "rollback_sql": rollback, **counts, "not_selected_gone": len(scope) - len(selected)}
 
 
 # RJ 2026-12-21: Known technical anomalies, case 3 ERRTARIFF (incorrect tariff) - app/core/known_errtariff.py. Pending

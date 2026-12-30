@@ -44,7 +44,7 @@ def _check_passphrase(passphrase: str) -> None:
 
 
 def export_bundle(cfg: AppConfig, passphrase: str, include_ssh: bool = True, include_ai: bool = False,
-                  exported_by: str = "") -> tuple[str, dict]:
+                  exported_by: str = "", github: str = "") -> tuple[str, dict]:
     """Returns (file text, summary)."""
     _check_passphrase(passphrase)
     payload: dict = {
@@ -68,6 +68,8 @@ def export_bundle(cfg: AppConfig, passphrase: str, include_ssh: bool = True, inc
         }
     if include_ai and cfg.ai.get_api_key():
         payload["ai"] = {"api_key": cfg.ai.get_api_key(), "model": cfg.ai.model}
+    if github:   # RJ 2026-12-28 private repository: read-only key for the updates (older copies ignore it)
+        payload["github"] = github
     salt = os.urandom(16)
     token = Fernet(_key(passphrase, salt, ITERATIONS)).encrypt(json.dumps(payload).encode("utf-8"))
     envelope = {
@@ -75,7 +77,7 @@ def export_bundle(cfg: AppConfig, passphrase: str, include_ssh: bool = True, inc
         "salt": base64.b64encode(salt).decode("ascii"), "data": token.decode("ascii"),
         "note": "ScriptGen connection setup - encrypted with a passphrase. Import it in Settings > Database.",
     }
-    summary = {"connections": len(payload["connections"]), "ssh": "ssh" in payload, "ai": "ai" in payload}
+    summary = {"connections": len(payload["connections"]), "ssh": "ssh" in payload, "ai": "ai" in payload, "github": "github" in payload}
     return json.dumps(envelope, indent=1), summary
 
 
@@ -151,6 +153,8 @@ def _validate(p) -> dict:
     a = p.get("ai")
     if isinstance(a, dict) and a.get("api_key"):
         out["ai"] = {"api_key": _s(a.get("api_key"), "api key", 400), "model": _s(a.get("model"), "model", 80)}
+    if p.get("github"):
+        out["github"] = _s(p.get("github"), "GitHub token", 255)
     return out
 
 
@@ -164,6 +168,7 @@ def preview(payload: dict) -> dict:
         "ssh": ({"host": payload["ssh"]["ssh_host"], "user": payload["ssh"]["ssh_user"], "auth": payload["ssh"]["auth"],
                  "local_port": payload["ssh"]["local_port"]} if "ssh" in payload else None),
         "ai": "ai" in payload,
+        "github": "github" in payload,
     }
 
 

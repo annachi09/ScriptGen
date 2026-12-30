@@ -3342,6 +3342,7 @@
 
         <nav class="da-subnav" aria-label="Bill Issuance Validator functions">
           <button type="button" class="da-subnav-btn is-active" data-biss-sub="case1">Case 1 - Prev Month Rate Only</button>
+          <button type="button" class="da-subnav-btn" data-biss-sub="case15" title="Previous period held (waiting / invoicing) while the other service is waiting or generated up to 3 periods later">Case 1.5 - Prev Period Held</button><!-- RJ 2026-12-28 -->
           <button type="button" class="da-subnav-btn" data-biss-sub="case2">Case 2 - Terminated Account Period Mismatch</button>
           <button type="button" class="da-subnav-btn" data-biss-sub="case3">Case 3 - All Contract Status - Bills Complete</button>
           <button type="button" class="da-subnav-btn" data-biss-sub="case4">Case 4 - Unclassified</button>
@@ -3444,6 +3445,9 @@
           <pre class="script-output" id="billiss-release-output">No release script generated yet — Scan Case 1, then Generate.</pre>
         </div>
         </div><!-- /biss-subpage: case1 -->
+
+        <!-- RJ 2026-12-28: Case 1.5, rendered by sg-biss-case15.js -->
+        <div class="da-subpage" data-biss-sub="case15"><div id="biss15-root"></div></div>
 
         <div class="da-subpage" data-biss-sub="case2">
         <p class="page-subtitle" style="margin:-6px 0 14px;">Finds accounts whose services are all Terminated, checks each service's own final bill (the one dated its termination date), and flags accounts where those final bills don't all share the same billing period.</p>
@@ -5587,6 +5591,7 @@
               <input id="share-exp-pass" class="text-input" type="password" autocomplete="new-password" />
               <label class="ops-check"><input type="checkbox" id="share-exp-ssh" checked /> Include the SSH tunnel settings</label>
               <label class="ops-check"><input type="checkbox" id="share-exp-ai" /> Include the AI (Gemini) key</label>
+              <label class="ops-check"><input type="checkbox" id="share-exp-github" /> Include the GitHub token (updates from the private repository)</label>
               <div class="generate-row"><button type="button" class="btn btn-primary" id="share-exp-btn">Create setup file</button><span class="hint-text" id="share-exp-result"></span></div>
             </div>
             <div class="ops-box">
@@ -5600,6 +5605,7 @@
                 <div id="share-imp-list" class="ops-list"></div>
                 <label class="ops-check"><input type="checkbox" id="share-imp-ssh" checked /> Import the SSH tunnel settings</label>
                 <label class="ops-check" id="share-imp-ai-wrap" hidden><input type="checkbox" id="share-imp-ai" /> Import the AI key</label>
+                <label class="ops-check" id="share-imp-github-wrap" hidden><input type="checkbox" id="share-imp-github" /> Import the GitHub token (updates)</label>
                 <label class="ops-check"><input type="checkbox" id="share-imp-active" checked /> Use the file's active connection</label>
                 <div class="generate-row"><button type="button" class="btn btn-primary" id="share-imp-apply">Import now</button></div>
               </div>
@@ -5675,6 +5681,26 @@
             </div>
             <p class="hint-text">Auto-update installs a new release only when no batch job is running, then restarts ScriptGen (open pages reload by themselves). It applies to copies started with ScriptGen.bat, not to a git developer folder.</p>
             <div class="generate-row"><button type="button" class="btn btn-primary" id="upd-save-btn">Save</button><span class="hint-text" id="upd-save-result"></span></div>
+          </div>
+
+          <!-- RJ 2026-12-28 private repository (sg-github-access.js, web/github_access.py) -->
+          <div class="set-fieldset" id="gha-box" hidden>
+            <div class="set-legend">GitHub access (private repository)</div>
+            <p class="hint-text">The token ScriptGen uses to check for and download updates while the repository is private. <span id="gha-state" class="sg-pill" data-tone="neutral">-</span></p>
+            <div class="form-grid"><div class="form-grid-wide"><label class="field-label" for="gha-value">GitHub token</label>
+              <input id="gha-value" class="text-input" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" /></div></div>
+            <p class="hint-text" id="gha-warn" style="color:#dc2626" hidden></p>
+            <div class="generate-row">
+              <button type="button" class="btn btn-primary" id="gha-save">Save token</button>
+              <button type="button" class="btn btn-secondary" id="gha-test" disabled>Test token</button>
+              <button type="button" class="btn btn-secondary" id="gha-remove" disabled>Remove</button>
+              <span class="hint-text" id="gha-result"></span>
+            </div>
+            <details class="hx-hint"><summary>How to create the token</summary><ol class="hint-text">
+              <li>Only the <b>owner</b> of the repository can create it. On GitHub: your picture → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
+              <li>Repository access: <b>Only select repositories</b> → annachi09/ScriptGen. Permissions → Repository → <b>Contents: Read-only</b>. Nothing else.</li>
+              <li>Choose an expiration date, generate, copy it and paste it here. It is tested before it is saved, encrypted for this Windows user.</li>
+              <li>For the team: Settings → <b>Share setup</b> → tick "Include the GitHub token". When it expires, create a new one and share it again.</li></ol></details>
           </div>
 
           <!-- RJ 2026-12-09: "i want to be able to publish in the app itself, add it in settings" (publish.js, web/app_publish.py).
@@ -6030,6 +6056,7 @@
   <script src="/mptools.js"></script><!-- RJ 2026-11-18 MP Tools -->
   <script src="/fbc_cancel.js"></script><!-- RJ 2026-11-29 FIX BILLING CAMPAIGN - Cancellation tab -->
   <script src="/settings.js"></script><!-- RJ 2026-11-19 Settings: sections + built-in SSH tunnel -->
+  <script src="/sg-github-access.js"></script><!-- RJ 2026-12-28 private repository -->
   <script src="/updates.js"></script><!-- RJ 2026-12-04 Settings > Updates -->
   <script src="/appwatch.js"></script><!-- RJ 2026-12-03 tunnel / DB down alert + new-version banner -->
   <script src="/sg-std.js"></script>
@@ -6086,6 +6113,7 @@
   <script src="/sg-hier-networks.js"></script><!-- RJ 2026-12-21 Hierarchy Analysis > Networks (difference billed to main) -->
   <script src="/sg-hier-readings.js"></script><!-- RJ 2026-12-21 Hierarchy Analysis > Networks: readings per billing period -->
   <script src="/sg-pending-bills.js"></script><!-- RJ 2026-12-10 Pending Bills: pending bills by billing period -> bills -> why not issued -->
+  <script src="/sg-biss-case15.js"></script><!-- RJ 2026-12-28 Bill Issuance Case 1.5 -->
   <script src="/sg-biss-refresh.js"></script><!-- RJ 2026-12-10 Bill Issuance: Refresh re-scans all 5 cases -->
   <script src="/sg-taskbar.js"></script><!-- RJ 2026-12-09 taskbar of opened menus + Windows-style hover preview (last: reads navx icons / names) -->
 </body>

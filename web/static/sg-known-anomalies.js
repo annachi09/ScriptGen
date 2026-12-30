@@ -106,8 +106,8 @@
   // case 2 in sg-known-waternotbi.js (#kna-v2). The tab number = sum of the cases.
   const CASES = [
     { key: "sanwatusg", icon: "💧", title: "Water vs Sanitary consumption", code: "SANWATUSG" },
-    { key: "waternotbi", icon: "🚰", title: "SANITARY - H2O notbilled", code: "WATERNOTBI" },   // RJ 2026-12-28 rename
-    { key: "waterpending", icon: "⏳", title: "Water not billed yet", code: "WATERNOTBI - the rest" },   // RJ 2026-12-28 (sg-known-waterpending.js)
+    { key: "waternotbi", icon: "🚰", title: "SANITARY - H2O notbilled", code: "WATERNOTBI · fix with script" },   // RJ 2026-12-28 rename
+    { key: "waterpending", icon: "⏳", title: "Work needed first", code: "WATERNOTBI · no script yet" },   // RJ 2026-12-28 (sg-known-waterpending.js)
     { key: "errtariff", icon: "🏷️", title: "Incorrect tariff", code: "ERRTARIFF" },   // RJ 2026-12-21 case 3 (sg-known-errtariff.js)
   ];
   const K = window.sgKnown = { parts: {}, active: "sanwatusg", listeners: [],
@@ -332,6 +332,7 @@
     if (key === "sanwatusg" && !S.loaded) scan("", true);
     K.listeners.forEach((fn) => fn(key));
   }
+  K.open = openCase;   // RJ 2026-12-28: the two WATERNOTBI cards link to each other
   root.querySelectorAll("[data-kna-case]").forEach((b) => b.addEventListener("click", () => openCase(b.dataset.knaCase)));
   el("kna-detect-btn").addEventListener("click", () => scan(""));
   sgStd.find(document.querySelector('[data-sg-find="kna"]'), { onSearch: (t) => scan(t) });

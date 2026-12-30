@@ -16,9 +16,9 @@ Started by ScriptGen.bat (double-click). Every start:
   3. Packages - pip install -r requirements-web.txt every run (fast when already satisfied).
   4. Start    - runs run_web.py (opens the browser at http://127.0.0.1:8420/).
 
-Private repo: the first run asks for a GitHub token (read-only, "Contents: Read" on this repo). It is stored in
-data\github_token.dpapi, encrypted for this Windows user only (DPAPI), and passed to the app (env) so the in-app
-"new version" banner can check too. Public repo: no token needed - just press Enter.
+Private repo: needs a GitHub token (read-only, "Contents: Read" on this repo), made by the repo owner. Asked here when there
+is none, or saved in the app (Settings > Updates > GitHub access, RJ 2026-12-28) - both use data\github_token.dpapi,
+encrypted for this Windows user only (DPAPI). Public repo: no token needed - just press Enter.
 
 Options:  -NoUpdate (skip the GitHub check)   -NoRun (update / set up only)   -ResetToken (ask for a new token)
 #>
@@ -79,8 +79,7 @@ function Ask-Token {
     Write-Host ''
     Write-Host 'The ScriptGen repository is private (or you have no access yet).' -ForegroundColor Yellow
     Write-Host 'Paste a GitHub token with READ access to annachi09/ScriptGen, or just press Enter to skip:' -ForegroundColor Yellow
-    Write-Host '  GitHub > Settings > Developer settings > Fine-grained tokens > Generate new token:' -ForegroundColor DarkGray
-    Write-Host '  Repository access = Only select repositories > annachi09/ScriptGen, Permissions > Contents = Read-only.' -ForegroundColor DarkGray
+    Write-Host '  Ask RJ for the token, or press Enter and import the setup file he sent you (Settings > Share setup).' -ForegroundColor DarkGray
     $sec = Read-Host -AsSecureString 'Token'
     if ($sec.Length -eq 0) { return $null }
     $sec | ConvertFrom-SecureString | Set-Content -Path $TokenFile -Encoding ASCII
@@ -128,10 +127,10 @@ function Update-App([string]$token) {
                 return $token
             }
         } elseif ($code -eq 401 -or $code -eq 403) {
-            Say "GitHub refused the saved token (HTTP $code) - expired? Run ScriptGen.bat -ResetToken. Starting the installed version." 'Red'
+            Say "GitHub refused the saved token (HTTP $code) - expired? Save a new one in Settings > Updates, or run ScriptGen.bat -ResetToken. Starting the installed version." 'Red'
             return $token
         } elseif ($code -eq 404) {
-            Say 'No release published yet - starting the installed version.' 'Yellow'
+            Say 'The saved token has no access to the repository, or no release is published yet - starting the installed version.' 'Yellow'
             return $token
         } else {
             Say "GitHub not reachable ($($_.Exception.Message)) - starting the installed version." 'Yellow'
@@ -217,7 +216,6 @@ try {
     $first   = Join-Path $DataDir 'web_admin_first_run.txt'
     $isFirst = -not (Test-Path (Join-Path $DataDir 'web_users.json'))
     $env:SCRIPTGEN_LAUNCHER = '1'                          # the app shows the "new version" banner only when started here
-    if ($token) { $env:SCRIPTGEN_GITHUB_TOKEN = $token }   # in-app update check for a private repo (process memory only)
     Set-Location $Root
     if ($isFirst) {
         # first start: open the generated admin login in Notepad once the app has created it
@@ -230,6 +228,8 @@ try {
     # RJ 2026-12-04: Settings > Updates (Update now / Roll back / auto-update) swaps the code and exits with 75 ->
     # re-check the packages (requirements may have changed) and start again, without opening another browser tab.
     while ($true) {
+        # re-read on every start: the app may have saved, changed or removed the token (Settings > Updates)
+        $env:SCRIPTGEN_GITHUB_TOKEN = Read-Token              # in-app update check for a private repo (process memory only)
         Say "Starting ScriptGen $(Get-LocalVersion)..." 'Green'
         & $PyExe (Join-Path $Root 'run_web.py')
         if ($LASTEXITCODE -ne 75) { break }

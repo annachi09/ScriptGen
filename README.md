@@ -239,7 +239,7 @@ flowchart LR
 ## 🚀 Quick start
 
 ```powershell
-# 1. Releases → Latest → "Source code (zip)" → right-click → Properties → Unblock
+# 1. Get the release zip (Releases → Latest → "Source code (zip)", or from RJ) → right-click → Properties → Unblock
 # 2. Extract it to a folder you own, e.g. C:\ScriptGen
 # 3. Start it:
 C:\ScriptGen> ScriptGen.bat

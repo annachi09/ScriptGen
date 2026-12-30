@@ -16,7 +16,8 @@ update" -> Settings > Updates.
                  running. Runs only in a launcher install (ScriptGen.bat) - never in a git working copy (RJ's dev
                  folder), where the code is managed by git.
 - log:           data/update_log.json (last 100: who, when, from -> to, result).
-Private repo: the launcher passes the token in SCRIPTGEN_GITHUB_TOKEN (process memory only).
+Private repo (RJ 2026-12-28): the token saved in Settings > Updates > GitHub access (web/github_access.py), else the one the
+launcher passes in SCRIPTGEN_GITHUB_TOKEN (process memory only).
 Never raises from check() - a failed check just reports `error`.
 """
 from __future__ import annotations
@@ -159,7 +160,8 @@ def _log(user: str, action: str, frm: str, to: str, ok: bool, message: str) -> N
 # ------------------------------------------------------------------ GitHub
 def _headers() -> dict:
     h = {"User-Agent": "ScriptGen-App", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    token = os.environ.get("SCRIPTGEN_GITHUB_TOKEN", "").strip()
+    from web import github_access
+    token = github_access.current()
     if token:
         h["Authorization"] = f"Bearer {token}"
     return h
@@ -179,7 +181,12 @@ def _fetch_latest() -> dict:
     import requests   # lazily - only needed here
     r = requests.get(f"https://api.github.com/repos/{REPO}/releases/latest", headers=_headers(), timeout=8)
     if r.status_code == 404:
-        return {"latest": None, "error": "no release published yet (or the repo is private and no token was given)"}
+        from web import github_access
+        return {"latest": None, "error": ("the saved token has no access to the repository, or no release is published yet"
+                                          if github_access.current() else
+                                          "the repository is private (or has no release yet) - an admin can add a GitHub token below")}
+    if r.status_code == 401:
+        return {"latest": None, "error": "the GitHub token was refused (expired or revoked) - an admin has to save a new one below"}
     r.raise_for_status()
     j = r.json()
     return {"latest": re.sub(r"^[vV]", "", str(j.get("tag_name") or "")).strip() or None,
@@ -211,6 +218,17 @@ def release_notes(version: str) -> dict:
     except Exception:  # noqa: BLE001 - offline: just no notes this time
         pass
     return out
+
+
+def forget_check() -> None:
+    """The next check asks GitHub again (used after the token changed)."""
+    with _LOCK:
+        _CACHE["data"], _CACHE["at"] = None, 0.0
+
+
+def log_event(user: str, action: str, ok: bool, message: str) -> None:
+    v = local_version()
+    _log(user, action, v, v, ok, message)
 
 
 def check(force: bool = False) -> dict:

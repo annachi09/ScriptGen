@@ -50,10 +50,11 @@
     if (pass.length < 8) { say("share-exp-result", "The passphrase must be at least 8 characters.", true); return; }
     try {
       const r = await api("/api/config/connections/export", { method: "POST", body: {
-        passphrase: pass, include_ssh: el("share-exp-ssh").checked, include_ai: el("share-exp-ai").checked } });
+        passphrase: pass, include_ssh: el("share-exp-ssh").checked, include_ai: el("share-exp-ai").checked,
+        include_github: !!el("share-exp-github")?.checked } });
       saveText(r.filename, r.text);
       el("share-exp-pass").value = "";
-      say("share-exp-result", `Saved ${r.filename} (${r.summary.connections} connection(s)${r.summary.ssh ? ", SSH tunnel" : ""}${r.summary.ai ? ", AI key" : ""}). Send the passphrase separately.`);
+      say("share-exp-result", `Saved ${r.filename} (${r.summary.connections} connection(s)${r.summary.ssh ? ", SSH tunnel" : ""}${r.summary.ai ? ", AI key" : ""}${r.summary.github ? ", GitHub token" : ""}). Send the passphrase separately.`);
     } catch (err) { say("share-exp-result", err.message, true); }
   }));
 
@@ -76,6 +77,7 @@
         (p.ssh ? `<div class="ops-item">SSH tunnel via <b>${esc(p.ssh.host)}</b> as ${esc(p.ssh.user)} (${esc(p.ssh.auth)}), local port ${p.ssh.local_port}</div>` : "");
       el("share-imp-ssh").parentElement.hidden = !p.ssh;
       el("share-imp-ai-wrap").hidden = !p.ai;
+      if (el("share-imp-github-wrap")) { el("share-imp-github-wrap").hidden = !p.github; el("share-imp-github").checked = !!p.github; }
       el("share-imp-preview").hidden = false;
       say("share-imp-result", "File opened. Check the list, then import.");
     } catch (err) { say("share-imp-result", err.message, true); }
@@ -85,10 +87,11 @@
     try {
       const r = await api("/api/config/connections/import", { method: "POST", body: {
         text: importText, passphrase: el("share-imp-pass").value, apply: true,
-        include_ssh: el("share-imp-ssh").checked, include_ai: el("share-imp-ai").checked, make_active: el("share-imp-active").checked } });
+        include_ssh: el("share-imp-ssh").checked, include_ai: el("share-imp-ai").checked, make_active: el("share-imp-active").checked,
+        include_github: !!el("share-imp-github")?.checked } });
       const x = r.result;
       el("share-imp-preview").hidden = true; el("share-imp-pass").value = ""; el("share-imp-file").value = ""; importText = "";
-      say("share-imp-result", `Imported: ${x.added} added, ${x.updated} updated${x.ssh ? ", SSH tunnel set" : ""}${x.ai ? ", AI key set" : ""}. Open Settings > Database and press Test connection.`);
+      say("share-imp-result", `Imported: ${x.added} added, ${x.updated} updated${x.ssh ? ", SSH tunnel set" : ""}${x.ai ? ", AI key set" : ""}${x.github ? ", GitHub token set" : ""}${x.github_error ? ` (GitHub token not saved: ${x.github_error})` : ""}. Open Settings > Database and press Test connection.`);
       showToast("Connection setup imported.");
     } catch (err) { say("share-imp-result", err.message, true); }
   }));

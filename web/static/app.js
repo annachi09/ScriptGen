@@ -131,6 +131,7 @@ const SG_ENDPOINT_OWNER = [
   ["/api/date-anomaly/", "dateanomaly", "single"],
   ["/api/hierarchy-analysis/coupled-distribution/", "hierarchy", "coupleddist"],   // RJ 2026-12-01
   ["/api/hierarchy-analysis/", "hierarchy", "pending"],
+  ["/api/bill-issuance/case15/", "billissuance", "case15"],   // RJ 2026-12-28
   ["/api/bill-issuance/case2/", "billissuance", "case2"],
   ["/api/bill-issuance/case3/", "billissuance", "case3"],
   ["/api/bill-issuance/case4/", "billissuance", "case4"],
@@ -311,6 +312,7 @@ const SG_SCAN_COUNTERS = [
   ["/api/tnb-cycle-disc/detect", "tnbcycledisc", (d) => d.count],
   ["/api/disconnection-tnb/detect", "disconnectiontnb", (d) => d.count],
   ["/api/bill-issuance/detect", "billissuance_case1", (d) => (Array.isArray(d.rows) ? d.rows.length : null)],
+  ["/api/bill-issuance/case15/detect", "billissuance_case15", (d) => d.count],   // RJ 2026-12-28
   ["/api/bill-issuance/case4/detect", "billissuance_case4", (d) => d.account_count],
   ["/api/bill-issuance/case5/detect", "billissuance_case5", (d) => d.account_count],
   ["/api/sanitary-status/disc-charged/detect", "sanitarystatus_disccharged", (d) => d.count],   // RJ 2026-11-24
@@ -867,6 +869,13 @@ const OVERVIEW_CARDS = [
     group: "Bill Issuance Validator",
   },
   {
+    // RJ 2026-12-28 Case 1.5
+    key: "billissuance_case15", icon: "🧾", label: "Case 1.5", color: "#f59e0b",
+    desc: "Previous period held (waiting / invoicing) while the other service is waiting or generated up to 3 periods later.",
+    page: "billissuance", subAttr: "data-biss-sub", subValue: "case15",
+    group: "Bill Issuance Validator",
+  },
+  {
     key: "billissuance_case2", icon: "🧾", label: "Case 2", color: "#f59e0b",
     desc: "Terminated accounts needing a billing-period fix.",
     page: "billissuance", subAttr: "data-biss-sub", subValue: "case2",
@@ -880,7 +889,7 @@ const OVERVIEW_CARDS = [
   },
   {
     key: "billissuance_case4", icon: "🧾", label: "Case 4 - Unclassified", color: "#f59e0b",
-    desc: "Accounts not in Case 1, 2 or 3.",
+    desc: "Accounts not in Case 1, 1.5, 2, 3 or 5.",
     page: "billissuance", subAttr: "data-biss-sub", subValue: "case4",
     group: "Bill Issuance Validator",
   },
@@ -1008,13 +1017,13 @@ const OVERVIEW_CARDS = [
   {
     // RJ 2026-12-21: Anomalies Statistics - Known technical anomalies, case 2 WATERNOTBI
     key: "known_waternotbi", icon: "🚰", label: "Known anomaly - SANITARY - H2O notbilled", color: "#0891b2",
-    desc: "Water billed, Sanitary not billed, same billing period and billing date, held by a pending WATERNOTBI anomaly - ready fix script.",
+    desc: "WATERNOTBI anomalies you can fix with a script now: release or cancel the Sanitary item and close the anomaly.",
     page: "anomalystats", subAttr: "data-as-kind", subValue: "known", group: "Anomalies",
   },
   {
     // RJ 2026-12-28 "2 cards, the 47 and the rest": the other pending WATERNOTBI anomalies
-    key: "known_waterpending", icon: "⏳", label: "Known anomaly - WATERNOTBI, water not billed yet", color: "#0e7490",
-    desc: "The other pending WATERNOTBI anomalies: the Water is not billed yet, with the anomaly that holds it and its correction.",
+    key: "known_waterpending", icon: "⏳", label: "Known anomaly - WATERNOTBI, work needed first", color: "#0e7490",
+    desc: "WATERNOTBI anomalies with no script yet: the Water has its own problem to solve first, with what to do.",
     page: "anomalystats", subAttr: "data-as-kind", subValue: "known", group: "Anomalies",
   },
   {
@@ -1274,6 +1283,7 @@ function overviewRenderTrend(stats) {
   const live = overviewLive;
   const cases = [
     { label: "Case 1", value: live.billissuance_case1, subValue: "case1" },
+    { label: "Case 1.5", value: live.billissuance_case15, subValue: "case15" },
     { label: "Case 2", value: live.billissuance_case2, subValue: "case2" },
     { label: "Case 3", value: live.billissuance_case3, subValue: "case3" },
     { label: "Case 4", value: live.billissuance_case4, subValue: "case4" },
@@ -5321,7 +5331,7 @@ async function bissFixLoad(fresh = false) {
   }
   await bissFix.loading;
 }
-const BISS_FIX_SEARCH_IDS = ["billiss-search", "biss2-search", "biss3-search", "biss4-search", "bis5-search"];
+const BISS_FIX_SEARCH_IDS = ["billiss-search", "biss2-search", "biss3-search", "biss4-search", "bis5-search", "biss15-search"];
 function bissFixSyncUi() {
   document.querySelectorAll(".biss-fix-sel").forEach((sel) => {
     sel.value = bissFix.mode;
@@ -5335,8 +5345,9 @@ function bissFixRerender() {
   try { biss3RenderTable(); } catch (_) { }
   try { biss4RenderTable(biss4LastData); } catch (_) { }
   try { window.bissCase5?.applyFilters?.(); } catch (_) { }
+  try { window.bissCase15?.applyFilters?.(); } catch (_) { }
 }
-(function bissFixInstall() {
+window.bissFixInstall = function () {   // called again by pages built after app.js (sg-biss-case15.js)
   BISS_FIX_SEARCH_IDS.forEach((id) => {
     const inp = document.getElementById(id); if (!inp || inp.parentElement.querySelector(".biss-fix-sel")) return;
     const wrap = document.createElement("label");
@@ -5352,8 +5363,9 @@ function bissFixRerender() {
   });
   bissFixSyncUi();
   // load the list when the Bill Issuance page is opened, so the selector tooltip shows the count
-  document.querySelector('.nav-item[data-page="billissuance"]')?.addEventListener("click", () => bissFixLoad());
-})();
+  if (!bissFix.bound) { bissFix.bound = true; document.querySelector('.nav-item[data-page="billissuance"]')?.addEventListener("click", () => bissFixLoad()); }
+};
+window.bissFixInstall();
 
 function bissKpiApply(key, rows, indices) {
   const pred = bissKpi[key] && BISS_KPI_PRED[key][bissKpi[key]];
@@ -6046,6 +6058,7 @@ $("#biss2-detect-btn").addEventListener("click", async () => {
       : `${data.account_count} terminated account(s) with a pending notice found, ${data.accounts_needing_action} needing action (${data.accounts_with_missing_bill} with a missing bill).`;
     if (data.excluded_case5_accounts) $("#biss2-summary").textContent += ` ${data.excluded_case5_accounts} account(s) hidden because they're already in Case 5 (temp stop).`;
     if (data.excluded_case1_accounts) $("#biss2-summary").textContent += ` ${data.excluded_case1_accounts} account(s) hidden because they're already in Case 1.`;
+    if (data.excluded_case15_accounts) $("#biss2-summary").textContent += ` ${data.excluded_case15_accounts} account(s) hidden because they're already in Case 1.5.`;
   } catch (err) {
     showToast(err.message || "Scan failed.", true);
   } finally {
@@ -6350,7 +6363,7 @@ $("#biss3-detect-btn").addEventListener("click", async () => {
     $("#biss3-summary").textContent = data.possibly_truncated
       ? `${data.row_count}+ row(s) found (capped at ${data.limit} - list may be incomplete, try narrowing the period filter), ${data.account_count} distinct account(s).`
       : `${data.row_count} row(s) found, ${data.account_count} distinct account(s), ${data.with_active_contract_count} with an active contract.`;
-    if (data.excluded_higher_case_accounts) $("#biss3-summary").textContent += ` ${data.excluded_higher_case_accounts} account(s) hidden because they're already in Case 5, 1 or 2.`;
+    if (data.excluded_higher_case_accounts) $("#biss3-summary").textContent += ` ${data.excluded_higher_case_accounts} account(s) hidden because they're already in Case 5, 1, 1.5 or 2.`;
   } catch (err) {
     showToast(err.message || "Scan failed.", true);
   } finally {

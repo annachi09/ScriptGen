@@ -135,9 +135,10 @@
           views: [v("main", "Pending Bills", "", "pendingbills")] },
         { id: "issuance-checks", name: "Issuance Checks", icon: "receipt",
           desc: "Accounts whose bills did not come out as expected - rate-only months, terminated accounts, temp stops.",
-          legacy: ["Bill Issuance Validator"], keywords: "case 1 2 3 4 5 temp stop rate",
+          legacy: ["Bill Issuance Validator"], keywords: "case 1 1.5 2 3 4 5 temp stop rate waiting other services previous period",
           views: [
             v("case1", "Rate Bill Only", "Previous month has only the rate bill: stuck bill + new contract match.", "billissuance", "data-biss-sub", "case1", "Case 1 - Prev Month Rate Only"),
+            v("case15", "Previous Period Held", "Previous period held (waiting / invoicing) while the other service is waiting or generated up to 3 periods later.", "billissuance", "data-biss-sub", "case15", "Case 1.5 - Prev Period Held"),   // RJ 2026-12-28
             v("case2", "Terminated, Period Mismatch", "Terminated accounts needing a billing-period fix.", "billissuance", "data-biss-sub", "case2", "Case 2 - Terminated Account Period Mismatch"),
             v("case3", "All Contracts, Bills Complete", "Accounts flagged on every contract status while their bills are complete.", "billissuance", "data-biss-sub", "case3", "Case 3 - All Contract Status - Bills Complete"),
             v("case5", "Temp Stop", "Accounts held by a temp stop (5002 PCAL, 5003 / 5004) on an invoicing bill.", "billissuance", "data-biss-sub", "case5", "Case 5 - Temp Stop"),
@@ -286,7 +287,7 @@
           views: [   // RJ 2026-12-21 tabs + Known technical anomalies (SANWATUSG, WATERNOTBI)
             v("billing", "Billing Anomalies", "Pending billing anomalies (ESTAN00001 / 00009), by type and age.", "anomalystats", "data-as-kind", "billing", "Billing anomalies"),
             v("reading", "Reading Anomalies", "Pending reading anomalies (1000ANMSTA), by type and level.", "anomalystats", "data-as-kind", "reading", "Reading anomalies"),
-            v("known", "Known Anomalies", "Known technical anomalies: Water vs Sanitary consumption (SANWATUSG), SANITARY - H2O notbilled and Water not billed yet (WATERNOTBI), Incorrect tariff (ERRTARIFF).", "anomalystats", "data-as-kind", "known", "Known technical anomalies"),
+            v("known", "Known Anomalies", "Known technical anomalies: Water vs Sanitary consumption (SANWATUSG), SANITARY - H2O notbilled: fix with script / work needed first (WATERNOTBI), Incorrect tariff (ERRTARIFF).", "anomalystats", "data-as-kind", "known", "Known technical anomalies"),
           ] },
       ],
     },

@@ -17,6 +17,7 @@
 
   const CASES = [
     ["case1", "#billiss-detect-btn"],
+    ["case15", "#biss15-detect-btn"],   // RJ 2026-12-28 Case 1.5
     ["case2", "#biss2-detect-btn"],
     ["case3", "#biss3-detect-btn"],
     ["case4", "#biss4-detect-btn"],
@@ -36,7 +37,7 @@
         const [sub, sel] = order[i];
         const btn = document.querySelector(sel);
         if (!btn) continue;
-        setLabel(`Case ${sub.slice(4)} · ${i + 1}/${order.length}`);
+        setLabel(`Case ${sub === "case15" ? "1.5" : sub.slice(4)} · ${i + 1}/${order.length}`);
         if (!btn.disabled) btn.click();   // already scanning (e.g. auto-load) -> just wait for it
         await hxWaitIdle(btn);
         try { hxAutoLoaded.add(`billissuance:${sub}`); } catch (e) { /* auto-load bookkeeping only */ }

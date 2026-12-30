@@ -52,7 +52,7 @@ def dpapi_available() -> bool:
     return sys.platform == "win32"
 
 
-def _dpapi(data: bytes, protect: bool) -> bytes:
+def _dpapi(data: bytes, protect: bool, entropy_bytes: bytes | None = _ENTROPY) -> bytes:
     import ctypes
     from ctypes import wintypes
 
@@ -65,7 +65,8 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
 
     crypt32, kernel32 = ctypes.windll.crypt32, ctypes.windll.kernel32
     blob_in, _keep1 = _blob(data)
-    entropy, _keep2 = _blob(_ENTROPY)
+    entropy, _keep2 = _blob(entropy_bytes) if entropy_bytes else (None, None)
+    entropy_ref = ctypes.byref(entropy) if entropy is not None else None
     blob_out = _Blob()
     UI_FORBIDDEN = 0x01
     if protect:
@@ -73,13 +74,13 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
         fn.argtypes = [ctypes.POINTER(_Blob), wintypes.LPCWSTR, ctypes.POINTER(_Blob), ctypes.c_void_p,
                        ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(_Blob)]
         fn.restype = wintypes.BOOL
-        ok = fn(ctypes.byref(blob_in), "ScriptGen", ctypes.byref(entropy), None, None, UI_FORBIDDEN, ctypes.byref(blob_out))
+        ok = fn(ctypes.byref(blob_in), "ScriptGen", entropy_ref, None, None, UI_FORBIDDEN, ctypes.byref(blob_out))
     else:
         fn = crypt32.CryptUnprotectData
         fn.argtypes = [ctypes.POINTER(_Blob), ctypes.c_void_p, ctypes.POINTER(_Blob), ctypes.c_void_p,
                        ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(_Blob)]
         fn.restype = wintypes.BOOL
-        ok = fn(ctypes.byref(blob_in), None, ctypes.byref(entropy), None, None, UI_FORBIDDEN, ctypes.byref(blob_out))
+        ok = fn(ctypes.byref(blob_in), None, entropy_ref, None, None, UI_FORBIDDEN, ctypes.byref(blob_out))
     if not ok:
         raise OSError(f"DPAPI {'protect' if protect else 'unprotect'} failed (Windows error {ctypes.GetLastError()})")
     try:
@@ -87,6 +88,14 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
     finally:
         kernel32.LocalFree.argtypes = [ctypes.c_void_p]
         kernel32.LocalFree(ctypes.cast(blob_out.pbData, ctypes.c_void_p))
+
+
+def dpapi_plain(data: bytes, protect: bool) -> bytes:
+    """DPAPI without the ScriptGen entropy = what PowerShell's ConvertFrom / ConvertTo-SecureString use, so the launcher and
+    the app can share a file (web/github_access.py). Windows only."""
+    if not dpapi_available():
+        raise OSError("DPAPI is only available on Windows")
+    return _dpapi(data, protect, None)
 
 
 def protect_bytes(data: bytes) -> bytes:

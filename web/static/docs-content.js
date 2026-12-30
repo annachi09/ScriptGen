@@ -90,6 +90,7 @@ SG_DOCS.guide = [
     summary: "Accounts whose billing did not complete because a notice is pending validation (GCCOM_NOTICE_TMP 5000NOTEMP on an issuing bill). Four cases, each excluding accounts already explained by an earlier case.",
     steps: [
       "Case 1 - Prev Month Rate Only: the Rate (176) bill is the only cycle bill invoicing in its period and a later Electricity/Water bill waits (ESTFAC0015) - or the New Contract Match pattern. Generate Release Script releases the notice.",
+      "Case 1.5 - Prev Period Held: bills of a period wait for other services (ESTFAC0015) or are held by the notice, while another service has no bill there and its next bill (up to 3 periods later) is waiting or generated. Generate releases every held bill of the period together (notice to 1000NOTEMP; waiting bills also get a notice record and move to Invoicing).",
       "Case 2 - Terminated Account Period Mismatch: every service terminated, but final bills sit in different periods. Generate moves them to the account's latest period.",
       "Case 3 - All Contract Status - Bills Complete: services count = invoicing cycle bills for the period (nothing missing).",
       "Case 4 - Unclassified: pending accounts not explained by Cases 1-3.",
