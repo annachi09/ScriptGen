@@ -57,6 +57,53 @@ Team copies install from GitHub Releases (`annachi09/ScriptGen`) with `ScriptGen
 
 ## Round record (newest first)
 
+### 2026-12-30 (17:15) - Fix Billing Campaign: tab Monthly Credit Wallet release
+- RJ: "create new TAB monthly Credit Wallet release ... i want to know if a credit was already release (gccb_remaining, remaining
+  amount, remain manage type and status) remember always use description. So add the account, how much is the remaining balance in
+  subsidy wallet, what is the behaviour and when is the fix_day" + "no relation to the campaign table, use the
+  EWA_GCCOM_SUBSIDY_WALLET as main table" + "only for the month ... credit is created on december".
+- One row per wallet. Released = a GCCB_REMAINING_AMOUNT credit, manage type 2600RAMTYP "DD Offering Credit", created in the selected
+  month (default current) and not Cancelled. Exact link: EWA_GCCOM_SUBSIDY_WALLET_MOVEMENT.ID_REMAINING (28,258 / 28,258 same payment
+  form, amount, month). 2700RAMTYP seasonal credit and other types are not wallet releases.
+- Files: `app/core/wallet_release.py`, `web/wallet_release.py`, `web/static/sg-wallet-release.js`; route
+  POST /api/fix-billing-campaign/wallet-release; tab in index.html, query owner + Refresh map in app.js, v2-map.js (v2 / v3).
+- Live December: 50,976 wallets (Monthly Release 34,691, Oustanding + Monthly Release 10,225, Freeze 6,060); 10,326 released
+  (12,788 credits, 593,942.585), 40,650 not; 1,401 with 26,169.176 of the credit still remaining. November: 11,772 released.
+- Finding: every December release is type "Credit released" (customer, portal / mobile applyToDebt). "Monthly Credit released"
+  (WALMOV0003): 18 in November ("reconcile wallet"), none in December. Freeze wallets also have releases (1,386).
+- Correction (17:25, RJ: "check the GCCB_REMAINING_HISTORY first entry for that id remaining"): the first history entry of every
+  wallet credit (Oct 976, Nov 14,516, Dec 12,790) is "New Credit" by /wallet/<account>/applyToDebt, also the 18 November credits
+  labelled "Monthly Credit released" (label added by the manual "reconcile wallet"). No credit was created by a batch. The channel
+  (MOBILE / EWA Portal / PORTAL) is only in the wallet movement ORIGIN.
+- New route run live after the 17:15 restart: HTTP 200, 50,976 wallets, 10,328 released.
+- Origin (17:26, RJ: "show the origin of the credit, add filter for the origin"): column + filter from the movement's ORIGIN. With an
+  origin picked, amounts / cards / CSV count only that origin's credits. Release type = description of the movement's MOVEMENT_TYPE.
+  "Created by" from the history was offered, not added (RJ: keep the movement table). Static only.
+- 17:24 the monthly batch ran (`EwaSubsidyWalletCreditBatchMain`): 2,452 credits, 81,413.872, all fix day 1, no Freeze wallets, type
+  "Monthly Credit released", ORIGIN empty, status Pending. So the "no batch" finding above only holds before 17:24. Created on 30
+  December for fix day 1: they count as December (creation date rule, not fix day).
+  Confirmed, RJ 17:28: "we count them on when they are created so it will be december".
+- Verified: page with live rows from the module's SQL through /api/query/run (cards, filters, search, sort, detail, CSV, month), Python
+  shaping with sample rows, smoke_check OK. Read only, no script.
+
+### 2026-12-30 (15:15) - Search results style + flat taskbar
+- RJ: "for the search, if the item is a sub menu or a card, make it different color, if the item is main menu make it bold.
+  And always open the main page of that menu if it is a card or sub menu. then the windows type. the tabs looks bad and corny
+  for the animation and color do something professional and modern". Picked style A (Windows 11, flat) from two previews.
+- Search (`navx.js` / `navx.css`): one block per menu - the menu in bold, its matching tabs in light blue under it (the menu is
+  listed even when only a tab matches); menus whose own name matches come first. A tab opens its menu on the first tab
+  (`openMain`), even when the menu was left on another tab. A main menu hit still opens the menu as it was left.
+- Menu v2 / v3 Ctrl+K search: same bold / blue / grouping / first tab. The shortcuts shown before typing (Recent, Top of the
+  worklist) still go straight to their tab.
+- Taskbar (`sg-taskbar.css` rewritten, `sg-taskbar.js`): one accent colour, plain line icons, .12s colour fade, scan = thin moving
+  line; no tiles, gradients, glow, frosted bar, hover jump or spinning ring. Left aligned. Preview, drag, right-click,
+  middle-click, Alt+1..9 and clock unchanged. Switching updates the buttons instead of rebuilding them.
+- Bug fixed on the way: `polish.css` draws a round spinner on every `button.is-busy`, so it also showed on scanning tabs; the
+  taskbar class is now `is-scanning`.
+- Verified: real static files in a headless browser with a stubbed server - 16 menus with tabs each left on the last tab, then a
+  sub menu hit opened the first tab in all 16; v2 / v3 search; light and dark. smoke_check OK. Running app serves the new files;
+  not checked signed in with live data (browser session was not logged in).
+
 ### 2026-12-21 - Readings Hub: merge Reading Discrepancies + Monthly readers tab
 RJ: "in the reading menu, create a new tab. Monthly readings from Readers ... EWA_GCGT_RE_ROUTE_INTERFACE.unload data ... re_route ...
 re_cycle ... per billing period ... the reader and the meters he read ... no read code ... estimated ... the itinerary (ext_route_ref)"

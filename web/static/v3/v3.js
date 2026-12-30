@@ -488,11 +488,11 @@
     const out = [];
     SECTIONS.forEach((s) => toolsOf(s).forEach((t) => {
       const c = toolCount(t);
-      out.push({ kind: "Tool", s, name: t.name, sub: `${s.name}${t.legacy.length ? " · was " + t.legacy[0] : ""}`, href: `#/t/${t.id}`, ico: t.icon, n: c ? c.n : null,
+      out.push({ kind: "Tool", tid: t.id, s, name: t.name, sub: `${s.name}${t.legacy.length ? " · was " + t.legacy[0] : ""}`, href: `#/t/${t.id}`, ico: t.icon, n: c ? c.n : null,
         text: `${t.name} ${t.legacy.join(" ")} ${t.keywords || ""} ${s.name} ${s.short} ${t.desc}`.toLowerCase() });
       if (t.views.length > 1) t.views.forEach((x) => {
         const cx = countOf(x);
-        out.push({ kind: "Tab", s, name: x.label, sub: `${t.name} · ${s.short}${x.legacy ? " · was " + x.legacy.split("›").pop().trim() : ""}`, href: `#/t/${t.id}/${x.id}`, ico: t.icon,
+        out.push({ kind: "Tab", tid: t.id, main: `#/t/${t.id}/${t.views[0].id}`, s, name: x.label, sub: `${t.name} · ${s.short}${x.legacy ? " · was " + x.legacy.split("›").pop().trim() : ""}`, href: `#/t/${t.id}/${x.id}`, ico: t.icon,
           n: cx.state === "ok" ? cx.n : null, text: `${x.label} ${t.name} ${x.legacy} ${x.desc} ${s.short}`.toLowerCase() });
       });
     }));
@@ -511,13 +511,22 @@
       const words = q.split(/\s+/);
       palItems = all.filter((a) => words.every((w) => a.text.includes(w)))
         .map((a) => ({ ...a, score: (a.name.toLowerCase().startsWith(q) ? 0 : a.name.toLowerCase().includes(q) ? 1 : 2) + (a.kind === "Tool" ? 0 : 0.5) }))
-        .sort((a, b) => a.score - b.score).slice(0, 14).map((a) => ({ ...a, group: "Results" }));
+        .sort((a, b) => a.score - b.score);
+      // RJ 2026-12-30: one block per tool (best match first) - the tool in bold, its matching tabs in blue under it;
+      // a tab opens the tool on its main (first) tab
+      const blocks = new Map();
+      palItems.forEach((a) => {
+        const k = a.tid || a.href;
+        if (!blocks.has(k)) blocks.set(k, [a.kind === "Tab" ? all.find((x) => x.kind === "Tool" && x.tid === a.tid) : a]);
+        if (a.kind === "Tab") blocks.get(k).push({ ...a, href: a.main });
+      });
+      palItems = [...blocks.values()].flat().slice(0, 30).map((a) => ({ ...a, group: "Results" }));
     }
     palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
     let g = "";
     palList.innerHTML = palItems.map((a, i) => {
       const hd = a.group !== g ? `<div class="pal-g">${esc(a.group)}</div>` : ""; g = a.group;
-      return hd + `<a class="pal-i${i === palSel ? " is-sel" : ""}" href="${a.href}" style="--c:${a.s ? a.s.color : "#4f46e5"}"><span class="tile is-sm">${icon(a.ico)}</span>` +
+      return hd + `<a class="pal-i ${a.kind === "Tab" ? "is-sub" : "is-main"}${i === palSel ? " is-sel" : ""}" href="${a.href}" style="--c:${a.s ? a.s.color : "#4f46e5"}"><span class="tile is-sm">${icon(a.ico)}</span>` +
         `<span class="pal-t"><b>${esc(a.name)}</b><small>${esc(a.sub)}</small></span>${a.n ? `<span class="cnt is-on">${fmt(a.n)}</span>` : ""}<span class="pal-k">${a.kind}</span></a>`;
     }).join("") || `<div class="pal-empty">Nothing matches "${esc(palIn.value)}"</div>`;
     palList.querySelector(".is-sel")?.scrollIntoView({ block: "nearest" });

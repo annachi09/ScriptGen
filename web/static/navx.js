@@ -4,7 +4,8 @@
 
    Sidebar (A + C):
      - Search box at the top (Ctrl+K): finds menus AND the tabs inside them (e.g. "case 5", "h2o");
-       Enter / click opens the first / chosen hit (same navigation as the Overview cards).
+       Enter / click opens the first / chosen hit. RJ 2026-12-30: main menus are bold, sub menus / tab cards are
+       light blue under their menu, and a sub menu / card always opens its menu on the main (first) tab.
      - Favorites as tiles (the ★ favorites saved per user, favState in app.js).
      - (2026-11-18, option C) Grouped collapsible sections - Workspace / Billing / Readings & MP /
        Statistics / Help & Admin; click a header to open / close (remembered per browser). The old
@@ -250,6 +251,7 @@
         e.preventDefault();
         const next = items.length ? (cur + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length : -1;
         items.forEach((x, i) => x.classList.toggle("is-hl", i === next));
+        items[next]?.scrollIntoView({ block: "nearest" });
       } else if (e.key === "Enter") {
         e.preventDefault();
         (items[cur] || items[0])?.click();
@@ -259,9 +261,9 @@
     });
     $("#navx-results").addEventListener("click", (e) => {
       const b = e.target.closest("[data-navx-go]"); if (!b) return;
-      const [page, attr, val] = b.dataset.navxGo.split("|");
+      const [page, attr] = b.dataset.navxGo.split("|");
       input.value = ""; renderResults();
-      overviewNavigateTo(page, attr || null, val || null);
+      if (attr) openMain(page); else overviewNavigateTo(page, null, null);
     });
     // RJ 2026-12-09: the learned "Frequent" list navigates like a menu click
     $("#navx-frequent").addEventListener("click", (e) => {
@@ -281,6 +283,15 @@
   });
 
   // ---------------- search (menus + tabs) ----------------
+  // RJ 2026-12-30: "always open the main page of that menu if it is a card or sub menu" - the menu's first tab, even
+  // when the menu was left on another one.
+  function openMain(page) {
+    overviewNavigateTo(page, null, null);
+    if (!document.getElementById(`page-${page}`)?.classList.contains("is-active")) return;   // no access
+    const first = $$(`#page-${page} .da-subnav:not([hidden]) .da-subnav-btn:not([hidden])`).find(subAttrOf);
+    if (first && !first.classList.contains("is-active")) first.click();
+    const c = document.querySelector("main.content"); if (c) c.scrollTop = 0;
+  }
   function searchIndex() {
     const out = [];
     navItems().forEach((btn) => {
@@ -301,10 +312,16 @@
     const box = $("#navx-results");
     if (!q) { box.hidden = true; box.innerHTML = ""; return; }
     const words = q.split(/\s+/);
-    const hits = searchIndex().filter((x) => words.every((w) => x.text.includes(w))).slice(0, 12);
+    // one block per menu: the menu itself (always, so a tab is never shown without its menu), then its matching tabs;
+    // menus whose own name matches come first
+    const has = (x) => words.every((w) => x.text.includes(w));
+    const blocks = new Map();
+    searchIndex().forEach((x) => { if (!x.attr) blocks.set(x.page, { menu: x, own: has(x), tabs: [] }); else if (has(x)) blocks.get(x.page)?.tabs.push(x); });
+    const hits = [...blocks.values()].filter((b) => b.own || b.tabs.length).sort((a, b) => b.own - a.own)
+      .flatMap((b) => [b.menu, ...b.tabs]).slice(0, 30);
     box.hidden = false;
-    box.innerHTML = hits.map((h, i) => `<button type="button" class="${i === 0 ? "is-hl" : ""}" data-navx-go="${esc(h.page)}|${esc(h.attr || "")}|${esc(h.val || "")}">` +
-      `<span class="navx-r-ico">${svgOf(h.page) || esc(h.icon)}</span><span class="navx-r-txt">${esc(h.label)}${h.sub ? `<small>${esc(h.sub)} · tab</small>` : ""}</span></button>`).join("")
+    box.innerHTML = hits.map((h, i) => `<button type="button" class="${h.attr ? "navx-r-sub" : "navx-r-main"}${i === 0 ? " is-hl" : ""}" data-navx-go="${esc(h.page)}|${esc(h.attr || "")}|${esc(h.val || "")}">` +
+      (h.attr ? "" : `<span class="navx-r-ico">${svgOf(h.page) || esc(h.icon)}</span>`) + `<span class="navx-r-txt">${esc(h.label)}${h.sub ? `<small>${esc(h.sub)}</small>` : ""}</span></button>`).join("")
       || `<div class="navx-r-empty">No menu or tab matches "${esc(q)}"</div>`;
   }
 

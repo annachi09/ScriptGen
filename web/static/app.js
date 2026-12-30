@@ -163,6 +163,7 @@ const SG_ENDPOINT_OWNER = [
   ["/api/monthly-readers/", "readingshub", "monthly"],
   ["/api/fix-billing-campaign/subsidy-planned", "fixbillingcampaign", "planned"],
   ["/api/fix-billing-campaign/bfa-categories", "fixbillingcampaign", "bfacat"],   // RJ 2026-11-01
+  ["/api/fix-billing-campaign/wallet-release", "fixbillingcampaign", "walletrelease"],   // RJ 2026-12-30
   ["/api/billing-stats/", "billingstats", null],   // RJ 2026-11-04 Billing Statistics
   ["/api/sr-quick-fix/incorrect-bp/", "srquickfix", "incbp"],   // RJ 2026-11-09 SR Quick FIX
   ["/api/sr-quick-fix/san-h2o/", "srquickfix", "sanh2o"],   // RJ 2026-11-17 Sanitary Anomaly - H2O Pending
@@ -11348,7 +11349,7 @@ const HX_REFRESH = {
     if (sub === "monthly") return { btn: "#mrd-detect-btn" };
     return { btn: ({ unbilled: "#rdu-detect-btn", actreact: "#rar-detect-btn" })[sub] || "#rdisc-detect-btn" };
   },
-  fixbillingcampaign: () => ({ btn: ({ planned: "#fsp-detect-btn", subsidy: "#tsub-detect-btn", bfacat: "#fbk-detect-btn", cancel: "#fbx-detect-btn" })[hxActiveSub("data-fbc-sub")] || "#fbc-detect-btn" }),   // RJ 2026-11-29: + Cancellation
+  fixbillingcampaign: () => ({ btn: ({ planned: "#fsp-detect-btn", subsidy: "#tsub-detect-btn", bfacat: "#fbk-detect-btn", cancel: "#fbx-detect-btn", walletrelease: "#fwr-refresh-btn" })[hxActiveSub("data-fbc-sub")] || "#fbc-detect-btn" }),   // RJ 2026-11-29: + Cancellation
   srquickfix: () => ({ btn: ({ sanh2o: "#sh2o-detect-btn", pending: "#psr-detect-btn" })[hxActiveSub("data-srq-sub")] || "#srq-detect-btn" }),   // RJ 2026-12-09 + Pending SRs tab
   sanitarystatus: () => ({ btn: ({ waterterm: "#sst2-detect-btn", subsidy: "#wbsub-detect-btn", subsidyrev: "#wbsr-detect-btn", highsan: "#usan-detect-btn", san0: "#wbsz-detect-btn" })[hxActiveSub("data-sst-sub")] || "#sst1-detect-btn" }),   // RJ 2026-11-24 / 12-06 tabs 2-3
   dunning: () => ({ btn: "#dun-detect-btn" }),   // RJ 2026-12-06

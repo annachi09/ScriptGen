@@ -2728,7 +2728,59 @@
           <button type="button" class="da-subnav-btn" data-fbc-sub="subsidy">Subsidized, bill not generated</button>
           <!-- RJ 2026-11-29: Cancellation - pasted accounts -> fixed billing off + wallet behaviour RCCSCRDU03 (fbc_cancel.js) -->
           <button type="button" class="da-subnav-btn" data-fbc-sub="cancel">Cancellation</button>
+          <!-- RJ 2026-12-30: every subsidy wallet + the credit released in the month (sg-wallet-release.js) -->
+          <button type="button" class="da-subnav-btn" data-fbc-sub="walletrelease" title="Every subsidy wallet: balance, behaviour, fix day and the credit released in the month.">Monthly Credit Wallet release</button>
         </nav>
+
+        <!-- RJ 2026-12-30: "create new TAB monthly Credit Wallet release" - sg-wallet-release.js, web/wallet_release.py -->
+        <div class="da-subpage" data-fbc-sub="walletrelease">
+          <div class="card">
+            <div class="card-header"><h2>Monthly Credit Wallet release</h2>
+              <div class="card-header-actions">
+                <label class="field-label" for="fwr-month">Month</label>
+                <input type="month" id="fwr-month" class="text-input text-input-sm" min="2026-10" style="width:160px;" />
+                <button type="button" class="btn btn-pill" id="fwr-refresh-btn">Refresh</button>
+                <button type="button" class="btn btn-pill" id="fwr-export-btn" disabled>Export CSV</button>
+              </div>
+            </div>
+            <details class="hx-hint"><summary>How this works</summary>
+              <div class="hint-text">One row per wallet in <b>EWA_GCCOM_SUBSIDY_WALLET</b> (no campaign table).
+                <b>Released</b> = the account has a wallet credit in <b>GCCB_REMAINING_AMOUNT</b> (manage type "DD Offering Credit") <b>created in the selected month</b> and not Cancelled.
+                Other credits of the account (overpayment, seasonal credit, deposit ...) are not counted. A wallet can have several credits in a month: amounts are their totals and the "credits" button lists each one.
+                <b>Release type</b> and <b>Origin</b> come from the wallet movement of the credit (<b>EWA_GCCOM_SUBSIDY_WALLET_MOVEMENT</b>, same ID_REMAINING): the description of MOVEMENT_TYPE, and ORIGIN. With an origin picked, only the credits of that origin are counted. Balance, behaviour and fix day are the wallet's values now, also when an earlier month is selected.</div>
+            </details>
+            <div class="sg-find" data-sg-find="fwr">
+              <div class="sg-find-modes" role="tablist">
+                <button type="button" data-mode="search">Search</button>
+                <button type="button" data-mode="all" class="is-active">Detect all</button>
+              </div>
+              <div class="sg-find-pane" data-pane="search" hidden>
+                <textarea id="fwr-find" class="text-input sg-find-input" rows="2" placeholder="Account or wallet ID - one per line or comma separated"></textarea>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="fwr-find-btn">Search</button><span class="sg-find-count">Enter = search</span></div>
+              </div>
+              <div class="sg-find-pane" data-pane="all">
+                <p class="sg-find-desc">Every subsidy wallet and the credit released in the selected month (~10 s).</p>
+                <div class="sg-find-side"><button type="button" class="btn btn-pill sg-find-go" id="fwr-detect-btn">Detect all</button></div>
+              </div>
+            </div>
+            <div class="hint-text" id="fwr-meta">Open the tab or click Detect all to load.</div>
+            <div id="fwr-body" hidden>
+              <div id="fwr-kpis"></div>
+              <div id="fwr-beh" style="margin-top:10px;"></div>
+              <div class="key-panel-row" style="margin-top:12px;">
+                <label class="field-label" for="fwr-filter">Filter</label>
+                <textarea id="fwr-filter" class="text-input text-input-sm" rows="2" placeholder="Account / wallet / payment form / credit ID… or paste many" style="width:260px;resize:vertical;"></textarea>
+                <span class="hint-text" id="fwr-filter-count"></span>
+                <select id="fwr-day" class="text-input text-input-sm" aria-label="Fix day" style="width:140px;"></select>
+                <select id="fwr-status" class="text-input text-input-sm" aria-label="Credit status" style="width:180px;"></select>
+                <select id="fwr-origin" class="text-input text-input-sm" aria-label="Credit origin" style="width:220px;"></select>
+                <button type="button" class="btn btn-pill btn-sm" id="fwr-clear-btn">Clear filters</button>
+              </div>
+              <div class="hint-text" id="fwr-filtered-count"></div>
+              <div class="grid-wrap" style="margin-top:10px;"><table class="data-grid" id="fwr-table"><thead></thead><tbody></tbody></table></div>
+            </div>
+          </div>
+        </div>
 
         <!-- RJ 2026-11-29: "create a new tab, cancellation: here i will input several hundreds of accounts. then we
              need to cancel by script the fix billing for them" - fbc_cancel.js, /api/fix-billing-campaign/cancel/* -->
@@ -6060,6 +6112,7 @@
   <script src="/updates.js"></script><!-- RJ 2026-12-04 Settings > Updates -->
   <script src="/appwatch.js"></script><!-- RJ 2026-12-03 tunnel / DB down alert + new-version banner -->
   <script src="/sg-std.js"></script>
+  <script src="/sg-wallet-release.js"></script><!-- RJ 2026-12-30 FIX BILLING CAMPAIGN - Monthly Credit Wallet release tab -->
   <script src="/sg-ouc-lookups.js"></script><!-- RJ 2026-12-21 "always display the description not the code" - sgLabel(kind, code) --><!-- RJ 2026-11-19 page standard kit (docs/UI_STANDARD.md) -->
   <script src="/readingactreact.js"></script><!-- RJ 2026-12-09 Reading Discrepancies case 3 - active / reactive sent vs anomalous -->
   <script src="/tnbonlycancelled.js"></script><!-- RJ 2026-12-09 TNB Dashboard Case 8 - only cancelled contracts (before tnbdashboard.js: its summary reads it) -->

@@ -97,3 +97,8 @@ the page's own CSV button.
 
 New menu or new top-level tab -> add it to `web/static/v2/v2-map.js` (tool / `v(id, label, desc, page, attr, val, legacy)`).
 The smoke check lists anything missing. Check the page once at `/v2/` and `/v3/`.
+
+## 8. Search results and taskbar (RJ 2026-12-30)
+- Search: main menu = bold; sub menu / tab card = blue, indented under its menu, and opens the menu on its first tab. Same in v2 / v3.
+- Taskbar: flat - one accent colour, line icons, short colour fade only. No gradients, glow, blur, coloured tiles, or parts that
+  jump, scale or spin.

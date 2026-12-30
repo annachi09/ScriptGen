@@ -11,10 +11,12 @@
      every id / name / for / data-*-sub attribute is stripped and the copy is inert, so it cannot clash with
      the real page (getElementById, radio groups, document-wide tab queries). Click the preview to switch.
    - x on hover / middle-click / right-click menu (Close, Close others, Close all) closes a task; drag to reorder;
-     Alt+1..9 jumps to the n-th task. A pulsing dot = a scan is running on that page; the sidebar's count badge
+     Alt+1..9 jumps to the n-th task. A moving line = a scan is running on that page; the sidebar's count badge
      is mirrored. Clock on the right. The list is remembered (localStorage) across reloads.
-   RJ 2026-12-09 "make it more beautiful, use the icons of the menu": the sidebar's own line icons on a tile in the
-   menu's group colour (solid + glow when active), its current tab under the name, a spinning ring while it scans.
+   RJ 2026-12-09 "use the icons of the menu": the sidebar's own line icons, the page's current tab under its name.
+   RJ 2026-12-30 "the tabs looks bad and corny for the animation and color do something professional and modern":
+   flat Windows 11 style (his pick, style A) - one accent colour, no tiles / glow / ring; a scan = thin line at the bottom.
+   Switching only updates the buttons (tick) instead of rebuilding them, so the colour fade is not cut off.
    Pure front-end: no server change. Styles: sg-taskbar.css.
    ===================================================================== */
 (function () {
@@ -35,7 +37,6 @@
   const pageOf = (el) => (el?.id || "").replace(/^page-/, "");
   const labelOf = (p) => (navBtn(p)?.querySelector(".nav-label")?.textContent || pageEl(p)?.querySelector(".page-header h1")?.textContent || p).trim();
   const iconOf = (p) => navBtn(p)?.querySelector(".nav-icon")?.innerHTML || "•";
-  const colorOf = (p) => (navBtn(p)?.style.getPropertyValue("--grp") || "").trim() || "var(--accent, #6366f1)";
   // the active tab's name only (navx adds the tab card's description inside the button)
   const subOf = (p) => { const t = pageEl(p)?.querySelector(".da-subnav-btn.is-active"); return ((t?.querySelector(".navx-tab-label") || t)?.textContent || "").trim().split("\n")[0].trim(); };
   const usable = (p) => { const b = navBtn(p); return !!pageEl(p) && !!b && !b.hidden; };
@@ -90,10 +91,10 @@
     const list = S.open.filter(usable);
     items.innerHTML = list.map((p, i) => {
       const sub = subOf(p), b = badge(p);
-      return `<button type="button" class="sgtb-item${p === S.active ? " is-active" : ""}${busy(p) ? " is-busy" : ""}" data-sgtb="${esc(p)}"
-          draggable="true" style="--sgtb-c:${esc(colorOf(p))}" aria-pressed="${p === S.active}"
+      return `<button type="button" class="sgtb-item${p === S.active ? " is-active" : ""}${busy(p) ? " is-scanning" : ""}" data-sgtb="${esc(p)}"
+          draggable="true" aria-pressed="${p === S.active}"
           title="${esc(labelOf(p))}${sub ? ` - ${esc(sub)}` : ""}${i < 9 ? ` (Alt+${i + 1})` : ""}">
-        <span class="sgtb-ico"><span class="sgtb-ring" aria-hidden="true"></span>${iconOf(p)}${b ? `<span class="sgtb-badge">${esc(b)}</span>` : ""}</span>
+        <span class="sgtb-ico">${iconOf(p)}${b ? `<span class="sgtb-badge">${esc(b)}</span>` : ""}</span>
         <span class="sgtb-text"><span class="sgtb-label">${esc(labelOf(p))}</span><span class="sgtb-sub">${esc(sub)}</span></span>
         <span class="sgtb-x" data-sgtb-close="${esc(p)}" title="Close">✕</span>
       </button>`;
@@ -110,8 +111,9 @@
   function tick() {
     items.querySelectorAll(".sgtb-item").forEach((btn) => {
       const p = btn.dataset.sgtb;
-      btn.classList.toggle("is-busy", busy(p));
+      btn.classList.toggle("is-scanning", busy(p));
       btn.classList.toggle("is-active", p === S.active);
+      btn.setAttribute("aria-pressed", String(p === S.active));
       const sb = btn.querySelector(".sgtb-sub"), sub = subOf(p);   // the page's current tab, under its name
       if (sb && sb.textContent !== sub) sb.textContent = sub;
       const b = badge(p), el = btn.querySelector(".sgtb-badge");
@@ -129,7 +131,8 @@
     if (!p) return;
     S.active = p;
     if (!S.open.includes(p)) { S.open.push(p); save(); }
-    render();
+    if (items.querySelector(`[data-sgtb="${CSS.escape(p)}"]`)) tick(); else render();   // already in the bar: keep the buttons, only their state changes
+    items.querySelector(".is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     hidePreview(true);
   }
   function switchTo(p) {
@@ -225,7 +228,6 @@
     pv.querySelector(".sgtb-pv-ico").innerHTML = iconOf(p);
     const sub = subOf(p);
     pv.querySelector(".sgtb-pv-title").innerHTML = `${esc(labelOf(p))}${sub ? `<small>${esc(sub)}</small>` : ""}`;
-    pv.style.setProperty("--sgtb-c", colorOf(p));
     pv.classList.toggle("is-active", p === S.active);
     stage.replaceChildren();
     if (copy) {

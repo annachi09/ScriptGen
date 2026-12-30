@@ -7245,6 +7245,19 @@ def _fb_cancel_scan(conn, accounts: list[str]):
     return fb_rows, w_rows, fb_cols, w_cols, ms
 
 
+# RJ 2026-12-30: tab "Monthly Credit Wallet release" - every subsidy wallet + the credit released in the month.
+# Logic in web/wallet_release.py, SQL in app/core/wallet_release.py. Read only.
+class WalletReleaseRequest(BaseModel):
+    month: str = ""     # YYYY-MM; empty = current month
+    inputs: str = ""    # Search: accounts / wallet ids; empty = Detect all
+
+
+@app.post("/api/fix-billing-campaign/wallet-release")
+def fix_billing_wallet_release(body: WalletReleaseRequest, user: str = Depends(require_login)):
+    from web import wallet_release
+    return _pending_bills_call(wallet_release.scan, body.month, body.inputs)
+
+
 class FbCancelScanRequest(BaseModel):
     accounts: str = ""
 

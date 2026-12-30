@@ -255,6 +255,7 @@
             v("planned", "Subsidized - Planned", "Subsidized accounts with planned billing.", "fixbillingcampaign", "data-fbc-sub", "planned", "Subsidized - planned billing"),
             v("nobill", "Subsidized - No Bill Yet", "Subsidized accounts whose bill was not generated.", "fixbillingcampaign", "data-fbc-sub", "subsidy", "Subsidized, bill not generated"),
             v("cancel", "Cancellations", "Cancelled campaign requests.", "fixbillingcampaign", "data-fbc-sub", "cancel", "Cancellation"),
+            v("walletrelease", "Wallet Credit Release", "Every subsidy wallet and the credit released in the month.", "fixbillingcampaign", "data-fbc-sub", "walletrelease", "Monthly Credit Wallet release"),   // RJ 2026-12-30
           ] },
         { id: "account-checks", name: "Customer Checks", icon: "user",
           desc: "Customer-level checks: direct-debit eligibility against complaints and the RCCS list.",
