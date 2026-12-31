@@ -6116,5 +6116,12 @@ RJ: "show the information we learned as workflow diagrams, animated, a professio
   "Monthly Credit released", ORIGIN empty, status Pending. So the "no batch" finding above only holds before 17:24. Created on 30
   December for fix day 1: they count as December (creation date rule, not fix day).
   Confirmed, RJ 17:28: "we count them on when they are created so it will be december".
+- Filters (18:20, RJ: "i need filter for behaviour and origfin and status"): labelled dropdowns Behaviour (new, same filter as the
+  behaviour cards), Origin, Credit status, Fix day; they combine. Static only.
+- Charts (18:25, RJ: "i want graphs not just card, for the whole month, make dashboard you know better"): `sg-wallet-release-charts.js` / `.css`,
+  drawn from the rows already loaded (no extra query). Released per day by origin, released or not by behaviour, used vs remaining by origin,
+  wallets by fix day, credit sizes; Amount / Credits switch, hover, "Show as table", click a bar = filter. New filter "Credit created" (day).
+  Filter bar moved above the cards. With origin / credit status / created day picked, only the matching credits count.
+  Checked live: every chart sums to the raw rows (15,548 credits, 689,979.239, remaining 120,966.352); light / dark / narrow. Static only.
 - Verified: page with live rows from the module's SQL through /api/query/run (cards, filters, search, sort, detail, CSV, month), Python
   shaping with sample rows, smoke_check OK. Read only, no script.

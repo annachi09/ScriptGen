@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="/sg-readings-hub.css" /><!-- RJ 2026-12-10 Readings Hub -->
   <link rel="stylesheet" href="/sg-monthly-readers.css" />
   <link rel="stylesheet" href="/sg-hier-networks.css" /><!-- RJ 2026-12-21 Hierarchy Analysis > Networks --><!-- RJ 2026-12-21 Readings Hub > Monthly readers -->
+  <link rel="stylesheet" href="/sg-wallet-release-charts.css" /><!-- RJ 2026-12-30 wallet release charts -->
   <link rel="stylesheet" href="/sg-pending-bills.css" /><!-- RJ 2026-12-10 Pending Bills -->
   <link rel="stylesheet" href="/sg-taskbar.css" /><!-- RJ 2026-12-09 taskbar of opened menus -->
   <link rel="stylesheet" href="/sg-motion.css" /><!-- RJ 2026-12-06 share cards (no more gauges) + KPI motion --><!-- RJ 2026-11-27 uniform Billing Statistics look on every page (loaded last) -->
@@ -2747,7 +2748,7 @@
               <div class="hint-text">One row per wallet in <b>EWA_GCCOM_SUBSIDY_WALLET</b> (no campaign table).
                 <b>Released</b> = the account has a wallet credit in <b>GCCB_REMAINING_AMOUNT</b> (manage type "DD Offering Credit") <b>created in the selected month</b> and not Cancelled.
                 Other credits of the account (overpayment, seasonal credit, deposit ...) are not counted. A wallet can have several credits in a month: amounts are their totals and the "credits" button lists each one.
-                <b>Release type</b> and <b>Origin</b> come from the wallet movement of the credit (<b>EWA_GCCOM_SUBSIDY_WALLET_MOVEMENT</b>, same ID_REMAINING): the description of MOVEMENT_TYPE, and ORIGIN. With an origin picked, only the credits of that origin are counted. Balance, behaviour and fix day are the wallet's values now, also when an earlier month is selected.</div>
+                <b>Release type</b> and <b>Origin</b> come from the wallet movement of the credit (<b>EWA_GCCOM_SUBSIDY_WALLET_MOVEMENT</b>, same ID_REMAINING): the description of MOVEMENT_TYPE, and ORIGIN. With an origin, credit status or created day picked, only those credits are counted. Click a bar in a chart to filter by it, click it again to clear. Balance, behaviour and fix day are the wallet's values now, also when an earlier month is selected.</div>
             </details>
             <div class="sg-find" data-sg-find="fwr">
               <div class="sg-find-modes" role="tablist">
@@ -2765,17 +2766,20 @@
             </div>
             <div class="hint-text" id="fwr-meta">Open the tab or click Detect all to load.</div>
             <div id="fwr-body" hidden>
-              <div id="fwr-kpis"></div>
-              <div id="fwr-beh" style="margin-top:10px;"></div>
-              <div class="key-panel-row" style="margin-top:12px;">
+              <div class="key-panel-row" style="margin:12px 0;gap:12px;flex-wrap:wrap;align-items:flex-end;">
                 <label class="field-label" for="fwr-filter">Filter</label>
                 <textarea id="fwr-filter" class="text-input text-input-sm" rows="2" placeholder="Account / wallet / payment form / credit ID… or paste many" style="width:260px;resize:vertical;"></textarea>
                 <span class="hint-text" id="fwr-filter-count"></span>
-                <select id="fwr-day" class="text-input text-input-sm" aria-label="Fix day" style="width:140px;"></select>
-                <select id="fwr-status" class="text-input text-input-sm" aria-label="Credit status" style="width:180px;"></select>
-                <select id="fwr-origin" class="text-input text-input-sm" aria-label="Credit origin" style="width:220px;"></select>
+                <label class="field"><span class="hint-text">Behaviour</span><select id="fwr-behaviour" class="text-input text-input-sm" style="width:230px;"></select></label>
+                <label class="field"><span class="hint-text">Origin</span><select id="fwr-origin" class="text-input text-input-sm" style="width:210px;"></select></label>
+                <label class="field"><span class="hint-text">Credit status</span><select id="fwr-status" class="text-input text-input-sm" style="width:170px;"></select></label>
+                <label class="field"><span class="hint-text">Credit created</span><select id="fwr-cday" class="text-input text-input-sm" style="width:190px;"></select></label>
+                <label class="field"><span class="hint-text">Fix day</span><select id="fwr-day" class="text-input text-input-sm" style="width:130px;"></select></label>
                 <button type="button" class="btn btn-pill btn-sm" id="fwr-clear-btn">Clear filters</button>
               </div>
+              <div id="fwr-kpis"></div>
+              <div id="fwr-beh" style="margin-top:10px;"></div>
+              <div id="fwr-charts"></div>
               <div class="hint-text" id="fwr-filtered-count"></div>
               <div class="grid-wrap" style="margin-top:10px;"><table class="data-grid" id="fwr-table"><thead></thead><tbody></tbody></table></div>
             </div>
@@ -6112,6 +6116,7 @@
   <script src="/updates.js"></script><!-- RJ 2026-12-04 Settings > Updates -->
   <script src="/appwatch.js"></script><!-- RJ 2026-12-03 tunnel / DB down alert + new-version banner -->
   <script src="/sg-std.js"></script>
+  <script src="/sg-wallet-release-charts.js"></script>
   <script src="/sg-wallet-release.js"></script><!-- RJ 2026-12-30 FIX BILLING CAMPAIGN - Monthly Credit Wallet release tab -->
   <script src="/sg-ouc-lookups.js"></script><!-- RJ 2026-12-21 "always display the description not the code" - sgLabel(kind, code) --><!-- RJ 2026-11-19 page standard kit (docs/UI_STANDARD.md) -->
   <script src="/readingactreact.js"></script><!-- RJ 2026-12-09 Reading Discrepancies case 3 - active / reactive sent vs anomalous -->

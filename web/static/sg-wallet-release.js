@@ -5,7 +5,8 @@
    behaviour and when is the fix_day" + "only for the month ... credit is created on december".
    One row per EWA_GCCOM_SUBSIDY_WALLET row; released = a wallet credit (GCCB_REMAINING_AMOUNT) created in the month.
    RJ 2026-12-30 (17:26): "EWA_GCCOM_SUBSIDY_WALLET_MOVEMENT, show the origin of the credit, add filter for the origin" - with an
-   origin picked, only that origin's credits count (amounts, status, cards, CSV), also when the wallet has others.
+   origin, status or created day picked, only those credits count (amounts, cards, charts, CSV), also when the wallet has others.
+   Charts: sg-wallet-release-charts.js.
    Data: POST /api/fix-billing-campaign/wallet-release { month, inputs }. Rule: app/core/wallet_release.py. Read only.
    ===================================================================== */
 (function () {
@@ -51,29 +52,42 @@
 
   const NO_ORIGIN = "(no origin)";
   const originOf = (x) => x.origin || NO_ORIGIN;
-  /** The wallet with only the credits of one origin (null when it has none); same totals rule as web/wallet_release.py. */
-  function onlyOrigin(r, origin) {
-    const rel = r.releases.filter((x) => originOf(x) === origin);
+  /** The wallet with only the credits the credit filters keep (null when none); same totals rule as web/wallet_release.py. */
+  function onlyCredits(r, keep) {
+    const rel = r.releases.filter(keep);
     if (!rel.length) return null;
     const live = rel.filter((x) => !x.cancelled), tot = (k) => Math.round(live.reduce((a, x) => a + (x[k] || 0), 0) * 1000) / 1000;
     return { ...r, releases: rel, released: live.length > 0, rel_total: tot("total"), rel_remaining: tot("remaining") };
   }
 
-  function filtered({ skipBeh = false, skipKpi = false } = {}) {
-    const t = new Set(sgStd.terms(el("fwr-filter")));
-    const day = el("fwr-day").value, st = el("fwr-status").value;
-    const one = t.size === 1 ? [...t][0] : null;
-    const org = el("fwr-origin").value;
-    const src = org ? S.rows.map((r) => onlyOrigin(r, org)).filter(Boolean) : S.rows;
+  /** skip = filters to leave out: "kpi", "beh", "day" (fix day), "origin", "cday" (day the credit was created). */
+  function filtered(...skip) {
+    const f = (name, v) => (skip.includes(name) ? "" : v);
+    const t = new Set(sgStd.terms(el("fwr-filter"))), one = t.size === 1 ? [...t][0] : null;
+    const kpi = f("kpi", S.kpi), beh = f("beh", S.beh), day = f("day", el("fwr-day").value);
+    const st = el("fwr-status").value, org = f("origin", el("fwr-origin").value), cday = f("cday", el("fwr-cday").value);
+    const src = st || org || cday
+      ? S.rows.map((r) => onlyCredits(r, (x) => (!st || x.status === st) && (!org || originOf(x) === org) && (!cday || x.created.slice(8, 10) === cday))).filter(Boolean) : S.rows;
     return src.filter((r) => {
-      if (!skipKpi && S.kpi && !KPI[S.kpi](r)) return false;
-      if (!skipBeh && S.beh && r.behaviour !== S.beh) return false;
+      if (kpi && !KPI[kpi](r)) return false;
+      if (beh && r.behaviour !== beh) return false;
       if (day && String(r.fixed_day ?? "none") !== day) return false;
-      if (st && !r.releases.some((x) => x.status === st)) return false;
       if (!t.size) return true;
       const keys = [r.account, r.id_wallet, r.id_payment_form, ...r.releases.map((x) => x.id_remaining)].map((x) => String(x ?? "").toLowerCase());
       return keys.some((k) => t.has(k)) || (one !== null && keys.some((k) => k.includes(one)));
     });
+  }
+  function renderCharts(isNew) {
+    sgWalletCharts.render(el("fwr-charts"), {
+      month: S.data.month, monthName: monthName(S.data.month),
+      rows: (own) => (own === "beh" || own === "day" ? filtered(own, "kpi") : filtered(own)),   // released-or-not charts need both sides
+      active: { beh: S.beh, day: el("fwr-day").value, origin: el("fwr-origin").value, cday: el("fwr-cday").value },
+      onPick: (name, key) => {
+        if (name === "beh") S.beh = S.beh === key ? null : key;
+        else { const s = el(`fwr-${name}`); s.value = s.value === key ? "" : key; }
+        render();
+      },
+    }, isNew);
   }
   function sorted(rows) {
     const c = COLS.find(([k]) => k === S.sort); if (!c) return rows;
@@ -87,7 +101,7 @@
 
   function renderCards() {
     const mon = monthName(S.data.month);
-    const base = filtered({ skipKpi: true }), rel = base.filter(KPI.released), not = base.filter(KPI.notreleased), un = base.filter(KPI.unused);
+    const base = filtered("kpi"), rel = base.filter(KPI.released), not = base.filter(KPI.notreleased), un = base.filter(KPI.unused);
     const pct = (n) => (base.length ? `${((n / base.length) * 100).toFixed(1)}% of wallets` : "");
     sgStd.kpis(el("fwr-kpis"), [
       { key: "all", label: "Wallets", value: base.length, sub: "all behaviours unless one is picked below", tone: "neutral" },
@@ -97,7 +111,7 @@
       { key: "balance", label: "Wallets with balance", value: base.filter(KPI.balance).length, sub: `${money(sum(base, "balance"))} remaining in the wallets`, tone: "neutral" },
     ], { active: S.kpi, onPick: (k) => { S.kpi = k === "all" || S.kpi === k ? null : k; render(); } });
     const m = new Map();
-    filtered({ skipBeh: true, skipKpi: true }).forEach((r) => { if (!m.has(r.behaviour)) m.set(r.behaviour, []); m.get(r.behaviour).push(r); });
+    filtered("beh", "kpi").forEach((r) => { if (!m.has(r.behaviour)) m.set(r.behaviour, []); m.get(r.behaviour).push(r); });
     sgStd.kpis(el("fwr-beh"), [...m].sort((a, b) => b[1].length - a[1].length).map(([name, rows]) => ({
       key: name, label: name, value: rows.length, tone: "info", tip: `${rows[0].behaviour_code || "no code"} - click to filter`,
       sub: `${fmt(rows.filter(KPI.released).length)} released · balance ${money(sum(rows, "balance"))}`,
@@ -123,9 +137,11 @@
       `<td>${pills(r, "release_code", "release_type", () => "neutral") || "-"}</td>` +
       `<td>${esc(uniq(r, "origin") || "-")}</td></tr>` + (open ? detailRow(r) : "");
   }
-  function render() {
+  function render(isNew = false) {
     if (!S.data) return;
+    el("fwr-behaviour").value = S.beh || "";   // the behaviour cards and the dropdown are the same filter
     renderCards();
+    renderCharts(isNew === true);
     const rows = sorted(filtered());
     el("fwr-table").tHead.innerHTML = `<tr>${COLS.map(([k, l]) => `<th data-fwr-sort="${k}" style="cursor:pointer" title="Click to sort">${esc(l)}${S.sort === k ? (S.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr>`;
     el("fwr-table").tBodies[0].innerHTML = rows.slice(0, SHOW_MAX).map(rowHtml).join("") ||
@@ -146,13 +162,18 @@
       const days = [...new Set(d.rows.map((r) => r.fixed_day))].sort((a, b) => (a ?? 99) - (b ?? 99));
       opts(el("fwr-day"), days.map((x) => [String(x ?? "none"), x == null ? "No fix day" : `Day ${x}`]), "All fix days");
       opts(el("fwr-status"), [...new Set(d.rows.flatMap((r) => r.releases.map((x) => x.status)).filter(Boolean))].sort().map((x) => [x, x]), "All credit statuses");
+      const perBeh = new Map();
+      d.rows.forEach((r) => perBeh.set(r.behaviour, (perBeh.get(r.behaviour) || 0) + 1));
+      opts(el("fwr-behaviour"), [...perBeh].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${k} (${fmt(n)})`]), "All behaviours");
       const perOrigin = new Map();
       d.rows.forEach((r) => r.releases.forEach((x) => perOrigin.set(originOf(x), (perOrigin.get(originOf(x)) || 0) + 1)));
       opts(el("fwr-origin"), [...perOrigin].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, `${k} (${fmt(n)} credits)`]), "All origins");
+      const cdays = [...new Set(d.rows.flatMap((r) => r.releases.map((x) => x.created.slice(8, 10))))].sort();
+      opts(el("fwr-cday"), cdays.map((x) => [x, `${Number(x)} ${monthName(d.month)}`]), "Whole month");
       el("fwr-body").hidden = false;
       sgStd.scanMeta(el("fwr-meta"), { rows: d.count, elapsedMs: d.elapsed_ms, note: `${monthName(d.month)} · ${sgStd.scopeNote(d.searched)} · ` +
         `${fmt(d.monthly_release_count)} credit(s) of release type "Monthly Credit released"` });
-      render();
+      render(true);
     } catch (err) {
       if (seq === S.seq) { el("fwr-meta").textContent = `⚠ ${err.message}`; showToast(err.message, true); }
     } finally { if (seq === S.seq) btn.disabled = false; }
@@ -174,10 +195,11 @@
   el("fwr-detect-btn").addEventListener("click", () => scan(find.mode() === "search" ? S.searched : ""));
   el("fwr-refresh-btn").addEventListener("click", () => scan());
   el("fwr-month").addEventListener("change", () => { if (el("fwr-month").value) scan(); });
-  sgStd.bindFilter(el("fwr-filter"), el("fwr-filter-count"), render);
-  ["fwr-day", "fwr-status", "fwr-origin"].forEach((id) => el(id).addEventListener("change", render));
+  sgStd.bindFilter(el("fwr-filter"), el("fwr-filter-count"), () => render());
+  ["fwr-day", "fwr-status", "fwr-origin", "fwr-cday"].forEach((id) => el(id).addEventListener("change", () => render()));
+  el("fwr-behaviour").addEventListener("change", () => { S.beh = el("fwr-behaviour").value || null; render(); });
   el("fwr-clear-btn").addEventListener("click", () => {
-    S.kpi = S.beh = null; el("fwr-filter").value = el("fwr-day").value = el("fwr-status").value = el("fwr-origin").value = ""; el("fwr-filter-count").textContent = ""; render();
+    S.kpi = S.beh = null; el("fwr-filter").value = el("fwr-day").value = el("fwr-status").value = el("fwr-origin").value = el("fwr-cday").value = ""; el("fwr-filter-count").textContent = ""; render();
   });
   el("fwr-export-btn").addEventListener("click", exportCsv);
   el("fwr-table").addEventListener("click", (e) => {
